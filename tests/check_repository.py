@@ -164,7 +164,7 @@ assert "new Intent(Intent.ACTION_PICK)" in main and "Phone.CONTENT_TYPE" in main
 assert "ContactsContract.AUTHORITY.equals(uri.getAuthority())" in main
 assert "getContentResolver().query(uri,new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME}" in main
 assert "applyPickedSmsContact();previewSmsSender()" in main and 'TextView sender=text(smsSender(),13,ACCENT)' in main
-assert 'remove("sms_contact_number").remove("sms_contact_name")' in main
+assert 'remove(key.apply("sms_contact_number")).remove(key.apply("sms_contact_name"))' in main
 assert 'text("Демо · Призрак' not in main and 'sender=text("Призрак"' not in main
 assert "SmsSenderName.same(n,smsDraftNumber)" in main
 # Right-side wide navigation; compact bottom navigation unchanged.
@@ -439,3 +439,6 @@ tecel_setup=(java/"TecelSetup.java").read_text()
 assert "validationOnly" in tecel_client and "if(validationOnly){close();listener.devices(list);return;}" in tecel_client
 assert "OnlineSettings.store(a,ed,login,password)" in tecel_setup and "if(!current())" in tecel_setup
 assert "replaceTecel(" not in online and "new TecelSetup" in online
+
+assert 'ArchivedVehicleSettings.show(a,id)' in vehicles and 'smsSettingsFor(target)' in main
+assert 'SecureStorage.writeProfile' in main and 'static synchronized void writeProfile' in storage

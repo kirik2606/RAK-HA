@@ -138,6 +138,19 @@ final class RakPresentationProbe {
         }
         a.cloud=new CloudScreen(a);
         a.restorePage="settings";a.settings();
+        // Archived settings must not activate the profile or replace its credentials.
+        String activeBefore=VehicleProfiles.token(p);String archivedSettings=null;
+        for(String id:VehicleProfiles.ids(p))if(!id.equals(VehicleProfiles.active(p))){archivedSettings=id;break;}
+        require(archivedSettings!=null,"archived settings fixture");
+        ArchivedVehicleSettings.show(a,archivedSettings);
+        require("archived_vehicle_settings".equals(a.page)&&VehicleProfiles.current(p,activeBefore),"archived settings context");
+        a.smsSettingsFor(archivedSettings);
+        require("sms_settings".equals(a.page)&&archivedSettings.equals(a.smsSettingsProfile)&&VehicleProfiles.current(p,activeBefore),"archived SMS context without swap");
+        require(a.handleInternalBack()&&"archived_vehicle_settings".equals(a.page),"SMS back to archived profile");
+        ArchivedVehicleSettings.commands(a,archivedSettings);
+        require("archived_command_settings".equals(a.page)&&VehicleProfiles.current(p,activeBefore),"archived command preferences");
+        require(a.handleInternalBack()&&"archived_vehicle_settings".equals(a.page),"commands back to archived profile");
+        a.settings();
         // Delete the active profile directly in the chooser, including the cancel path.
         String removed=VehicleProfiles.active(p),oldToken=VehicleProfiles.token(p);
         VehicleProfiles.choose(a);

@@ -42,9 +42,10 @@ final class VehicleProfiles {
  }
  static String key(SharedPreferences p,String id,String name){return active(p).equals(id)?name:prefix(id)+name;}
  static String source(SharedPreferences p,String id){return p.getString(key(p,id,"online_source"),"ha");}
+ static boolean onlineConfigured(SharedPreferences p,String id){String source=source(p,id);return OnlineSettings.external(source)?p.contains(key(p,id,"external_cipher")):"tecel".equals(source)?p.contains(key(p,id,"tecel_cipher")):p.contains(key(p,id,"rak_pair_cipher"));}
  static String summary(SharedPreferences p,String id){
   String source=source(p,id);
-  boolean online=OnlineSettings.external(source)?p.contains(key(p,id,"external_cipher")):"tecel".equals(source)?p.contains(key(p,id,"tecel_cipher")):p.contains(key(p,id,"rak_pair_cipher"));
+  boolean online=onlineConfigured(p,id);
   boolean sms=p.contains(key(p,id,"number"))&&p.contains(key(p,id,"cipher"));
   return online?OnlineSettings.label(source)+(sms?" + SMS":""):sms?"SMS":"Не настроен · "+OnlineSettings.label(source);
  }
@@ -122,7 +123,7 @@ final class VehicleProfiles {
  }
  static void manage(MainActivity a){if(a.gate==null||a.gate.locked||a.demo()||drafting(a.prefs)||!LegalScreen.accepted(a.prefs))return;a.base("vehicle_profiles","Автомобили","Отдельные подключения и настройки");a.settingsBack(()->a.settings());
   for(String id:ids(a.prefs)){
-   a.settingsEntry(label(a.prefs,id),summary(a.prefs,id)+(id.equals(active(a.prefs))?" · выбран":""),R.drawable.ic_nav_car,()->{if(id.equals(active(a.prefs)))a.vehicleSettings();else profileActions(a,id);});
+   a.settingsEntry(label(a.prefs,id),summary(a.prefs,id)+(id.equals(active(a.prefs))?" · выбран":""),R.drawable.ic_nav_car,()->{if(id.equals(active(a.prefs)))a.vehicleSettings();else ArchivedVehicleSettings.show(a,id);});
    LinearLayout row=(LinearLayout)a.root.getChildAt(a.root.getChildCount()-1);
    row.removeViewAt(row.getChildCount()-1);
    row.addView(trashButton(a,id,()->confirmRemove(a,id,false)));

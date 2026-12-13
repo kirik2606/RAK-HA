@@ -75,6 +75,10 @@ final class SecureStorage {
  static synchronized void write(Context c,SharedPreferences.Editor ed,Kind k,byte[] bytes)throws Exception{
   try{boolean bound=protectedMode(c)||bound(prefs(c).getString(k.cipher,""));encrypt(c,k,bound,bytes).write(ed,k);}finally{Arrays.fill(bytes,(byte)0);}
  }
+ /** Caller holds the profile/command lock through the editor commit. */
+ static synchronized void writeProfile(Context c,SharedPreferences.Editor ed,Kind k,String profile,byte[] bytes)throws Exception{
+  try{SharedPreferences p=prefs(c);if(!VehicleProfiles.ids(p).contains(profile))throw new GeneralSecurityException("Profile removed");String ck=VehicleProfiles.key(p,profile,k.cipher),ik=VehicleProfiles.key(p,profile,k.iv);Encoded encoded=encrypt(c,k,protectedMode(c)||bound(p.getString(ck,"")),bytes);ed.putString(ck,encoded.cipher).putString(ik,encoded.iv);}finally{Arrays.fill(bytes,(byte)0);}
+ }
  static void policy(Context c,String cipher)throws Exception{
   if(protectedMode(c)&&!bound(cipher))throw new MigrationRequired();
   if(bound(cipher)&&deviceLocked(c))throw new UserNotAuthenticatedException();
