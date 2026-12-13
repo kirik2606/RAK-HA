@@ -45,7 +45,8 @@ final class ConnectionHelp {
                 steps = new String[]{
                     "Убедитесь, что автомобиль уже добавлен в ваш аккаунт StarLine.",
                     "Откройте кабинет разработчика и войдите в тот же аккаунт.",
-                    "Создайте собственное приложение для StarLine Open API согласно инструкции сервиса. Если приложение уже создано, используйте его ключи.",
+                    "Подайте заявку в разделе «Разработчикам»: заполните контактные данные и честно укажите цель личного некоммерческого использования API для своего автомобиля.",
+                    "Дождитесь одобрения StarLine. После него создайте приложение в кабинете разработчика или используйте уже выданные личные ключи.",
                     "Получите App ID и App Secret. Не публикуйте секрет и не отправляйте его в поддержку.",
                     "Вернитесь в RAK HA и заполните логин, пароль, App ID и App Secret.",
                     "Нажмите «Проверить и выбрать автомобиль». Если сервис запросит CAPTCHA или SMS-код, подтвердите вход.",
@@ -92,9 +93,10 @@ final class ConnectionHelp {
         }
         for (int i = 0; i < steps.length; i++) step(a, body, i + 1, steps[i]);
         if ("starline".equals(source)) {
+            link(a, body, "Как получить доступ к Open API", "https://starline.ru/open-api/");
             link(a, body, "Кабинет разработчика StarLine", "https://my.starline.ru/developer");
             link(a, body, "Документация StarLine Open API", "https://developer.starline.ru/");
-            body.addView(a.text("Названия пунктов кабинета могут отличаться. Используйте только свои ключи и разрешённый доступ.", 13, MainActivity.MUTED));
+            body.addView(a.text("При задержке одобрения обратитесь в поддержку API: server@starline.ru. Не отправляйте пароль и секрет. Названия пунктов кабинета могут отличаться.", 13, MainActivity.MUTED));
         } else if ("ha".equals(source)) {
             link(a, body, "RAK HA Integration · инструкция", "https://github.com/kirik2606/RAK-HA-Integration");
         } else if ("tecel".equals(source)) {
