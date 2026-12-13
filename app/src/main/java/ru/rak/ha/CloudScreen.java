@@ -246,7 +246,7 @@ final class CloudScreen {
  }
  void rakFailure(String reason,boolean block,boolean revoked){
   blocked=block;
-  if(block||revoked){if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();states.clear();entities.clear();devices.clear();last=0;snapshot.scope="";snapshot.values.clear();snapshot.entities.clear();DashboardSnapshot.clearSource(a,false);VehicleWidgets.clear(a);}
+  if(block||revoked){if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();states.clear();entities.clear();devices.clear();last=0;snapshot.scope="";snapshot.values.clear();snapshot.entities.clear();DashboardSnapshot.clearSource(a,false);ProfileWidgetRead.clear(a,VehicleProfiles.active(p));VehicleWidgets.clear(a);}
   failed(reason);finishManual(false,reason);
  }
  void rakCommandFinished(RakCommandJob job,String result){

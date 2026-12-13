@@ -38,7 +38,7 @@ final class ProfileWidgetCommand {
      if(!route.device.equals(RakApiVehicle.device(pairing)))throw new IllegalStateException();
      try(RakApiSession session=RakApiSession.connect(c,pairing)){
       JSONObject caps=session.capabilities();String verb=RakApiVehicle.action(key);
-      if(!RakApiVehicle.available(caps,"vehicle_data_available")||!RakApiVehicle.permittedCommand(caps,verb)){message="Команда недоступна";return;}
+      if(!RakApiVehicle.available(caps,"vehicle_data_available")){ProfileWidgetRead.invalidateTelemetry(c,route);message="Доступ к данным отозван";return;}if(!RakApiVehicle.permittedCommand(caps,verb)){ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(RakApiVehicle.fields(session.state()),caps));message="Команда недоступна";return;}
       JSONObject fields=RakApiVehicle.fields(session.state());ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(fields,caps));
       String field=index<2?"guard":"rpm",value=RakApiVehicle.value(field,fields.optJSONObject(field));
       if(!"on".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection")))||!WidgetCommand.known(index,value)){message="Нет подтверждённого состояния HA";return;}

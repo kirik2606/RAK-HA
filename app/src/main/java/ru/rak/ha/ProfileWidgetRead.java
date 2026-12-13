@@ -83,7 +83,7 @@ public final class ProfileWidgetRead extends Worker {
   RakApiIdentity.Profile p=RakApiIdentity.Profile.parse(new JSONObject(r.credentials(c)));
   if(!r.device.equals(RakApiVehicle.device(p))||!r.current(c))throw new IllegalStateException();
   try(RakApiSession s=RakApiSession.connect(c,p)){session=s;if(isStopped())throw new IllegalStateException();JSONObject caps=s.capabilities();
-   if(!RakApiVehicle.available(caps,"vehicle_data_available"))throw new IllegalStateException();
+   if(!RakApiVehicle.available(caps,"vehicle_data_available")){invalidateTelemetry(c,r);throw new IllegalStateException();}
    return haSnapshot(RakApiVehicle.fields(s.state()),caps);
   }finally{session=null;}
  }
@@ -111,6 +111,7 @@ public final class ProfileWidgetRead extends Worker {
   out.stale=!"on".equals(out.values.get("connection"))||!WidgetExternal.fresh(v,source);return out;
  }
  static void mirrorActive(Context c,String device,long received){synchronized(WidgetCommand.lock){SharedPreferences settings=SecureStorage.prefs(c);Route route=Route.capture(settings,VehicleProfiles.active(settings));if(route==null||!route.current(c)||!device.equals(route.device))return;SharedPreferences active=c.getSharedPreferences(VehicleWidgets.CACHE,0),saved=cache(c,route.id);if(!device.equals(active.getString("device",""))||!route.source.equals(active.getString("source",""))||active.getLong("received",0)!=received||received<saved.getLong("received",0)&&route.identity.equals(saved.getString("identity","")))return;SharedPreferences.Editor ed=saved.edit().putString("identity",route.identity).putString("source",route.source).putString("device",device).putLong("received",received).putBoolean("stale",active.getBoolean("stale",true));for(String key:VehicleWidgets.KEYS){ed.putString(key,active.getString(key,""));ed.putString("unit_"+key,active.getString("unit_"+key,""));}for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,active.getString("cmd_"+key,""));for(String key:new String[]{"field_guard_at","field_rpm_at","field_connection_at","starline_activity"})ed.putLong(key,active.getLong(key,0));for(String key:new String[]{"engine_running","remote_start"})ed.putString(key,active.getString(key,""));ed.apply();}}
+ static void invalidateTelemetry(Context c,Route r){synchronized(WidgetCommand.lock){if(r.current(c))cache(c,r.id).edit().remove("identity").remove("received").putBoolean("stale",true).apply();}}
  static boolean publish(Context c,Route r,DataSnapshot out){
   synchronized(WidgetCommand.lock){
    if(!r.current(c))return false;

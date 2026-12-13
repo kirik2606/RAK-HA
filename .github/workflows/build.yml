@@ -57,10 +57,10 @@ jobs:
           RAK_UPGRADE_PR: 'false'
         run: python3 tests/ci_scope.py
   build:
-    # Development must be completed and reviewed before explicit publication of RC2.
+    # Owner authorized RC2 prerelease for device testing; publish only after every exact-head gate.
     # Full CI, signed upgrade, same-run hashes, pinned signer and prerelease-only publication remain mandatory.
     needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/rc/5.4.0-rc.2' && github.event_name != 'pull_request' && needs.release-needed.outputs.publish == 'true' && github.event_name == 'workflow_dispatch' && inputs.publish_release == true
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/rc/5.4.0-rc.2' && github.event_name != 'pull_request' && needs.release-needed.outputs.publish == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true))
     permissions:
       contents: write
     runs-on: ubuntu-latest

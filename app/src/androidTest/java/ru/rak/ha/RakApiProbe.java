@@ -588,7 +588,7 @@ public final class RakApiProbe extends Instrumentation {
                 }
             }
             // Include only method source lines from our own synthetic probe, including nested UI assertions.
-            if(failure instanceof AssertionError){Throwable nested=failure;for(int depth=0;nested!=null&&depth<4;depth++,nested=nested.getCause()){for(StackTraceElement frame:nested.getStackTrace()){if(RakOfflineVisualProbe.class.getName().equals(frame.getClassName())||RakPresentationProbe.class.getName().equals(frame.getClassName())){failureCode+="_"+(frame.getClassName().endsWith("RakOfflineVisualProbe")?"OFFLINE":"PRESENTATION")+"_L"+frame.getLineNumber();break;}}}}
+            if(failure instanceof AssertionError){Throwable nested=failure;for(int depth=0;nested!=null&&depth<4;depth++,nested=nested.getCause()){for(StackTraceElement frame:nested.getStackTrace()){if((RakOfflineVisualProbe.class.getName().equals(frame.getClassName())||RakPresentationProbe.class.getName().equals(frame.getClassName()))&&!"require".equals(frame.getMethodName())&&!"ui".equals(frame.getMethodName())){failureCode+="_"+(frame.getClassName().endsWith("RakOfflineVisualProbe")?"OFFLINE":"PRESENTATION")+"_L"+frame.getLineNumber();break;}}}}
             RakConnectionLog.Diagnostic diagnostic=RakConnectionLog.diagnostic(failure);
             if(diagnostic!=null)failureCode+="_"+diagnostic.stage.name()+"_"+diagnostic.error.name()+"_HTTP"+diagnostic.http;
             if(failure instanceof RakApiProfiles.AddressFailure){
