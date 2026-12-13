@@ -1,6 +1,12 @@
 name: Build Android APK
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish prerelease only after visual audit and successful signed upgrade'
+        type: boolean
+        required: true
+        default: false
   push:
     branches: [main, rc/5.4.0-rc.1, dev/5.4.0-rc.1]
   pull_request:
@@ -52,7 +58,7 @@ jobs:
         run: python3 tests/ci_scope.py
   build:
     needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/rc/5.4.0-rc.1' && github.event_name != 'pull_request' && needs.release-needed.outputs.publish == 'true'
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/rc/5.4.0-rc.1' && github.event_name != 'pull_request' && needs.release-needed.outputs.publish == 'true' && github.event_name == 'workflow_dispatch' && inputs.publish_release == true
     permissions:
       contents: write
     runs-on: ubuntu-latest
