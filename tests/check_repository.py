@@ -79,7 +79,7 @@ assert "if(demo()){String raw=DemoSession.sms(cmd)" in main
 assert "if(!haConfigured()&&!smsConfigured())settingsEntry(\"Демонстрационный режим\"" in main
 assert "Выйти из деморежима" in main
 assert "SmsDisplay.format(raw)" in main and "sms||success?3000:5000" in main
-assert 'getString("cmd_"+id' in smswidget
+assert 'getString("cmd_"+id' in smswidget and "WidgetBinding.smsTarget" in smswidget
 assert "SmsWidget.owns(this,smsId)" in auth and "sameSms()" in auth
 assert "!confirmed" in auth and "prefs.contains(\"app_pin_mac\")&&!authorized" in auth
 assert "SmsWidgetTransport.send" in auth
@@ -107,7 +107,7 @@ assert "SafeTouch.ProtectedDialog" in dialog and auth.count("new SafeTouch.Prote
 assert 'configure(hold&&!c.confirmOnly,confirm,sendNow)' in main
 assert 'SmsProtocol.body(' in main and 'SmsProfile.MODEL' in main
 assert 'SmsProtocol.body(' in (java / "SmsWidgetTransport.java").read_text()
-assert 'smsPassword==SmsProfile.password(prefs)' in auth
+assert 'smsConfig.same(SmsWidget.config(this,smsId))' in auth
 assert "PinPolicy.valid" in gate and "PinPolicy.delayMs(count)" in gate and "PinPolicy.valid" in auth
 assert "BIOMETRIC_WEAK" not in gate+auth and "BIOMETRIC_STRONG" in gate and "BIOMETRIC_STRONG" in auth
 assert "new InputFilter.LengthFilter(4)" in (java / "SecretField.java").read_text()
@@ -254,7 +254,7 @@ assert "disableScenario" in scenario_ui and "deleteScenario" in scenario_ui and 
 assert "config/device_registry/list" not in cloud and "call_service" not in cloud
 assert "/api/websocket" not in cloud and "/api/history/period" not in history_client
 assert "RakApiVehicle.field(id)" in history_client and "range_limited_by_ownership" in history_client
-assert "SecureStorage.readText" in sms_transport and "RakApiVehicle.Access" in widget_transport
+assert "SecureStorage.readProfileText" in sms_transport and "RakApiVehicle.Access" in widget_transport
 assert "/api/states" not in widget_transport and "/api/websocket" not in widget_transport
 assert "executeConfirmedCommand" in (java / "WidgetCommand.java").read_text()
 assert "MainActivity.KEY" not in sms_transport+widget_transport+online and "AES/GCM/NoPadding" not in main+cloud+online+sms_transport+widget_transport

@@ -86,6 +86,21 @@ final class SecureStorage {
  static synchronized byte[] read(Context c,Kind k)throws Exception{SharedPreferences p=prefs(c);return read(c,k,p.getString(k.cipher,""),p.getString(k.iv,""));}
  static String readText(Context c,Kind k)throws Exception{byte[] b=read(c,k);try{return new String(b,StandardCharsets.UTF_8);}finally{Arrays.fill(b,(byte)0);}}
  static String readText(Context c,Kind k,String cipher,String iv)throws Exception{byte[] b=read(c,k,cipher,iv);try{return new String(b,StandardCharsets.UTF_8);}finally{Arrays.fill(b,(byte)0);}}
+ /** Explicit profile access for an already confirmed widget. Callers hold WidgetCommand.lock. */
+ static synchronized void verifyProfileEnvelope(Context c,Kind k,String profile,String cipher,String iv)throws Exception{
+  SharedPreferences p=prefs(c);
+  if(!VehicleProfiles.ids(p).contains(profile)||cipher.isEmpty()||iv.isEmpty()
+     ||!cipher.equals(p.getString(VehicleProfiles.key(p,profile,k.cipher),""))
+     ||!iv.equals(p.getString(VehicleProfiles.key(p,profile,k.iv),"")))throw new GeneralSecurityException("Profile credential changed");
+  policy(c,cipher);
+ }
+ static synchronized void checkProfileAccess(Context c,Kind k,String profile,String cipher,String iv)throws Exception{
+  verifyProfileEnvelope(c,k,profile,cipher,iv);
+  if(bound(cipher)){Cipher x=Cipher.getInstance("AES/GCM/NoPadding");x.init(Cipher.ENCRYPT_MODE,existing(k.alias(true)));byte[] proof=x.doFinal(new byte[0]);Arrays.fill(proof,(byte)0);}
+ }
+ static synchronized String readProfileText(Context c,Kind k,String profile,String cipher,String iv)throws Exception{
+  verifyProfileEnvelope(c,k,profile,cipher,iv);byte[] b=decrypt(k,cipher,iv);try{return new String(b,StandardCharsets.UTF_8);}finally{Arrays.fill(b,(byte)0);}
+ }
  /** Prove access to the actual bound key without decrypting a password just to reuse a session. */
  static synchronized void checkAccess(Context c,Kind k)throws Exception{
   SharedPreferences p=prefs(c);String value=p.getString(k.cipher,"");if(value.isEmpty()||p.getString(k.iv,"").isEmpty())throw new GeneralSecurityException("Missing credential");policy(c,value);

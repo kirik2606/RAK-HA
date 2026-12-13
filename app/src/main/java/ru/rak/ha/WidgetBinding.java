@@ -19,6 +19,10 @@ final class WidgetBinding {
         String target = target(p, id);
         return !VehicleProfiles.drafting(p) && !VehicleProfiles.ids(p).isEmpty() && (target.isEmpty() || target.equals(VehicleProfiles.active(p)));
     }
+    static String smsTarget(SharedPreferences p,int id) {
+        String target=target(p,id);if(target.isEmpty())target=VehicleProfiles.active(p);
+        return !VehicleProfiles.drafting(p)&&VehicleProfiles.ids(p).contains(target)?target:"";
+    }
     static boolean owns(Context c, int id) {
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return false;
         android.appwidget.AppWidgetProviderInfo info = AppWidgetManager.getInstance(c).getAppWidgetInfo(id);
@@ -58,13 +62,14 @@ final class WidgetBinding {
             int[] ids = manager.getAppWidgetIds(new ComponentName(a, cls));
             for (int i = 0; i < ids.length; i++) {
                 found = true; final int id = ids[i];
-                a.settingsEntry(names[type] + (ids.length > 1 ? " · " + (i+1) : ""), status(a.prefs,id), android.R.drawable.ic_menu_preferences, () -> choose(a,id));
+                a.settingsEntry(names[type] + (ids.length > 1 ? " · " + (i+1) : ""), type==4?(SmsWidget.configured(a,id)?label(a.prefs,id)+" · SMS":label(a.prefs,id)+" · настройте SMS-команду"):status(a.prefs,id), android.R.drawable.ic_menu_preferences, () -> choose(a,id));
             }
         }
         if (!found) a.root.addView(a.text("Пока нет установленных виджетов.",14,MainActivity.MUTED));
     }
     static void choose(MainActivity a, int id) {
         if (!VehicleProfiles.allowed(a) || VehicleProfiles.drafting(a.prefs) || !owns(a,id)) return;
+        if(SmsWidget.owns(a,id)){SmsWidget.chooseInApp(a,id);return;}
         String before = VehicleProfiles.token(a.prefs);
         ArrayList<String> profiles = VehicleProfiles.ids(a.prefs);
         ArrayList<String> labels = new ArrayList<>();

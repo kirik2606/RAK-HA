@@ -168,6 +168,8 @@ public final class RakUpgradeProbe extends Instrumentation {
         require("synthetic-b".equals(OnlineSettings.credentials(c).optString("login")),"active Tecel B");
         require(VehicleProfiles.swap(p,tecel,null,null),"switch Tecel B to A");
         require("synthetic-a".equals(OnlineSettings.credentials(c).optString("login"))&&"101".equals(p.getString("cloud_device","")),"Tecel A isolated");
+        SmsProfile.Config inactiveSms=SmsProfile.capture(p,VehicleProfiles.PRIMARY);require(inactiveSms!=null&&inactiveSms.ready()&&sample(SecureStorage.Kind.SMS).equals(SecureStorage.readProfileText(c,SecureStorage.Kind.SMS,inactiveSms.id,inactiveSms.cipher,inactiveSms.iv)),"inactive SMS explicit profile access");
+        require(tecel.equals(VehicleProfiles.active(p)),"inactive SMS does not switch active profile");
         require(new ServiceReminders(c,"vehicle:"+VehicleProfiles.scope(p)).read().stream().anyMatch(x->"Car 3 service".equals(x.name)),"Car 3 service preserved");
         require(VehicleProfiles.swap(p,ha,null,null),"return second HA");
         require(second.same(RakApiProfiles.active(c))&&!access.current(),"HA key intact but old access never revives");
