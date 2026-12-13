@@ -96,7 +96,7 @@ final class VehicleProfiles {
   SharedPreferences.Editor snapshotEdit=snapshots.edit(),reminderEdit=reminders.edit();
   for(String key:snapshots.getAll().keySet())if(scopeKey(key,id))snapshotEdit.remove(key);
   for(String key:reminders.getAll().keySet())if(scopeKey(key,id)||key.startsWith(PRIMARY.equals(id)?"vehicle:local:":"vehicle:profile:"+id+":"))reminderEdit.remove(key);
-  snapshotEdit.commit();reminderEdit.commit();
+  snapshotEdit.commit();reminderEdit.commit();ProfileWidgetRead.clear(c,id);
  }
  static boolean allowed(MainActivity a){return a.resumed&&a.gate!=null&&!a.gate.locked&&!a.demo()&&LegalScreen.accepted(a.prefs);}
  /** Every local profile list uses the same explicit, accessible delete action. */

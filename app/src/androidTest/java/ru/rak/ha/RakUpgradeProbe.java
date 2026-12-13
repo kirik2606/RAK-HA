@@ -170,6 +170,12 @@ public final class RakUpgradeProbe extends Instrumentation {
         require("synthetic-a".equals(OnlineSettings.credentials(c).optString("login"))&&"101".equals(p.getString("cloud_device","")),"Tecel A isolated");
         SmsProfile.Config inactiveSms=SmsProfile.capture(p,VehicleProfiles.PRIMARY);require(inactiveSms!=null&&inactiveSms.ready()&&sample(SecureStorage.Kind.SMS).equals(SecureStorage.readProfileText(c,SecureStorage.Kind.SMS,inactiveSms.id,inactiveSms.cipher,inactiveSms.iv)),"inactive SMS explicit profile access");
         require(tecel.equals(VehicleProfiles.active(p)),"inactive SMS does not switch active profile");
+        ProfileWidgetRead.Route archivedRoute=ProfileWidgetRead.Route.capture(p,ha);
+        require(archivedRoute!=null&&archivedRoute.current(c)&&archivedRoute.device.equals(RakApiVehicle.device(second)),"explicit archived HA widget route");
+        require(second.same(RakApiIdentity.Profile.parse(new org.json.JSONObject(archivedRoute.credentials(c)))),"archived HA credential identity");
+        require(tecel.equals(VehicleProfiles.active(p)),"widget read route never swaps active profile");
+        ProfileWidgetRead.Route tecelRoute=ProfileWidgetRead.Route.capture(p,other);
+        require(tecelRoute!=null&&"synthetic-b".equals(new org.json.JSONObject(tecelRoute.credentials(c)).optString("login")),"same device id different account isolation");
         String activeBeforeEdit=VehicleProfiles.token(p),activeCipher=p.getString("cipher","");
         synchronized(WidgetCommand.lock){
             SharedPreferences.Editor archivedEdit=p.edit();

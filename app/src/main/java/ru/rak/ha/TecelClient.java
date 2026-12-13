@@ -26,7 +26,7 @@ final class TecelClient {
  private static synchronized void release(TecelClient client){if(owner==client)owner=null;}
  final Handler ui=new Handler(Looper.getMainLooper());final Listener listener;final AuthCache auth;final String selectedOnly;final Context context;final String userAgent,signalRAgent;
  volatile boolean closed;volatile Call currentCall;volatile WebSocket ws;
- final boolean validationOnly;volatile String candidateLogin,candidatePassword;
+ final boolean validationOnly,explicitReadOnly;volatile String candidateLogin,candidatePassword;
  boolean handshake,listed;int seq,devicesRequest,watchRequest=-1;long started,lastMessage,lastEvent,watchStarted;JSONArray watched=new JSONArray();final HashSet<Integer> commands=new HashSet<>();
  interface HistoryReply{void done(List<VehicleJournal.Event> events,String error);}
  int historyRequest=-1;HistoryReply historyReply;long historyBegin,historyEnd;Runnable historyTimeout;
@@ -34,7 +34,7 @@ final class TecelClient {
  void clearHistory(){historyRequest=-1;historyReply=null;if(historyTimeout!=null)ui.removeCallbacks(historyTimeout);historyTimeout=null;}
  void cancelHistory(HistoryReply reply){if(historyReply==reply)historyReply=null;}
  void history(String device,long begin,long end,HistoryReply reply)throws Exception{
-  if(closed||!listed||!handshake||historyBusy()||!restriction(context).isEmpty()||end<=begin||end-begin>7*86400000L+7200000L)throw new IllegalStateException();
+  if(explicitReadOnly||closed||!listed||!handshake||historyBusy()||!restriction(context).isEmpty()||end<=begin||end-begin>7*86400000L+7200000L)throw new IllegalStateException();
   long id=Long.parseLong(device);boolean found=false;for(int i=0;i<watched.length();i++)if(watched.optLong(i)==id)found=true;if(!found||id<=0||!device.equals(SecureStorage.prefs(context).getString("cloud_device",""))||!OnlineSettings.direct(context))throw new IllegalArgumentException();
   SecureStorage.checkAccess(context,SecureStorage.Kind.TECEL);
   java.time.ZoneId zone=java.time.ZoneId.systemDefault();String from=java.time.Instant.ofEpochMilli(begin).atZone(zone).toOffsetDateTime().toString(),to=java.time.Instant.ofEpochMilli(end-1).atZone(zone).toOffsetDateTime().toString();
@@ -55,9 +55,10 @@ final class TecelClient {
  final Runnable watchdog=new Runnable(){public void run(){if(closed)return;long now=SystemClock.elapsedRealtime();if(!listed){if(now-started>60000){fail("Tecel не ответил при подключении",false);return;}}else if(now-lastMessage>60000||watchRequest>=0&&now-watchStarted>15000){fail("Tecel: облачное соединение не отвечает",false);return;}else try{send(json("type",6));}catch(Exception e){fail("Связь с Tecel потеряна",false);return;}ui.postDelayed(this,15000);}};
  TecelClient(Context c,AuthCache cache,Listener l){this(c,cache,l,null);}
  TecelClient(Context c,AuthCache cache,Listener l,String device){this(c,cache,l,device,null,null);}
- TecelClient(Context c,AuthCache cache,Listener l,String device,String login,String password){
+ TecelClient(Context c,AuthCache cache,Listener l,String device,String login,String password){this(c,cache,l,device,login,password,false);}
+ TecelClient(Context c,AuthCache cache,Listener l,String device,String login,String password,boolean observe){
   context=c.getApplicationContext();auth=cache;listener=l;selectedOnly=device;
-  validationOnly=login!=null&&password!=null;candidateLogin=login;candidatePassword=password;
+  explicitReadOnly=login!=null&&password!=null;validationOnly=explicitReadOnly&&!observe;candidateLogin=login;candidatePassword=password;
   String version="unknown";try{version=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName;}catch(Exception ignored){}
   String app="RAK-HA/"+headerPart(version),android="Android "+headerPart(Build.VERSION.RELEASE);
   userAgent=app+" ("+android+"; OkHttp/4.12.0)";
@@ -110,7 +111,7 @@ final class TecelClient {
   if(token.isEmpty()&&result!=null){token=result.optString("atoken","");if(token.isEmpty())token=result.optString("session_id","");}if(token.isEmpty()||"null".equals(token))throw new Rejected();return token;
  }
  void start(){String restriction=restriction(context);if(!restriction.isEmpty()){fail(restriction,true);return;}if(!acquire(this)){fail("Другая сессия Tecel активна",false);return;}started=lastMessage=lastEvent=SystemClock.elapsedRealtime();ui.postDelayed(watchdog,15000);new Thread(()->{try{
-  if(closed)return;String token;if(validationOnly){String user=candidateLogin,password=candidatePassword;candidateLogin=null;candidatePassword=null;if(user==null||password==null||closed)throw new java.io.IOException();token=login(user,password);}else{SharedPreferences settings=SecureStorage.prefs(context);String profile=VehicleProfiles.token(settings);String identity=settings.getString("tecel_cipher","")+":"+settings.getString("tecel_iv","");SecureStorage.checkAccess(context,SecureStorage.Kind.TECEL);
+  if(closed)return;String token;if(explicitReadOnly){String user=candidateLogin,password=candidatePassword;candidateLogin=null;candidatePassword=null;if(user==null||password==null||closed)throw new java.io.IOException();token=login(user,password);}else{SharedPreferences settings=SecureStorage.prefs(context);String profile=VehicleProfiles.token(settings);String identity=settings.getString("tecel_cipher","")+":"+settings.getString("tecel_iv","");SecureStorage.checkAccess(context,SecureStorage.Kind.TECEL);
   token=auth.get(identity);long authGeneration=auth.generation();if(token.isEmpty()){JSONObject credentials=OnlineSettings.credentials(context);String user=credentials.optString("login",""),password=credentials.optString("password","");try{if(closed||!VehicleProfiles.current(settings,profile)||!identity.equals(settings.getString("tecel_cipher","")+":"+settings.getString("tecel_iv","")))throw new java.io.IOException();if(user.isEmpty()||password.isEmpty())throw new Rejected();token=login(user,password);}finally{credentials.remove("login");credentials.remove("password");user=null;password=null;}if(closed)return;if(!identity.equals(settings.getString("tecel_cipher","")+":"+settings.getString("tecel_iv",""))||authGeneration!=auth.generation())throw new java.io.IOException();auth.set(token,identity,authGeneration);}}
   if(closed)return;
   JSONObject payload=json("Type",2154785295L,"Atoken",token,"ClientData",json("AppHost","monitoring.tecel.ru","UniqueId",fingerprint(context)),"Lang","ru");
@@ -139,7 +140,7 @@ final class TecelClient {
   if(type==1&&"EventObject".equals(j.optString("target"))){JSONArray args=j.optJSONArray("arguments");JSONObject e=args==null?null:args.optJSONObject(0),state=e==null?null:e.optJSONObject("device_state");long id=e==null?-1:e.optLong("device_id",-1);if(state!=null&&id>0&&watchedDevice(id)){lastEvent=SystemClock.elapsedRealtime();listener.event(String.valueOf(id),state);}}
  }}catch(Exception e){fail("Ошибка обмена с Tecel",false);}}
  boolean watchedDevice(long id){for(int i=0;i<watched.length();i++)if(watched.optLong(i,-1)==id)return true;return false;}
- int command(String device,String key)throws Exception{if(validationOnly||closed||!listed||!handshake)throw new IllegalStateException();String target;switch(key){case "guard_on":target="GuardOn";break;case "guard_off":target="GuardOff";break;case "autolaunch_on":target="AutolaunchOn";break;case "autolaunch_off":target="AutolaunchOff";break;default:throw new IllegalArgumentException();}long id=Long.parseLong(device);boolean found=false;for(int i=0;i<watched.length();i++)if(watched.optLong(i)==id)found=true;if(!found||id<=0)throw new IllegalArgumentException();int request=invoke(target,json("device_id",id));commands.add(request);ui.postDelayed(()->commands.remove(request),20000);return request;}
+ int command(String device,String key)throws Exception{if(explicitReadOnly||closed||!listed||!handshake)throw new IllegalStateException();String target;switch(key){case "guard_on":target="GuardOn";break;case "guard_off":target="GuardOff";break;case "autolaunch_on":target="AutolaunchOn";break;case "autolaunch_off":target="AutolaunchOff";break;default:throw new IllegalArgumentException();}long id=Long.parseLong(device);boolean found=false;for(int i=0;i<watched.length();i++)if(watched.optLong(i)==id)found=true;if(!found||id<=0)throw new IllegalArgumentException();int request=invoke(target,json("device_id",id));commands.add(request);ui.postDelayed(()->commands.remove(request),20000);return request;}
  void fail(String reason,boolean credentials){if(closed)return;close();listener.failure(reason,credentials);}
  synchronized void close(){closed=true;candidateLogin=null;candidatePassword=null;clearHistory();ui.removeCallbacks(watchdog);Call call=currentCall;if(call!=null)call.cancel();WebSocket socket=ws;ws=null;if(socket!=null)socket.cancel();release(this);}
 }

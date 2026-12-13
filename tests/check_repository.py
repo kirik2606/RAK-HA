@@ -442,3 +442,8 @@ assert "replaceTecel(" not in online and "new TecelSetup" in online
 
 assert 'ArchivedVehicleSettings.show(a,id)' in vehicles and 'smsSettingsFor(target)' in main
 assert 'SecureStorage.writeProfile' in main and 'static synchronized void writeProfile' in storage
+
+profile_widget=(java/'ProfileWidgetRead.java').read_text()
+assert 'SecureStorage.readProfileText' in profile_widget and 'VehicleProfiles.swap' not in profile_widget
+assert 'explicitReadOnly||closed' in (java/'TecelClient.java').read_text()
+assert 'ProfileWidgetRead.cache(c,pinned)' in widgets and 'archived?-1:allowedAction' in widgets
