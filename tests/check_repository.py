@@ -160,8 +160,13 @@ assert "getWorkInfoById" in updates and "query.cancel(false)" in updates
 sender_name = (java / "SmsSenderName.java").read_text()
 assert 'DEFAULT="Сигнализация"' in sender_name and 'SmsAddress.normalize(x).equals(SmsAddress.normalize(y))' in sender_name
 assert "READ_CONTACTS" not in manifest
-assert "new Intent(Intent.ACTION_PICK)" in main and "Phone.CONTENT_TYPE" in main
 contact_picker=(java/"SmsContactPicker.java").read_text()
+# MainActivity delegates the explicit picker intent to SmsContactPicker.
+assert "Intent pick=SmsContactPicker.intent()" in main and "startActivityForResult(pick,PICK_SMS_CONTACT)" in main
+assert "new Intent(Intent.ACTION_PICK).setDataAndType(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)" in contact_picker
+assert "new Intent(Intent.ACTION_GET_CONTENT).setType(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)" in main
+assert '!"content".equals(uri.getScheme())' in contact_picker and "PackageManager.PERMISSION_GRANTED" in contact_picker
+assert "if(number.isEmpty()||c.moveToNext())" in contact_picker and "SmsPhoneInput.contact(" in contact_picker
 assert "ContactsContract.AUTHORITY.equals(uri.getAuthority())" in contact_picker and "checkUriPermission" in contact_picker
 assert "resolver.query(uri,new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME}" in contact_picker
 assert "SmsContactPicker.read(this,data)" in main and "SmsPhoneInput.attach(phone)" in main
