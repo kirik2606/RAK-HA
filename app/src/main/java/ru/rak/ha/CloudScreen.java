@@ -120,7 +120,7 @@ final class CloudScreen {
   if(!a.haConfigured()){a.settings();return;}if(a.gate!=null&&a.gate.locked)return;
   a.base("cloud","Автомобиль","");attached=true;all=true;
   name=a.screenTitle;status=a.screenSubtitle;if(!a.demo()){name.setFocusable(true);name.setOnClickListener(v->VehicleProfiles.choose(a));name.setCompoundDrawablesWithIntrinsicBounds(0,0,R.drawable.ic_chevron_down,0);}
-  boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();panes.onRefresh=()->manualUpdate();LinearLayout left=panes.controls,right=panes.sensors;
+  boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();panes.onRefresh=()->manualUpdate();LinearLayout left=panes.controls,right=panes.sensors;if(a.demo())a.demoCard(left);
   connectionProgress=new android.widget.ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);connectionProgress.setIndeterminate(true);connectionProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));connectionProgress.setVisibility(View.GONE);left.addView(connectionProgress,new LinearLayout.LayoutParams(-1,a.dp(4)));
   hero=new SwipeCard(a,delta->{metricsPage=!metricsPage;updateHeroDots();});hero.setBackground(a.panel(MainActivity.PANEL,DesignTokens.HERO));hero.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));left.addView(hero,new LinearLayout.LayoutParams(-1,-2));
   heroCar=a.vertical();hero.addView(heroCar);
