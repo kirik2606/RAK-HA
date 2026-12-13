@@ -8,7 +8,7 @@ import android.widget.*;
 /** Launcher configuration only. No sending, no credential access. */
 public final class SmsWidgetConfig extends Activity {
  @Override public void onCreate(Bundle b){
-  AppPalette p=AppPalette.read(this);setTheme(p.light?android.R.style.Theme_Material_Light_NoActionBar:android.R.style.Theme_Material_NoActionBar);super.onCreate(b);
+  AppPalette palette=AppPalette.read(this);setTheme(palette.light?android.R.style.Theme_Material_Light_NoActionBar:android.R.style.Theme_Material_NoActionBar);super.onCreate(b);
   final int id=getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID);
   Intent result=new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id);setResult(RESULT_CANCELED,result);
   if(!SmsWidget.owns(this,id)){finish();return;}
