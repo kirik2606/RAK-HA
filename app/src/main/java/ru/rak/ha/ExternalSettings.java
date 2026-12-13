@@ -14,7 +14,7 @@ final class ExternalSettings {
  final MainActivity a;final String provider,profile;final ProfileConnectionEdit edit;final View screen;final EditText login,password,appId,appSecret;final Button submit;final ProviderConfig config;final ProgressBar progress;final TextView feedback;
  DirectCloudApi api;String appToken="",user="",pass="";int challenges;
  static void show(MainActivity a,String provider){show(a,provider,VehicleProfiles.active(a.prefs));}
- static void show(MainActivity a,String provider,String target){if(!OnlineSettings.external(provider)||!VehicleProfiles.allowed(a)||!OnlineSettings.canSwitch(a)||!VehicleProfiles.ids(a.prefs).contains(target))return;new ExternalSettings(a,provider,target);}
+ static void show(MainActivity a,String provider,String target){if(!OnlineSettings.external(provider)||!VehicleProfiles.allowed(a)||!OnlineSettings.canSwitch(a)||!VehicleProfiles.editable(a.prefs,target))return;new ExternalSettings(a,provider,target);}
  ExternalSettings(MainActivity a,String provider,String target){
   this.a=a;this.provider=provider;profile=VehicleProfiles.token(a.prefs);edit=new ProfileConnectionEdit(a,target);config=ProviderConfig.load(a);a.connectionProfile=target;
   a.settingsProvider=provider;a.base("external_settings",OnlineSettings.label(provider),VehicleProfiles.label(a.prefs,target)+" · экспериментально");screen=a.root;a.settingsBack(()->OnlineSettings.show(a));ConnectionHelp.attach(a,provider);

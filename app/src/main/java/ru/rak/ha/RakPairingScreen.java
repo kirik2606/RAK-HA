@@ -36,7 +36,7 @@ final class RakPairingScreen {
     RakApiIdentity.Profile pendingPair()throws Exception{return archived()?scoped.read(ProfileRakPairing.PENDING):RakApiProfiles.pending(a());}
     void pauseTarget(){if(!archived())c.pause();}
     void resetTarget(){if(archived()){ProfileWidgetRead.clear(a(),target());VehicleWidgets.refresh(a());}else c.resetSource();}
-    void completeTarget(){MainActivity a=a();if(archived()){ProfileWidgetRead.clear(a,target());VehicleWidgets.refresh(a);a.editedProfile=target();a.returnToSettings("archived_online_settings");a.startUnlocked();}else{DashboardSnapshot.clearSource(a,false);c.resetSource();VehicleWidgets.clear(a);if(VehicleProfiles.drafting(a.prefs))VehicleProfiles.finishDraft(a);else if(a.settingsTrail.contains("online_settings"))a.returnToSettings("online_settings");else c.show();}}
+    void completeTarget(){MainActivity a=a();if(VehicleProfiles.editingDraft(c.p,target())){VehicleProfiles.finishDraft(a);return;}if(archived()){ProfileWidgetRead.clear(a,target());VehicleWidgets.refresh(a);a.editedProfile=target();a.returnToSettings("archived_online_settings");a.startUnlocked();}else{DashboardSnapshot.clearSource(a,false);c.resetSource();VehicleWidgets.clear(a);if(VehicleProfiles.drafting(a.prefs))VehicleProfiles.finishDraft(a);else if(a.settingsTrail.contains("online_settings"))a.returnToSettings("online_settings");else c.show();}}
 
     void cancel(){
         generation++;
@@ -47,7 +47,7 @@ final class RakPairingScreen {
     boolean settingsVisible(){
         MainActivity a=a();
         return a.resumed&&!a.isFinishing()&&!a.isDestroyed()&&LegalScreen.accepted(c.p)&&a.gate!=null&&!a.gate.locked
-            &&"cloud_settings".equals(a.page)&&VehicleProfiles.current(c.p,targetEpoch)&&VehicleProfiles.ids(c.p).contains(target());
+            &&"cloud_settings".equals(a.page)&&VehicleProfiles.current(c.p,targetEpoch)&&VehicleProfiles.editable(c.p,target());
     }
     boolean current(int g){return generation==g&&settingsVisible();}
     void onResume(){
@@ -113,9 +113,9 @@ final class RakPairingScreen {
         if(status==null)return;
         status.setTextColor(color);status.setText(text);status.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);
     }
-    void showFor(String id){if(!VehicleProfiles.ids(c.p).contains(id)){VehicleProfiles.manage(a());return;}if(!id.equals(target)||!VehicleProfiles.current(c.p,targetEpoch)){code="";cancel();}target=id;targetEpoch=VehicleProfiles.token(c.p);scoped=id.equals(VehicleProfiles.active(c.p))?null:new ProfileRakPairing(a(),id);show();}
+    void showFor(String id){if(!VehicleProfiles.editable(c.p,id)){VehicleProfiles.manage(a());return;}if(!id.equals(target)||!VehicleProfiles.current(c.p,targetEpoch)){code="";cancel();}target=id;targetEpoch=VehicleProfiles.token(c.p);scoped=id.equals(VehicleProfiles.active(c.p))?null:new ProfileRakPairing(a(),id);show();}
     void show(){
-        MainActivity a=a();if(target.isEmpty()){showFor(VehicleProfiles.active(c.p));return;}if(!VehicleProfiles.current(c.p,targetEpoch)||!VehicleProfiles.ids(c.p).contains(target)){VehicleProfiles.manage(a);return;}
+        MainActivity a=a();if(target.isEmpty()){showFor(VehicleProfiles.active(c.p));return;}if(!VehicleProfiles.current(c.p,targetEpoch)||!VehicleProfiles.editable(c.p,target)){VehicleProfiles.manage(a);return;}
         a.connectionProfile=target;a.base("cloud_settings","Home Assistant",VehicleProfiles.label(a.prefs,target)+" · HTTPS");
         a.settingsBack(()->OnlineSettings.show(a));ConnectionHelp.attach(a,"ha");
         rebuildOnResume=false;

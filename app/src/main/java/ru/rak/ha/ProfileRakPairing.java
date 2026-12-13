@@ -12,7 +12,7 @@ final class ProfileRakPairing {
  static final SecureStorage.Kind ACTIVE=SecureStorage.Kind.RAK_PAIR,PENDING=SecureStorage.Kind.RAK_PENDING;
  final Context c;final SharedPreferences prefs;final String id,epoch;
  ProfileRakPairing(Context c,String id){this.c=c;this.id=id;prefs=SecureStorage.prefs(c);epoch=VehicleProfiles.token(prefs);}
- boolean current(){return VehicleProfiles.current(prefs,epoch)&&VehicleProfiles.ids(prefs).contains(id)&&LegalScreen.accepted(prefs)&&!DemoSession.enabled(c);}
+ boolean current(){return VehicleProfiles.current(prefs,epoch)&&VehicleProfiles.editable(prefs,id)&&LegalScreen.accepted(prefs)&&!DemoSession.enabled(c);}
  String key(String k){return VehicleProfiles.key(prefs,id,k);}
  boolean exists(SecureStorage.Kind kind){return prefs.contains(key(kind.cipher))&&prefs.contains(key(kind.iv));}
  RakApiIdentity.Profile read(SecureStorage.Kind kind)throws Exception{

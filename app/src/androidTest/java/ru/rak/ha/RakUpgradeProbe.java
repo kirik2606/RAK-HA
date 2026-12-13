@@ -204,6 +204,17 @@ public final class RakUpgradeProbe extends Instrumentation {
         String token=VehicleProfiles.token(deletion);
         require(VehicleProfiles.remove(deletion,next)&&!VehicleProfiles.current(deletion,token)&&VehicleProfiles.ids(deletion).isEmpty()&&VehicleProfiles.PRIMARY.equals(VehicleProfiles.active(deletion))&&!deletion.contains("number")&&!deletion.contains("metric_slot:profile:"+next+":zont:1:hero:0"),"last profile leaves no visible car");
         deletion.edit().clear().commit();
+        String draft="11111111-2222-4333-8444-555555555556";
+        require(deletion.edit().putString("number","synthetic-primary").commit(),"seed draft fixture");
+        String originalToken=VehicleProfiles.token(deletion);
+        require(VehicleProfiles.createDraft(deletion,draft,"sms","settings"),"create detached draft");
+        require(VehicleProfiles.current(deletion,originalToken)&&!VehicleProfiles.ids(deletion).contains(draft)&&VehicleProfiles.editable(deletion,draft),"draft not listed or active");
+        require(deletion.edit().putString(VehicleProfiles.key(deletion,draft,"number"),"synthetic-draft").commit(),"write draft data");
+        require(VehicleProfiles.discardDetachedDraft(deletion,draft)&&VehicleProfiles.current(deletion,originalToken)&&"synthetic-primary".equals(deletion.getString("number","")),"cancel preserves original");
+        require(VehicleProfiles.createDraft(deletion,draft,"sms","settings"),"recreate draft");
+        require(deletion.edit().putString(VehicleProfiles.key(deletion,draft,"number"),"synthetic-draft").commit(),"write second draft");
+        require(VehicleProfiles.promoteDetachedDraft(deletion,draft,"New car")&&draft.equals(VehicleProfiles.active(deletion))&&VehicleProfiles.ids(deletion).size()==2&&"synthetic-primary".equals(deletion.getString(VehicleProfiles.key(deletion,VehicleProfiles.PRIMARY,"number"),""))&&"synthetic-draft".equals(deletion.getString("number","")),"atomic draft promotion");
+        deletion.edit().clear().commit();
         require(p.getString("metric_slot:ha:"+RakApiVehicle.device(first)+":hero:0","").equals("rpm")&&new ServiceReminders(c,"vehicle:local:").read().stream().anyMatch(x->"Synthetic service".equals(x.name)),"primary local preferences preserved");
         require(!UpdatePolicy.version(AppUpdates.version(c))&&UpdatePolicy.candidate(AppUpdates.version(c)),"RC remains manual only");
         require(UpdatePolicy.compare("5.3.0","5.2.4")>0&&UpdatePolicy.compare("5.3.0-rc.10","5.2.4")==0,"stable upgrade is newer; RC remains excluded from numeric updater");

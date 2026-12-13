@@ -17,7 +17,7 @@ final class ProfileConnectionEdit {
  String key(String k){return VehicleProfiles.key(a.prefs,id,k);}
  String get(String k){return a.prefs.getString(key(k),"");}
  boolean current(){
-  if(!VehicleProfiles.allowed(a)||!VehicleProfiles.current(a.prefs,epoch)||!VehicleProfiles.ids(a.prefs).contains(id))return false;
+  if(!VehicleProfiles.allowed(a)||!VehicleProfiles.current(a.prefs,epoch)||!VehicleProfiles.editable(a.prefs,id))return false;
   for(String k:fields)if(!before.get(k).equals(get(k)))return false;return true;
  }
  boolean configured(){return VehicleProfiles.onlineConfigured(a.prefs,id)||SmsProfile.capture(a.prefs,id)!=null&&SmsProfile.capture(a.prefs,id).ready();}
@@ -48,6 +48,7 @@ final class ProfileConnectionEdit {
   }}
  }
  void completed(){
+  if(VehicleProfiles.editingDraft(a.prefs,id)){VehicleProfiles.finishDraft(a);return;}
   if(archived){a.editedProfile=id;a.returnToSettings("archived_online_settings");VehicleWidgets.refresh(a);a.startUnlocked();}
   else{DashboardSnapshot.clearSource(a,OnlineSettings.direct(a.prefs));a.cloud.resetSource();VehicleWidgets.clear(a);if(VehicleProfiles.drafting(a.prefs))VehicleProfiles.finishDraft(a);else if(a.settingsTrail.contains("online_settings"))a.returnToSettings("online_settings");else a.cloud.show();a.startUnlocked();}
   a.banner("Подключение сохранено","Авторизация и выбор автомобиля подтверждены",true);

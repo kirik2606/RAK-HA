@@ -77,7 +77,7 @@ final class SecureStorage {
  }
  /** Caller holds the profile/command lock through the editor commit. */
  static synchronized void writeProfile(Context c,SharedPreferences.Editor ed,Kind k,String profile,byte[] bytes)throws Exception{
-  try{SharedPreferences p=prefs(c);if(!VehicleProfiles.ids(p).contains(profile))throw new GeneralSecurityException("Profile removed");String ck=VehicleProfiles.key(p,profile,k.cipher),ik=VehicleProfiles.key(p,profile,k.iv);Encoded encoded=encrypt(c,k,protectedMode(c)||bound(p.getString(ck,"")),bytes);ed.putString(ck,encoded.cipher).putString(ik,encoded.iv);}finally{Arrays.fill(bytes,(byte)0);}
+  try{SharedPreferences p=prefs(c);if(!VehicleProfiles.editable(p,profile))throw new GeneralSecurityException("Profile removed");String ck=VehicleProfiles.key(p,profile,k.cipher),ik=VehicleProfiles.key(p,profile,k.iv);Encoded encoded=encrypt(c,k,protectedMode(c)||bound(p.getString(ck,"")),bytes);ed.putString(ck,encoded.cipher).putString(ik,encoded.iv);}finally{Arrays.fill(bytes,(byte)0);}
  }
  static void policy(Context c,String cipher)throws Exception{
   if(protectedMode(c)&&!bound(cipher))throw new MigrationRequired();
@@ -93,7 +93,7 @@ final class SecureStorage {
  /** Explicit profile access for an already confirmed widget. Callers hold WidgetCommand.lock. */
  static synchronized void verifyProfileEnvelope(Context c,Kind k,String profile,String cipher,String iv)throws Exception{
   SharedPreferences p=prefs(c);
-  if(!VehicleProfiles.ids(p).contains(profile)||cipher.isEmpty()||iv.isEmpty()
+  if(!VehicleProfiles.editable(p,profile)||cipher.isEmpty()||iv.isEmpty()
      ||!cipher.equals(p.getString(VehicleProfiles.key(p,profile,k.cipher),""))
      ||!iv.equals(p.getString(VehicleProfiles.key(p,profile,k.iv),"")))throw new GeneralSecurityException("Profile credential changed");
   policy(c,cipher);

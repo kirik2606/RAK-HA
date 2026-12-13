@@ -464,3 +464,6 @@ assert 'archived_online_settings' in main and 'edit.current()' in external_setti
 profile_pair=(java/'ProfileRakPairing.java').read_text()
 assert 'SecureStorage.writeProfile' in profile_pair and 'session.capabilities()' in profile_pair and 'VehicleProfiles.swap' not in profile_pair
 assert 'scoped.promote' in (java/'RakPairingScreen.java').read_text()
+
+assert 'createDraft(a.prefs,id,source,a.page)' in vehicles and 'promoteDetachedDraft' in vehicles and 'discardDetachedDraft' in vehicles
+assert 'VehicleProfiles.draftId(prefs)' in main

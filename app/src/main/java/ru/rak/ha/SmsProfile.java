@@ -22,7 +22,7 @@ final class SmsProfile {
   boolean ready(){return SmsProtocol.commands(model).length>0&&!cipher.isEmpty()&&!iv.isEmpty()&&!SmsSenderName.phone(number).isEmpty();}
   boolean same(Config other){return other!=null&&id.equals(other.id)&&model.equals(other.model)&&number.equals(other.number)&&cipher.equals(other.cipher)&&iv.equals(other.iv)&&password==other.password&&legacy==other.legacy;}
  }
- static Config capture(SharedPreferences p,String id){synchronized(WidgetCommand.lock){return id!=null&&VehicleProfiles.ids(p).contains(id)?new Config(p,id):null;}}
+ static Config capture(SharedPreferences p,String id){synchronized(WidgetCommand.lock){return id!=null&&VehicleProfiles.editable(p,id)?new Config(p,id):null;}}
  static String format(SharedPreferences p,String raw){return SmsProtocol.TEC.equals(model(p))?SmsDisplay.format(raw):raw==null?"":raw;}
  static String category(SharedPreferences p,String raw){return SmsProtocol.TEC.equals(model(p))?SmsDisplay.category(raw):"";}
 }

@@ -109,9 +109,10 @@ final class RakPresentationProbe {
                 require(findButton(dialog,label)!=null,"visible new-vehicle row "+label);
             pressDialog(a,names[i]+" · экспериментально");
             require("external_settings".equals(a.page),"provider settings opened: "+providers[i]);
-            require(providers[i].equals(OnlineSettings.source(p))&&providers[i].equals(OnlineSettings.directProvider(p)),"provider bound to draft");
-            require(!OnlineSettings.saved(p)&&!RakApiProfiles.configured(p)&&!p.contains("external_cipher")&&!p.contains("tecel_cipher")&&!p.contains("rak_pair_cipher"),"draft credentials isolated");
-            require(VehicleProfiles.drafting(p)&&!VehicleProfiles.current(p,before)&&VehicleProfiles.ids(p).size()==count+1,"distinct draft");
+            String draft=VehicleProfiles.draftId(p);
+            require(providers[i].equals(VehicleProfiles.source(p,draft))&&providers[i].equals(p.getString(VehicleProfiles.key(p,draft,"direct_provider"),"")),"provider bound to draft");
+            require(!p.contains(VehicleProfiles.key(p,draft,"external_cipher"))&&!p.contains(VehicleProfiles.key(p,draft,"tecel_cipher"))&&!p.contains(VehicleProfiles.key(p,draft,"rak_pair_cipher"))&&cipher.equals(p.getString("rak_pair_cipher","")),"draft credentials isolated");
+            require(VehicleProfiles.drafting(p)&&VehicleProfiles.current(p,before)&&VehicleProfiles.ids(p).size()==count&&!VehicleProfiles.ids(p).contains(draft),"detached draft preserves active epoch and list");
             require(!WidgetBinding.permitted(p,123456),"draft blocks widgets");
             if("starline".equals(providers[i])){
                 View info=findDescription(a.getWindow().getDecorView(),"Инструкция: StarLine");
@@ -127,7 +128,7 @@ final class RakPresentationProbe {
         a.cloud.pause();
         VehicleProfiles.add(a);
         pressDialog(a,"Только SMS · без онлайн-подключения");
-        require("sms_settings".equals(a.page)&&VehicleProfiles.drafting(p)&&!a.haConfigured(),"SMS-only setup");
+        require("sms_settings".equals(a.page)&&VehicleProfiles.drafting(p)&&VehicleProfiles.draftId(p).equals(a.smsSettingsProfile)&&VehicleProfiles.current(p,before),"SMS-only detached setup");
         require(a.handleInternalBack(),"SMS-only cancel");
         pressDialog(a,"Отменить добавление");
         require(original.equals(VehicleProfiles.active(p))&&!VehicleProfiles.drafting(p)&&VehicleProfiles.ids(p).size()==count,"SMS draft cancelled");
