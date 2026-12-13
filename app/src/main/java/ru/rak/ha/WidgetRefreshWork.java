@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit;
 public final class WidgetRefreshWork extends Worker {
  public WidgetRefreshWork(@NonNull Context c,@NonNull WorkerParameters p){super(c,p);}
  static void enqueue(Context c){
-  if(DemoSession.enabled(c)||!LegalScreen.accepted(c)||OnlineSettings.direct(c))return;
+  if(VehicleProfiles.drafting(SecureStorage.prefs(c))||DemoSession.enabled(c)||!LegalScreen.accepted(c)||OnlineSettings.direct(c))return;
   try{
    String device=SecureStorage.prefs(c).getString("cloud_device","");
    if(!device.startsWith("rak-v1:"))return;
@@ -19,9 +19,9 @@ public final class WidgetRefreshWork extends Worker {
  }
  volatile WidgetTransport active;
  @Override public void onStopped(){WidgetTransport t=active;if(t!=null)t.close();super.onStopped();}
- static void burst(Context c){if(DemoSession.enabled(c)||!LegalScreen.accepted(c)||OnlineSettings.direct(c))return;try{long end=System.currentTimeMillis()+135000;String device=c.getSharedPreferences("settings",0).getString("cloud_device","");if(device.isEmpty())return;for(int i=1;i<=4;i++){Data data=new Data.Builder().putString("device",device).putString("vehicle_profile",VehicleProfiles.token(c)).putLong("end",end).build();OneTimeWorkRequest request=new OneTimeWorkRequest.Builder(WidgetRefreshWork.class).setInputData(data).setInitialDelay(i*30,TimeUnit.SECONDS).build();WorkManager.getInstance(c).enqueueUniqueWork("widget-read-burst-"+i,ExistingWorkPolicy.REPLACE,request);}}catch(Exception ignored){}}
+ static void burst(Context c){if(VehicleProfiles.drafting(SecureStorage.prefs(c))||DemoSession.enabled(c)||!LegalScreen.accepted(c)||OnlineSettings.direct(c))return;try{long end=System.currentTimeMillis()+135000;String device=c.getSharedPreferences("settings",0).getString("cloud_device","");if(device.isEmpty())return;for(int i=1;i<=4;i++){Data data=new Data.Builder().putString("device",device).putString("vehicle_profile",VehicleProfiles.token(c)).putLong("end",end).build();OneTimeWorkRequest request=new OneTimeWorkRequest.Builder(WidgetRefreshWork.class).setInputData(data).setInitialDelay(i*30,TimeUnit.SECONDS).build();WorkManager.getInstance(c).enqueueUniqueWork("widget-read-burst-"+i,ExistingWorkPolicy.REPLACE,request);}}catch(Exception ignored){}}
  void refresh(){new Handler(Looper.getMainLooper()).post(()->VehicleWidgets.refresh(getApplicationContext()));}
- @NonNull @Override public Result doWork(){Context c=getApplicationContext();if(DemoSession.enabled(c)||!LegalScreen.accepted(c)||OnlineSettings.direct(c))return Result.success();SharedPreferences cache=c.getSharedPreferences(VehicleWidgets.CACHE,0);Data data=getInputData();long cleanup=data.getLong("cleanup",0);if(cleanup>0){if(cache.getLong("command_until",0)==cleanup){WidgetCommand.clearPending(c,cleanup);refresh();}return Result.success();}
+ @NonNull @Override public Result doWork(){Context c=getApplicationContext();if(VehicleProfiles.drafting(SecureStorage.prefs(c))||DemoSession.enabled(c)||!LegalScreen.accepted(c)||OnlineSettings.direct(c))return Result.success();SharedPreferences cache=c.getSharedPreferences(VehicleWidgets.CACHE,0);Data data=getInputData();long cleanup=data.getLong("cleanup",0);if(cleanup>0){if(cache.getLong("command_until",0)==cleanup){WidgetCommand.clearPending(c,cleanup);refresh();}return Result.success();}
   long deadline=data.getLong("end",0);String device=data.getString("device"),action=data.getString("action");if(device==null||!VehicleProfiles.current(SecureStorage.prefs(c),data.getString("vehicle_profile"))||deadline<System.currentTimeMillis())return Result.success();
   // Old confirmation work may survive an APK update. It is never executed as a command.
   if(action!=null)return Result.success();
