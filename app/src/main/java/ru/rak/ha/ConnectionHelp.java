@@ -1,8 +1,6 @@
 package ru.rak.ha;
 
-import android.graphics.Typeface;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -103,7 +101,7 @@ final class ConnectionHelp {
             link(a, body, "Условия Tecel", OnlineSettings.TECEL_TERMS);
             link(a, body, "Конфиденциальность Tecel", OnlineSettings.TECEL_PRIVACY);
         }
-        if (OnlineSettings.direct(source))
+        if ("tecel".equals(source) || OnlineSettings.external(source))
             body.addView(a.text("Прямое подключение экспериментальное. Проверяйте фактическое состояние автомобиля.", 13, MainActivity.WARN));
         new UiDialog(a).setTitle("Как подключить " + title(source)).setView(body).setPositiveButton("Понятно", null).show();
     }
