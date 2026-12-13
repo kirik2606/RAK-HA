@@ -28,7 +28,13 @@ final class OnlineSettings {
  static String name(SharedPreferences p){return direct(p)?label(source(p))+" · экспериментально":"Home Assistant";}
  static JSONObject credentials(Context c)throws Exception{byte[] bytes=SecureStorage.read(c,SecureStorage.Kind.TECEL);try{return bytes.length==0?new JSONObject():new JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));}finally{java.util.Arrays.fill(bytes,(byte)0);}}
  static void store(MainActivity a,SharedPreferences.Editor ed,String login,String password)throws Exception{byte[] bytes=new JSONObject().put("login",login).put("password",password).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);SecureStorage.write(a,ed,SecureStorage.Kind.TECEL,bytes);}
- static boolean canSwitch(MainActivity a){if(ExternalSettings.busy.get()||a.cloud.external!=null&&a.cloud.external.busy||a.cloud.scenarios.busy()||a.cloud.pendingAction!=null||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||WidgetRead.running.get()||a.cloud.pairing.busy.get()||a.cloud.rakCommand!=null){a.notice("Дождитесь завершения команды");return false;}return true;}
+ static boolean canSwitch(MainActivity a){
+  if(ExternalSettings.busy.get()||a.cloud.pairing.busy.get()){a.notice("Дождитесь завершения проверки подключения");return false;}
+  if(a.cloud.pendingAction!=null||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||a.cloud.rakCommand!=null){a.notice("Дождитесь завершения команды");return false;}
+  if(WidgetRead.running.get()||a.cloud.manualRefresh||a.cloud.external!=null&&a.cloud.external.busy){a.notice("Дождитесь завершения обновления данных");return false;}
+  if(a.cloud.scenarios.busy()){a.notice("Дождитесь завершения операции со сценарием");return false;}
+  return true;
+ }
  static void select(MainActivity a,SharedPreferences.Editor ed,boolean direct,boolean changed)throws Exception{
   String old=source(a.prefs),next=direct?"tecel":"ha";a.cloud.pause();if(!old.equals(next)){ed.putString(deviceKey(old),a.prefs.getString("cloud_device",""));ed.putString("cloud_device",changed?"":a.prefs.getString(deviceKey(next),""));}else if(changed)ed.remove("cloud_device");
   if(direct)ed.putString("direct_provider","tecel").remove("external_cipher").remove("external_iv").remove("external_device").remove("external_name");
@@ -71,7 +77,15 @@ final class OnlineSettings {
   else if(direct)a.settingsEntry("Настроить подключение","Tecel · логин и пароль",R.drawable.ic_signal,()->tecel(a));
   else a.settingsEntry("Настроить подключение","Home Assistant · сопряжение и адреса",R.drawable.ic_signal,()->a.cloud.settings());
   a.settingsEntry("Изменить источник","Home Assistant или прямая сигнализация",R.drawable.ic_nav_car,()->chooseSource(a,true));
-  a.settingsEntry("Проверить подключение","Обновить данные автомобиля без отправки команд",R.drawable.ic_signal,()->{if(!a.haConfigured()){a.notice("Сначала настройте подключение");return;}a.cloud.show();a.cloud.manualUpdate();});
+  int checkFrom=a.root.getChildCount();
+  TextView result=a.text("Проверка не запускает команды автомобилю",13,MainActivity.MUTED);
+  result.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  Button check=a.button("Проверить подключение",false);a.root.addView(check);a.root.addView(result);
+  check.setOnClickListener(v->{String profile=VehicleProfiles.token(a.prefs);check.setEnabled(false);result.setTextColor(MainActivity.MUTED);result.setText("Получаем данные…");a.cloud.checkConnection((ok,message)->{
+    if(!VehicleProfiles.current(a.prefs,profile)||!"online_settings".equals(a.page)||!result.isAttachedToWindow())return;
+    result.setTextColor(ok?MainActivity.ACCENT:MainActivity.WARN);result.setText(message);check.setEnabled(true);
+  });});
+  a.wrapCard(checkFrom,"Проверка связи",R.drawable.ic_signal);
   a.root.addView(a.text("Один активный источник на автомобиль. Для другой машины добавьте отдельный профиль. SMS настраивается отдельно. Прямые подключения экспериментальны; используйте только разрешённый доступ.",13,MainActivity.MUTED));
  }
  static void tecel(MainActivity a){if(!"tecel".equals(source(a.prefs))){show(a);return;}a.base("tecel_settings","Tecel",VehicleProfiles.label(a.prefs,VehicleProfiles.active(a.prefs))+" · экспериментально");a.settingsBack(()->show(a));ConnectionHelp.attach(a,"tecel");

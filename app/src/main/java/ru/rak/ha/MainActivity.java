@@ -284,8 +284,8 @@ public class MainActivity extends Activity {
   if(haConfigured()){
    section("Отображение");from=root.getChildCount();
    settingsEntry("Датчики и главный экран","Показатели и видимость",R.drawable.ic_gauge,()->cloud.sensorSettings());
-   settingsEntry("Обслуживание","Напоминания по дате и пробегу",R.drawable.ic_service,()->{cloud.show();if(ServiceScreen.allowed(cloud))ServiceScreen.open(cloud);else notice("Дождитесь подключения к автомобилю");});
-   if(!OnlineSettings.direct(prefs))settingsEntry("Автоматизации","Сценарии Home Assistant",R.drawable.ic_automation,()->{cloud.show();if(scenarioButton!=null&&scenarioButton.getVisibility()==View.VISIBLE)cloud.scenarios.open();else notice("Автоматизации недоступны для текущего подключения");});
+   settingsEntry("Обслуживание","Напоминания по дате и пробегу",R.drawable.ic_service,()->{if(ServiceScreen.allowed(cloud))ServiceScreen.open(cloud);else notice("Дождитесь подключения к автомобилю");});
+   if(!OnlineSettings.direct(prefs))settingsEntry("Автоматизации","Сценарии Home Assistant",R.drawable.ic_automation,()->{if(cloud.scenarios.available())cloud.scenarios.open();else notice("Автоматизации недоступны для текущего подключения");});
    groupSettings(from);
   }
   section("Управление профилем");settingsEntry("Удалить автомобиль","Удаление только с этого телефона",R.drawable.ic_delete_vehicle,()->VehicleProfiles.confirmRemove(this,VehicleProfiles.active(prefs),false));

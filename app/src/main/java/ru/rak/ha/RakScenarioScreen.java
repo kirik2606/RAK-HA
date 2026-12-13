@@ -33,9 +33,9 @@ final class RakScenarioScreen {
         for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&id.equals(row.opt("scenario_id")))return row;}
         throw new IllegalArgumentException("Scenario no longer available");
     }
-    boolean available(){return !c.a.demo()&&!OnlineSettings.direct(c.p)&&c.ready&&
+    boolean available(){return !VehicleProfiles.drafting(c.p)&&!c.a.demo()&&!OnlineSettings.direct(c.p)&&c.ready&&
             (RakApiVehicle.permitted(c.rakCaps,"scenario.read")||RakApiVehicle.available(c.rakCaps,"scenario_management_available"));}
-    boolean valid(int g){return generation==g&&c.active&&c.attached&&a().resumed&&!a().gate.locked&&!OnlineSettings.direct(c.p);}
+    boolean valid(int g){return generation==g&&c.active&&(c.attached||"vehicle_settings".equals(a().page))&&a().resumed&&!a().gate.locked&&!VehicleProfiles.drafting(c.p)&&!OnlineSettings.direct(c.p);}
     void close(){
         generation++;RakApiSession s=session;if(s!=null)s.close();Dialog old=dialog;dialog=null;body=null;scroll=null;notice=null;nextNotice="";catalog=null;
         if(old!=null)old.dismiss();
