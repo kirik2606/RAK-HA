@@ -398,7 +398,7 @@ assert "trashButton(a,id" in vehicles and "confirmRemove(a,id,true)" in vehicles
 assert "VehicleProfiles.current(prefs,vehicleProfile)" in auth and "VehicleProfiles.token(c)" in widgets
 assert "VehicleProfiles.token(c)" in smswidget and "VehicleProfiles.current" in (java/"RakApiVehicle.java").read_text()
 assert "VehicleProfiles.current" in (java/"WidgetRefreshWork.java").read_text()
-assert "UpdatePolicy.candidate(version(c))" in updates
+assert "UpdatePolicy.candidate(current)" in updates and 'j.optBoolean("prerelease")' in updates and "releases/latest" in updates
 
 # Pandora's Android login must require only the account credentials; no user-supplied token/client fields.
 assert 'api.pandoraLogin(user,pass);' in (java / 'ExternalSettings.java').read_text()

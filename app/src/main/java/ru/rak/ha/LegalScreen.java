@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Offline documents and versioned, local-only acceptance. */
 final class LegalScreen {
- static final int REVISION=7;
+ static final int REVISION=8;
  static boolean accepted(Context c){return accepted(c.getSharedPreferences("settings",0));}
  static boolean accepted(SharedPreferences p){return p.getInt("legal_revision",0)==REVISION;}
  static String read(MainActivity a,String file){
@@ -30,8 +30,8 @@ final class LegalScreen {
   if(!required)a.settingsBack(()->a.settings());
   int from=a.root.getChildCount();
   a.root.addView(a.text("Независимый проект",20,MainActivity.TEXT));
-  a.root.addView(a.text("RAK HA — Remote Access Key · High Availability. Независимое приложение. Прямой режим Tecel предназначен для личного некоммерческого использования. Используйте только разрешённый доступ к своему автомобилю. Не полагайтесь на приложение как на единственное средство безопасности.",15,MainActivity.TEXT));
-  a.root.addView(a.text("Не запускайте двигатель в закрытых помещениях. Проверяйте фактическое состояние автомобиля после команд. Прямой режим Tecel использует неофициальный протокол.",14,MainActivity.WARN));
+  a.root.addView(a.text("RAK HA — Remote Access Key · High Availability. Независимое приложение. Home Assistant, прямые подключения Tecel (Призрак), Pandora, StarLine, ZONT и SMS — независимые способы связи. Прямые подключения экспериментальны, для личного разрешённого использования. Используйте только разрешённый доступ к своему автомобилю. Не полагайтесь на приложение как на единственное средство безопасности.",15,MainActivity.TEXT));
+  a.root.addView(a.text("Не запускайте двигатель в закрытых помещениях. Проверяйте фактическое состояние автомобиля после команд. Протоколы и API сторонних сервисов могут измениться; доступ не гарантирован. Соблюдайте условия каждого выбранного сервиса.",14,MainActivity.WARN));
   a.wrapCard(from,"Важно",R.drawable.ic_guard_status);
   a.settingsEntry("Политика конфиденциальности","Данные, разрешения и сторонние сервисы",R.drawable.ic_lock,()->document(a,"Политика конфиденциальности","PRIVACY.md"));
   a.settingsEntry("Политика безопасности","Как сообщить об уязвимости",R.drawable.ic_guard_status,()->document(a,"Политика безопасности","SECURITY.md"));

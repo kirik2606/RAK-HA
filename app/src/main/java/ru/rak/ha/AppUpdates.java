@@ -39,7 +39,7 @@ public final class AppUpdates extends Worker {
  static File apk(Context c,String v){File f=versionFile(c,v);if(f.isFile())return f;return v.equals(prefs(c).getString("ready_version",""))?new File(folder(c),"release.apk"):f;}
  static boolean auto(Context c){return prefs(c).getBoolean("auto_check",true);}
  static boolean download(Context c){return prefs(c).getBoolean("auto_download",true);}
- static void schedule(Context c){WorkManager wm=WorkManager.getInstance(c);if(!LegalScreen.accepted(c)||!auto(c)||UpdatePolicy.candidate(version(c))){wm.cancelUniqueWork(DAILY);return;}Constraints constraints=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();wm.enqueueUniquePeriodicWork(DAILY,ExistingPeriodicWorkPolicy.KEEP,new PeriodicWorkRequest.Builder(AppUpdates.class,24,TimeUnit.HOURS).setConstraints(constraints).build());}
+ static void schedule(Context c){WorkManager wm=WorkManager.getInstance(c);if(!LegalScreen.accepted(c)||!auto(c)){wm.cancelUniqueWork(DAILY);return;}Constraints constraints=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();wm.enqueueUniquePeriodicWork(DAILY,ExistingPeriodicWorkPolicy.KEEP,new PeriodicWorkRequest.Builder(AppUpdates.class,24,TimeUnit.HOURS).setConstraints(constraints).build());}
  static boolean pending(SharedPreferences p){return !p.getString("manual_work_id","").isEmpty()&&!UpdatePolicy.expired(p.getLong("manual_started",0),System.currentTimeMillis());}
  boolean manual(){return getInputData().getBoolean("manual",false);}
  boolean owns(SharedPreferences p){return manual()?getId().toString().equals(p.getString("manual_work_id","")):!pending(p);}
@@ -138,7 +138,7 @@ public final class AppUpdates extends Worker {
   deadline=SystemClock.elapsedRealtime()+UpdatePolicy.OPERATION_MS;boolean locked=false;
   try{
    while(!locked){ensure();if(manual()){AppUpdates old=active;if(old!=null&&!old.manual())old.abort();}locked=LOCK.tryLock(200,TimeUnit.MILLISECONDS);if(!manual()&&!locked)return Result.success();}
-   active=this;ensure();String current=version(c);if(UpdatePolicy.candidate(current))return finish(p,"current","Релиз-кандидат: обновление только вручную.",current);if(!UpdatePolicy.version(current))return finish(p,"error","Не удалось определить установленную версию.","");cleanup(c,current);
+   active=this;ensure();String current=version(c);if(!UpdatePolicy.version(current)&&!UpdatePolicy.candidate(current))return finish(p,"error","Не удалось определить установленную версию.","");cleanup(c,current);
    String install=getInputData().getString("install");if(install!=null&&!install.isEmpty()){
     phase(p,"Проверка цифровой подписи…");if(compare(install,current)<=0||!install.equals(p.getString("ready_version",""))||!verified(c,apk(c,install),install)){if(install.equals(p.getString("ready_version","")))p.edit().remove("ready_version").apply();return finish(p,"error","Сохранённый APK не прошёл проверку. Скачайте обновление заново.","");}
     ensure();return finish(p,"install_ready","Обновление "+install+" готово",install);
@@ -152,7 +152,7 @@ public final class AppUpdates extends Worker {
     try(InputStream in=response.body().byteStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int len;while((len=in.read(buf))!=-1){ensure();if(out.size()+len>1024*1024)throw new UpdateError("Ответ GitHub слишком велик.");out.write(buf,0,len);}j=new JSONObject(out.toString("UTF-8"));}
    }
    ensure();String tag=j.optString("tag_name",""),v=tag.startsWith("v")?tag.substring(1):tag;if(!UpdatePolicy.version(v)||j.optBoolean("draft")||j.optBoolean("prerelease"))throw new UpdateError("Не удалось определить версию релиза.");
-   p.edit().putLong("last_check",System.currentTimeMillis()).apply();if(compare(v,current)<=0){p.edit().remove("available_version").apply();return finish(p,"current","Установлена актуальная версия",current);}
+   p.edit().putLong("last_check",System.currentTimeMillis()).apply();if(compare(v,current)<=0){p.edit().remove("available_version").apply();return finish(p,"current",UpdatePolicy.candidate(current)?"Более новой стабильной версии пока нет":"Установлена актуальная версия",current);}
    JSONArray assets=j.optJSONArray("assets");JSONObject asset=null;String name="RAK-HA-v"+v+".apk";if(assets!=null)for(int n=0;n<assets.length();n++){JSONObject item=assets.optJSONObject(n);if(item!=null&&name.equals(item.optString("name"))){asset=item;break;}}
    if(asset==null||!asset.optString("browser_download_url").equals(PREFIX+"v"+v+"/"+name)||asset.optLong("size",0)<=0||asset.optLong("size",LIMIT+1)>LIMIT)throw new UpdateError("В релизе нет подходящего APK.");
    p.edit().putString("available_version",v).apply();
@@ -172,7 +172,7 @@ public final class AppUpdates extends Worker {
  }
  static String mb(long bytes){return String.format(java.util.Locale.getDefault(),"%.1f МБ",bytes/1048576.0);}
  static void show(MainActivity a){
-  a.base("updates","Обновление приложения","GitHub Releases");a.settingsBack(()->a.settings());if(UpdatePolicy.candidate(version(a))){a.root.addView(a.text("Установлен релиз-кандидат "+version(a)+". Следующий кандидат или стабильную версию установите вручную поверх этой. Автоматические обновления RC отключены.",15,MainActivity.TEXT));Button releases=a.button("Открыть GitHub Releases",true);a.root.addView(releases);releases.setOnClickListener(v->OnlineSettings.openPolicy(a,"https://github.com/kirik2606/RAK-HA/releases"));return;}SharedPreferences p=prefs(a);int from=a.root.getChildCount();
+  a.base("updates","Обновление приложения","GitHub Releases");a.settingsBack(()->a.settings());if(UpdatePolicy.candidate(version(a)))a.root.addView(a.text("Установлен предрелиз. Здесь предлагаются только более новые стабильные выпуски. Следующие RC устанавливаются вручную.",15,MainActivity.TEXT));SharedPreferences p=prefs(a);int from=a.root.getChildCount();
   final String current=version(a);a.root.addView(a.text("Установленная версия: "+current,18,MainActivity.TEXT));TextView status=a.text("",14,MainActivity.MUTED);a.root.addView(status);
   LinearLayout loading=a.vertical();loading.setPadding(a.dp(4),a.dp(8),a.dp(4),a.dp(8));TextView stage=a.text("Проверка обновлений…",14,MainActivity.TEXT);loading.addView(stage);ProgressBar progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));loading.addView(progress,new LinearLayout.LayoutParams(-1,a.dp(12)));TextView detail=a.text("",12,MainActivity.MUTED);loading.addView(detail);
   Button stop=a.button("Отменить",false),install=a.button("Установить обновление",true),check=a.button("Проверить обновления",false),load=a.button("Скачать обновление",false);loading.addView(stop);loading.setVisibility(View.GONE);a.root.addView(loading);a.root.addView(check);a.root.addView(load);a.root.addView(install);a.wrapCard(from,"Версия",R.drawable.ic_nav_settings);
