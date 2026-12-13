@@ -14,8 +14,9 @@ public final class WidgetRefreshWork extends Worker {
    String device=SecureStorage.prefs(c).getString("cloud_device","");
    if(!device.startsWith("rak-v1:"))return;
    Data data=new Data.Builder().putString("device",device).putString("vehicle_profile",VehicleProfiles.token(c)).putLong("end",System.currentTimeMillis()+90000).build();
+   WidgetRead.markQueued(c);
    WorkManager.getInstance(c).enqueueUniqueWork("rak-widget-read",ExistingWorkPolicy.KEEP,new OneTimeWorkRequest.Builder(WidgetRefreshWork.class).setInputData(data).build());
-  }catch(Exception ignored){}
+  }catch(Exception ignored){WidgetRead.clearQueued(c);VehicleWidgets.refresh(c);}
  }
  volatile WidgetTransport active;
  @Override public void onStopped(){WidgetTransport t=active;if(t!=null)t.close();super.onStopped();}
@@ -27,6 +28,7 @@ public final class WidgetRefreshWork extends Worker {
   if(action!=null)return Result.success();
   if(!device.equals(SecureStorage.prefs(c).getString("cloud_device","")))return Result.success();
   synchronized(WidgetCommand.lock){if(!VehicleProfiles.current(SecureStorage.prefs(c),data.getString("vehicle_profile"))||!WidgetRead.running.compareAndSet(false,true))return Result.success();}
+  WidgetRead.clearQueued(c);
   refresh(); // Publish the running state before the read-only request.
   try{
    if(isStopped())return Result.success();
