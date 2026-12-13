@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
  void styleField(EditText e){e.setTextColor(TEXT);e.setHintTextColor(MUTED);e.setTextSize(16);AppPalette.tintInput(e,ACCENT);e.setBackground(DesignTokens.fieldSurface(this,BG,BORDER,ACCENT));e.setPadding(dp(12),dp(10),dp(12),dp(10));e.setMinHeight(dp(DesignTokens.FIELD));}
  Button destructive(String label){Button b=button(label,false);b.setTextColor(WARN);return b;}
  void reopenSettings(){VehicleWidgets.refresh(this);recreate();}
- @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("page",gate!=null&&gate.locked?restorePage:page);out.putString("last_main_page",lastMainPage);if(cloud!=null)out.putBoolean("hero_page",cloud.metricsPage);out.putBoolean("sms_contact_pick",smsContactPicking);if(!pickedSmsNumber.isEmpty()){out.putString("sms_contact_result_number",pickedSmsNumber);out.putString("sms_contact_result_name",pickedSmsName);}else if("sms_settings".equals(page)&&smsDraftFromPick&&smsPhoneField!=null&&SmsSenderName.same(smsPhoneField.getText().toString(),smsDraftNumber)){out.putString("sms_contact_result_number",smsDraftNumber);out.putString("sms_contact_result_name",smsDraftName);}}
+ @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("page",gate!=null&&gate.locked?restorePage:page);out.putString("last_main_page",lastMainPage);out.putStringArrayList("settings_trail",new ArrayList<>(settingsTrail));out.putString("settings_provider",settingsProvider);if(cloud!=null)out.putBoolean("hero_page",cloud.metricsPage);out.putBoolean("sms_contact_pick",smsContactPicking);if(!pickedSmsNumber.isEmpty()){out.putString("sms_contact_result_number",pickedSmsNumber);out.putString("sms_contact_result_name",pickedSmsName);}else if("sms_settings".equals(page)&&smsDraftFromPick&&smsPhoneField!=null&&SmsSenderName.same(smsPhoneField.getText().toString(),smsDraftNumber)){out.putString("sms_contact_result_number",smsDraftNumber);out.putString("sms_contact_result_name",smsDraftName);}}
  void appearance(){
   int from=root.getChildCount();String[] modes={"system","light","dark","amoled"},labels={"Системная","Светлая","Тёмная","AMOLED"};
   LinearLayout row=new LinearLayout(this);root.addView(row);String mode=prefs.getString("theme_mode","system");
@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);UiInsets.barAppearance(getWindow(),LIGHT);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){if(!VehicleProfiles.current(prefs,i.getStringExtra("vehicle_profile")))return;boolean ok=getResultCode()==RESULT_OK;if(ok){if(demo())return;if("controls".equals(page)&&status!=null)status.setText("SMS отправлена · ответ во входящих");if(cloud!=null)cloud.startBurst();}else banner("SMS не отправлена","Ошибка отправки: "+getResultCode(),false);}};
   androidx.core.content.ContextCompat.registerReceiver(this,receiver,new IntentFilter(SENT),androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
-  cloud=new CloudScreen(this);gate=new AppGate(this);if(!gate.enabled()){try{SecureStorage.prepare(this);}catch(Exception ignored){}}if(b!=null){cloud.metricsPage=b.getBoolean("hero_page",false);lastMainPage=b.getString("last_main_page","");}restorePage=b==null?defaultPage():b.getString("page",defaultPage());if("ru.rak.ha.OPEN_UPDATES".equals(getIntent().getAction()))restorePage="updates";if("ru.rak.ha.OPEN_VEHICLE".equals(getIntent().getAction()))restorePage=haConfigured()?"cloud":"settings";if(gate.locked)gate.show();else restoreScreen();
+  cloud=new CloudScreen(this);gate=new AppGate(this);if(!gate.enabled()){try{SecureStorage.prepare(this);}catch(Exception ignored){}}if(b!=null){cloud.metricsPage=b.getBoolean("hero_page",false);lastMainPage=b.getString("last_main_page","");ArrayList<String> trail=b.getStringArrayList("settings_trail");if(trail!=null)settingsTrail.addAll(trail);settingsProvider=b.getString("settings_provider","");}restorePage=b==null?defaultPage():b.getString("page",defaultPage());if("ru.rak.ha.OPEN_UPDATES".equals(getIntent().getAction()))restorePage="updates";if("ru.rak.ha.OPEN_VEHICLE".equals(getIntent().getAction()))restorePage=haConfigured()?"cloud":"settings";if(gate.locked)gate.show();else restoreScreen();
  }
  boolean demo(){return DemoSession.enabled(this);}
  boolean autoDemoFirstLaunch(){
@@ -132,7 +132,7 @@ public class MainActivity extends Activity {
   Button skip=button(demoSetupPending()?"Вернуться в деморежим":"Настроить позже",false);root.addView(skip);skip.setOnClickListener(v->{if(demoSetupPending())cancelDemoSetup();else settings();});
  }
  void readWidgetIntent(Intent intent){if(intent==null||!VehicleProfiles.current(prefs,intent.getStringExtra("vehicle_profile")))return;String action=intent.getStringExtra("widget_action");if(!"open".equals(action)&&!"close".equals(action)&&!"start".equals(action)&&!"stop".equals(action))return;restorePage="cloud";widgetAction=action;widgetDevice=intent.getStringExtra("widget_device");setIntent(new Intent(this,MainActivity.class));if(gate.enabled()){gate.cancelBiometric();gate.locked=true;gate.lockView=null;}}
- void restoreScreen(){if(!LegalScreen.accepted(prefs)){widgetAction="";LegalScreen.show(this,true);return;}if("legal_accept".equals(restorePage))restorePage=defaultPage();if(demo()&&!Arrays.asList("cloud","controls","inbox","settings").contains(restorePage))restorePage="cloud";if(!widgetAction.isEmpty())restorePage="cloud";if(("cloud".equals(restorePage)&&!haConfigured())||(("controls".equals(restorePage)||"inbox".equals(restorePage))&&!smsConfigured())){widgetAction="";restorePage=defaultPage();}switch(restorePage){case "onboarding":onboarding();break;case "settings":settings();break;case "appearance":appearancePage();break;case "command_settings":commandSettings();break;case "about":aboutPage();break;case "security":gate.settings();break;case "legal":LegalScreen.show(this,false);break;case "updates":AppUpdates.show(this);break;case "cloud_settings":cloud.settings();break;case "online_settings":OnlineSettings.show(this);break;case "external_settings":OnlineSettings.show(this);break;case "vehicle_profiles":VehicleProfiles.manage(this);break;case "tecel_settings":OnlineSettings.tecel(this);break;case "sms_settings":smsSettings();break;case "controls":controls();break;case "inbox":showInbox();break;default:cloud.show();}}
+ void restoreScreen(){if(!LegalScreen.accepted(prefs)){widgetAction="";LegalScreen.show(this,true);return;}if("legal_accept".equals(restorePage))restorePage=defaultPage();if(demo()&&!Arrays.asList("cloud","controls","inbox","settings","appearance","support","about","legal","widgets_help").contains(restorePage))restorePage="cloud";if(!widgetAction.isEmpty())restorePage="cloud";if(("cloud".equals(restorePage)&&!haConfigured())||(("controls".equals(restorePage)||"inbox".equals(restorePage))&&!smsConfigured())){widgetAction="";restorePage=defaultPage();}switch(restorePage){case "onboarding":onboarding();break;case "settings":settings();break;case "appearance":appearancePage();break;case "command_settings":commandSettings();break;case "about":aboutPage();break;case "vehicle_settings":vehicleSettings();break;case "support":supportPage();break;case "widgets_help":widgetsHelp();break;case "security":gate.settings();break;case "legal":LegalScreen.show(this,false);break;case "updates":AppUpdates.show(this);break;case "cloud_settings":cloud.settings();break;case "online_settings":OnlineSettings.show(this);break;case "external_settings":if(OnlineSettings.external(settingsProvider))ExternalSettings.show(this,settingsProvider);else OnlineSettings.show(this);break;case "vehicle_profiles":VehicleProfiles.manage(this);break;case "tecel_settings":OnlineSettings.tecel(this);break;case "sms_settings":smsSettings();break;case "controls":controls();break;case "inbox":showInbox();break;default:cloud.show();}}
  void startUnlocked(){if(!resumed||gate.locked||!LegalScreen.accepted(prefs))return;if(demo()){cloud.resume();if("inbox".equals(page))loadInbox();return;}AppUpdates.schedule(this);if(haConfigured())cloud.resume();if(smsConfigured())observe();if("inbox".equals(page))loadInbox();if(!widgetAction.isEmpty()){widgetTimer.removeCallbacks(widgetTimeout);widgetTimer.postDelayed(widgetTimeout,15000);cloud.queue();}}
  void afterUnlock(){restoreScreen();startUnlocked();}
  void consumeWidgetAction(){if(demo()){widgetAction="";return;}if(gate==null||gate.locked||!resumed||widgetAction.isEmpty()||!cloud.ready||!"cloud".equals(page))return;String action=widgetAction,device=widgetDevice;widgetAction="";widgetTimer.removeCallbacks(widgetTimeout);if(device==null||device.isEmpty()||!device.equals(cloud.selected)){notice("Сначала выберите автомобиль в приложении.");return;}cloud.widgetCommand(action);}
@@ -140,14 +140,15 @@ public class MainActivity extends Activity {
 
  // Android 13+ routes both edge gestures and system back buttons through this callback.
  Object systemBackCallback;
- boolean isSettingsChild(String id){return "external_settings".equals(id)||"vehicle_profiles".equals(id)||"cloud_settings".equals(id)||"sms_settings".equals(id)||"security".equals(id)||"updates".equals(id)||"online_settings".equals(id)||"tecel_settings".equals(id)||"legal".equals(id)||"appearance".equals(id)||"command_settings".equals(id)||"about".equals(id);}
+ final ArrayDeque<String> settingsTrail=new ArrayDeque<>();boolean returningSettings;String settingsProvider="";
+ boolean isSettingsChild(String id){return "external_settings".equals(id)||"vehicle_profiles".equals(id)||"cloud_settings".equals(id)||"sms_settings".equals(id)||"security".equals(id)||"updates".equals(id)||"online_settings".equals(id)||"tecel_settings".equals(id)||"legal".equals(id)||"appearance".equals(id)||"command_settings".equals(id)||"about".equals(id)||"vehicle_settings".equals(id)||"support".equals(id)||"widgets_help".equals(id);}
  boolean mainTabAvailable(String id){return "cloud".equals(id)?haConfigured():("controls".equals(id)||"inbox".equals(id))&&smsConfigured();}
  String settingsReturnPage(){if(mainTabAvailable(lastMainPage))return lastMainPage;return haConfigured()?"cloud":smsConfigured()?"controls":"";}
  boolean hasInternalBack(){return gate!=null&&!gate.locked&&(isSettingsChild(page)||demoSetupPending()&&("onboarding".equals(page)||"settings".equals(page))||("settings".equals(page)&&!settingsReturnPage().isEmpty()));}
  boolean handleInternalBack(){
   if(!hasInternalBack())return false;
   cancelHolds(getWindow().getDecorView());View focus=getCurrentFocus();if(focus!=null){android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(keyboard!=null)keyboard.hideSoftInputFromWindow(focus.getWindowToken(),0);focus.clearFocus();}
-  if(demoSetupPending()){if("onboarding".equals(page)){cancelDemoSetup();return true;}onboarding();return true;}if(firstSetup()&&isSettingsChild(page)){onboarding();return true;}if("external_settings".equals(page)||"cloud_settings".equals(page)||"tecel_settings".equals(page)){OnlineSettings.show(this);return true;}if("legal".equals(page)){aboutPage();return true;}if(isSettingsChild(page)){settings();return true;}
+  if(demoSetupPending()){if("onboarding".equals(page)){cancelDemoSetup();return true;}onboarding();return true;}if(isSettingsChild(page)&&!settingsTrail.isEmpty()){String target=settingsTrail.removeLast();returningSettings=true;try{restorePage=target;restoreScreen();}finally{returningSettings=false;}return true;}if(firstSetup()&&isSettingsChild(page)){onboarding();return true;}if("external_settings".equals(page)||"cloud_settings".equals(page)||"tecel_settings".equals(page)){OnlineSettings.show(this);return true;}if("legal".equals(page)){aboutPage();return true;}if(isSettingsChild(page)){settings();return true;}
   String target=settingsReturnPage();if("cloud".equals(target))cloud.show();else if("inbox".equals(target))showInbox();else if("controls".equals(target))controls();else return false;return true;
  }
  void syncSystemBack(){if(Build.VERSION.SDK_INT>=33){boolean needed=resumed&&(hasInternalBack()||gate!=null&&gate.locked);if(needed&&systemBackCallback==null){android.window.OnBackInvokedCallback callback=this::handleBackAction;getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,callback);systemBackCallback=callback;}else if(!needed)clearSystemBack();}}
@@ -183,7 +184,12 @@ public class MainActivity extends Activity {
  void base(String id,String title,String sub){
   // Protect credentials before rendering; clear only after the new public view is installed.
   boolean secure=privateScreen(id);if(secure)getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-  String previous=page;if(!"sms_settings".equals(id)&&!"locked".equals(id)&&("sms_settings".equals(previous)||"locked".equals(previous))){pickedSmsNumber="";pickedSmsName="";smsDraftFromPick=false;smsPhoneField=null;smsSenderPreview=null;}boolean transition=resumed&&!previous.isEmpty()&&!previous.equals(id)&&!"locked".equals(previous);NavIsland.Snapshot navSnapshot=transition&&navigation!=null?navigation.snapshot():null;if(contentHost!=null)MotionUi.reset(contentHost);dismissBanner();cancelHolds(getWindow().getDecorView());if(cloud!=null)cloud.detach();dashboardPanes=null;page=id;if(mainTabAvailable(id)){lastMainPage=id;if(!demo()&&(haConfigured()||smsConfigured()))prefs.edit().remove("demo_setup_pending").apply();}status=null;inbox=null;LinearLayout shell=vertical();shell.setBackgroundColor(BG);shell.setPadding(dp(DesignTokens.SCREEN),dp(12),dp(DesignTokens.SCREEN),dp(DesignTokens.GAP));
+  String previous=page;
+   if(!returningSettings&&!previous.equals(id)){
+    if("settings".equals(id)||"onboarding".equals(id)||mainTabAvailable(id))settingsTrail.clear();
+    else if(isSettingsChild(id)&&("settings".equals(previous)||"onboarding".equals(previous)||isSettingsChild(previous)))settingsTrail.addLast(previous);
+   }
+   if(!"sms_settings".equals(id)&&!"locked".equals(id)&&("sms_settings".equals(previous)||"locked".equals(previous))){pickedSmsNumber="";pickedSmsName="";smsDraftFromPick=false;smsPhoneField=null;smsSenderPreview=null;}boolean transition=resumed&&!previous.isEmpty()&&!previous.equals(id)&&!"locked".equals(previous);NavIsland.Snapshot navSnapshot=transition&&navigation!=null?navigation.snapshot():null;if(contentHost!=null)MotionUi.reset(contentHost);dismissBanner();cancelHolds(getWindow().getDecorView());if(cloud!=null)cloud.detach();dashboardPanes=null;page=id;if(mainTabAvailable(id)){lastMainPage=id;if(!demo()&&(haConfigured()||smsConfigured()))prefs.edit().remove("demo_setup_pending").apply();}status=null;inbox=null;LinearLayout shell=vertical();shell.setBackgroundColor(BG);shell.setPadding(dp(DesignTokens.SCREEN),dp(12),dp(DesignTokens.SCREEN),dp(DesignTokens.GAP));
   LinearLayout header=vertical();header.setPadding(0,0,0,dp("cloud".equals(id)?8:4));TextView brand=text(getString(R.string.app_name)+(demo()?" · ДЕМОРЕЖИМ":""),11,ACCENT);brand.setPadding(0,0,0,0);brand.setTypeface(null,Typeface.BOLD);header.addView(brand);screenTitle=text(title,26,TEXT);screenTitle.setPadding(0,dp(1),0,0);screenTitle.setTypeface(null,Typeface.BOLD);serviceButton=null;scenarioButton=null;if("cloud".equals(id)){LinearLayout titleRow=new LinearLayout(this);titleRow.setGravity(Gravity.CENTER_VERTICAL);titleRow.addView(screenTitle,new LinearLayout.LayoutParams(0,-2,1));serviceButton=new ImageButton(this);serviceButton.setImageResource(R.drawable.ic_service);serviceButton.setColorFilter(ACCENT);serviceButton.setContentDescription("Обслуживание");serviceButton.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(ripple()),null,new android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE)));serviceButton.setPadding(dp(12),dp(12),dp(12),dp(12));LinearLayout.LayoutParams serviceLp=new LinearLayout.LayoutParams(dp(DesignTokens.TOUCH),dp(DesignTokens.TOUCH));serviceLp.leftMargin=dp(8);scenarioButton=new ImageButton(this);scenarioButton.setImageResource(R.drawable.ic_automation);scenarioButton.setColorFilter(ACCENT);scenarioButton.setContentDescription("Автоматизации Home Assistant");scenarioButton.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(ripple()),null,new android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE)));scenarioButton.setPadding(dp(12),dp(12),dp(12),dp(12));LinearLayout.LayoutParams scenarioLp=new LinearLayout.LayoutParams(dp(DesignTokens.TOUCH),dp(DesignTokens.TOUCH));scenarioLp.leftMargin=dp(DesignTokens.GAP);titleRow.addView(scenarioButton,scenarioLp);scenarioButton.setVisibility(View.GONE);scenarioButton.setOnClickListener(v->cloud.scenarios.open());titleRow.addView(serviceButton,serviceLp);serviceButton.setVisibility(View.GONE);serviceButton.setOnClickListener(v->ServiceScreen.open(cloud));header.addView(titleRow);}else header.addView(screenTitle);screenSubtitle=text(sub,12,MUTED);screenSubtitle.setPadding(0,0,0,dp(2));screenSubtitle.setMaxLines("cloud".equals(id)?2:1);screenSubtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);header.addView(screenSubtitle);shell.addView(header);
   ScrollView scroll=new ScrollView(this);contentScroll=scroll;scroll.setFillViewport(true);root=vertical();root.setPadding(0,dp(3),0,dp(4));scroll.addView(root);contentHost=new FrameLayout(this);contentHost.addView(scroll,new FrameLayout.LayoutParams(-1,-1));shell.addView(contentHost,new LinearLayout.LayoutParams(-1,0,1));contentHost.addOnLayoutChangeListener((v,l,t,rr,bb,ol,ot,orr,obb)->{if(dashboardPanes==null&&(rr-l!=orr-ol||bb-t!=obb-ot))safeContent();});
   // A single Settings tab is not navigation. Skipping onboarding does not configure a source.
@@ -207,7 +213,7 @@ public class MainActivity extends Activity {
   b.setCompoundDrawables(null,icon,null,null);b.setCompoundDrawablePadding(dp(5));return b;
  }
  void controls(){
-  if(!smsConfigured()){settings();return;}String n=demo()?"":prefs.getString("number","");base("controls",demo()?"Управление":VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),demo()?"Деморежим · имитация SMS":"SMS → "+(n.isEmpty()?"номер не задан":n));final boolean hold=prefs.getBoolean("hold_to_send",true);status=text(hold?"Касание — подтверждение. Удержание 1 с — отправка SMS (кроме включения блокировки).":"Касание — подтверждение отправки SMS.",14,MUTED);root.addView(status);
+  if(!smsConfigured()){settings();return;}String n=demo()?"":prefs.getString("number","");base("controls",demo()?"Управление":VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),demo()?"Деморежим · имитация SMS":"SMS → "+(n.isEmpty()?"номер не задан":n));if(!demo()){screenTitle.setFocusable(true);screenTitle.setCompoundDrawablesWithIntrinsicBounds(0,0,R.drawable.ic_chevron_down,0);screenTitle.setOnClickListener(v->VehicleProfiles.choose(this));}final boolean hold=prefs.getBoolean("hold_to_send",true);status=text(hold?"Касание — подтверждение. Удержание 1 с — отправка SMS (кроме включения блокировки).":"Касание — подтверждение отправки SMS.",14,MUTED);root.addView(status);
   LinearLayout tiles=null;int col=0;
   SmsProtocol.Command[] smsCommands=SmsProtocol.commands(demo()?SmsProtocol.TEC:SmsProfile.model(prefs));
   final String smsContext=VehicleProfiles.token(prefs),smsModel=SmsProfile.model(prefs),smsNumber=prefs.getString("number",""),smsCipher=prefs.getString("cipher",""),smsIv=prefs.getString("iv","");
@@ -227,18 +233,76 @@ public class MainActivity extends Activity {
   root.addView(text("Доступность команд зависит от модели сигнализации. Не запускайте двигатель в закрытом помещении. Блокировка — только на безопасно остановленном автомобиле.",13,MUTED));
  }
  void settings(){
-  if(demo()){base("settings","Настройки","Деморежим · без реального подключения");settingsEntry("Подключить мой автомобиль","Настроить реальное подключение",R.drawable.ic_nav_car,()->openDemoSetup());settingsEntry("Выйти из деморежима","Вернуться к настоящим подключениям",R.drawable.ic_nav_car,()->switchDemo(false));settingsEntry("Инструкции подключения","Помощь по каждому источнику",R.drawable.ic_nav_settings,()->ConnectionHelp.index(this));appearance();return;}prefs.edit().putBoolean("onboarding_seen",true).apply();base("settings","Настройки","Подключения и оформление");if(!haConfigured()&&!smsConfigured())settingsEntry("Демонстрационный режим","Попробовать без отправки команд",R.drawable.ic_nav_car,()->switchDemo(true));if(!haConfigured()&&!smsConfigured())root.addView(text("Настройте онлайн-подключение или SMS, чтобы начать управление автомобилем.",16,TEXT));
-  section("Автомобиль");
-  settingsEntry("Автомобили",VehicleProfiles.label(prefs,VehicleProfiles.active(prefs))+" · "+VehicleProfiles.ids(prefs).size(),R.drawable.ic_nav_car,()->VehicleProfiles.manage(this));
-  settingsEntry("Подключение",OnlineSettings.name(prefs)+(haConfigured()?" · настроено":" · не настроено"),R.drawable.ic_signal,()->OnlineSettings.show(this));
-  settingsEntry("SMS-управление",prefs.contains("cipher")?SmsProtocol.name(SmsProfile.model(prefs))+" · номер SIM":"Резервное управление не настроено",R.drawable.ic_nav_sms,()->smsSettings());
-  if(haConfigured())settingsEntry("Датчики и отображение","Список датчиков активного автомобиля",R.drawable.ic_gauge,()->{cloud.show();if(cloud.sensorInventoryPresentation())cloud.sensorVisibility();else notice("Дождитесь подключения к автомобилю");});
-  settingsEntry("Управление командами","Касание и удержание",R.drawable.ic_lock,()->commandSettings());
-  section("Приложение");
+  if(!demo()&&!demoSetupPending())prefs.edit().putBoolean("onboarding_seen",true).apply();
+  base("settings","Настройки","Автомобиль и приложение");
+  if(demo()){
+   settingsEntry("Подключить мой автомобиль","Демонстрационные данные · реальных команд нет",R.drawable.ic_nav_car,()->openDemoSetup());
+   settingsEntry("Выйти из деморежима","Вернуться к настоящим подключениям",R.drawable.ic_nav_car,()->switchDemo(false));
+  }else{
+   if(!haConfigured()&&!smsConfigured()){
+    settingsEntry("Подключить автомобиль","Настроить онлайн-подключение или SMS",R.drawable.ic_nav_car,()->onboarding());
+    settingsEntry("Демонстрационный режим","Попробовать без отправки команд",R.drawable.ic_gauge,()->switchDemo(true));
+   }
+   section("Автомобиль");
+   settingsEntry(VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),vehicleConnectionSummary()+" · Настроить автомобиль",R.drawable.ic_nav_car,()->vehicleSettings());
+   settingsEntry("Мои автомобили",VehicleProfiles.ids(prefs).size()+" профилей",R.drawable.ic_nav_car,()->VehicleProfiles.manage(this));
+  }
+  section("Приложение");int from=root.getChildCount();
   settingsEntry("Оформление","Тема и акцентный цвет",R.drawable.ic_nav_settings,()->appearancePage());
-  settingsEntry("Безопасность",gate.enabled()?(gate.biometricEnabled()?"PIN · биометрия":"PIN включён"):"Не включена",R.drawable.ic_guard_status,()->gate.settings());
-  settingsEntry("Обновления","Версия "+AppUpdates.version(this)+" · GitHub",R.drawable.ic_nav_settings,()->AppUpdates.show(this));
-  settingsEntry("О приложении","Версия, обратная связь и лицензии",R.drawable.ic_nav_settings,()->aboutPage());
+  if(!demo())settingsEntry("Безопасность",gate.enabled()?(gate.biometricEnabled()?"PIN · биометрия":"PIN включён"):"Не включена",R.drawable.ic_guard_status,()->gate.settings());
+  settingsEntry("Виджеты","Управление с рабочего стола",R.drawable.ic_nav_car,()->widgetsHelp());
+  if(!demo())settingsEntry("Обновления","Версия "+AppUpdates.version(this),R.drawable.ic_nav_settings,()->AppUpdates.show(this));
+  groupSettings(from);
+  section("Поддержка");from=root.getChildCount();
+  settingsEntry("Помощь и обратная связь","Инструкции подключения и отзывы",R.drawable.ic_nav_sms,()->supportPage());
+  settingsEntry("О приложении","Версия, условия и лицензии",R.drawable.ic_nav_settings,()->aboutPage());groupSettings(from);
+ }
+ String vehicleConnectionSummary(){
+  if(!haConfigured())return smsConfigured()?"SMS · настроено":"Подключение не настроено";
+  String source=OnlineSettings.label(OnlineSettings.source(prefs));
+  if(!cloud.ready)return source+" · связь не проверена";
+  String state=cloud.stateOf("binary_sensor","connection");
+  if("on".equals(state)&&!cloud.metricStale())return source+" · автомобиль на связи";
+  if("off".equals(state))return source+" · автомобиль недоступен";
+  return source+" · нет текущих данных";
+ }
+ void vehicleSettings(){
+  if(demo()){settings();return;}
+  base("vehicle_settings",VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),vehicleConnectionSummary());
+  int from=root.getChildCount();
+  settingsEntry("Название автомобиля",VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),R.drawable.ic_nav_car,()->VehicleProfiles.rename(this,VehicleProfiles.active(prefs),()->vehicleSettings()));
+  settingsEntry("Онлайн-подключение",OnlineSettings.name(prefs)+(haConfigured()?" · сохранено":" · не настроено"),R.drawable.ic_signal,()->OnlineSettings.show(this));
+  settingsEntry("SMS-управление",smsConfigured()?SmsProtocol.name(SmsProfile.model(prefs)):"Не настроено",R.drawable.ic_nav_sms,()->smsSettings());
+  settingsEntry("Управление командами","Подтверждение и удержание",R.drawable.ic_lock,()->commandSettings());groupSettings(from);
+  if(haConfigured()){
+   section("Отображение");from=root.getChildCount();
+   settingsEntry("Датчики и главный экран","Показатели и видимость",R.drawable.ic_gauge,()->{cloud.show();if(cloud.sensorInventoryPresentation())cloud.sensorVisibility();else notice("Дождитесь подключения к автомобилю");});
+   groupSettings(from);
+  }
+  section("Управление профилем");settingsEntry("Удалить автомобиль","Удаление только с этого телефона",R.drawable.ic_delete_vehicle,()->VehicleProfiles.confirmRemove(this,VehicleProfiles.active(prefs),false));
+ }
+ void supportPage(){
+  base("support","Помощь и обратная связь","Инструкции и поддержка");
+  int from=root.getChildCount();
+  settingsEntry("Инструкции подключения","Home Assistant, Призрак, Pandora, StarLine, ZONT и SMS",R.drawable.ic_nav_settings,()->ConnectionHelp.index(this));
+  settingsEntry("Обратная связь","Отзывы, пожелания и ошибки · без аккаунта GitHub",R.drawable.ic_nav_sms,()->OnlineSettings.openPolicy(this,"https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA"));groupSettings(from);
+  root.addView(text("Обращения публичны. Не указывайте пароли, токены и данные автомобиля.",13,MUTED));
+ }
+ void widgetsHelp(){
+  base("widgets_help","Виджеты","Рабочий стол Android");
+  root.addView(text("Удерживайте свободное место на рабочем столе Android, откройте «Виджеты» и выберите RAK HA.",16,TEXT));
+  int from=root.getChildCount();
+  root.addView(text("Автомобиль с управлением — показания и доступные команды.\n\nАвтомобиль — только показания.\n\nЗамок — динамическая команда охраны.\n\nДвигатель — динамическая команда автозапуска.\n\nSMS — отдельная подтверждённая команда выбранной модели.",15,TEXT));wrapCard(from,"Типы виджетов",R.drawable.ic_nav_car);
+  root.addView(text("В текущей реализации виджеты следуют активному автомобилю. Перед отправкой обязательно проверяйте его название. Управление недоступно в деморежиме.",14,WARN));
+ }
+ void groupSettings(int from){
+  if(root.getChildCount()<=from)return;
+  LinearLayout group=vertical();group.setBackground(panel(PANEL,DesignTokens.CARD));group.setPadding(dp(6),dp(2),dp(6),dp(2));boolean first=true;
+  while(root.getChildCount()>from){View row=root.getChildAt(from);root.removeViewAt(from);
+   if(!first){View line=new View(this);line.setBackgroundColor(BORDER);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.setMargins(dp(12),0,dp(12),0);group.addView(line,lp);}
+   row.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple()),panel(PANEL,DesignTokens.CARD),null));group.addView(row,new LinearLayout.LayoutParams(-1,-2));first=false;
+  }
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(4),0,dp(6));root.addView(group,lp);
  }
  void appearancePage(){base("appearance","Оформление","Тема и акцентный цвет");settingsBack(()->settings());appearance();}
  void commandSettings(){base("command_settings","Управление командами",VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)));settingsBack(()->settings());int from=root.getChildCount();
