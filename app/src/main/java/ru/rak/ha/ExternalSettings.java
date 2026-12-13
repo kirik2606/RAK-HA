@@ -16,7 +16,7 @@ final class ExternalSettings {
  static void show(MainActivity a,String provider){if(!OnlineSettings.external(provider)||!VehicleProfiles.allowed(a)||!OnlineSettings.canSwitch(a))return;new ExternalSettings(a,provider);}
  ExternalSettings(MainActivity a,String provider){
   this.a=a;this.provider=provider;profile=VehicleProfiles.token(a.prefs);config=ProviderConfig.load(a);
-  a.base("external_settings",OnlineSettings.label(provider),"Экспериментальное подключение");screen=a.root;a.settingsBack(()->OnlineSettings.show(a));
+  a.base("external_settings",OnlineSettings.label(provider),"Экспериментальное подключение");screen=a.root;a.settingsBack(()->OnlineSettings.show(a));ConnectionHelp.attach(a,provider);
   a.root.addView(a.text("Неофициальный независимый клиент. Используйте только свою учётную запись и разрешённые ключи. Команды могут не выполняться; проверяйте состояние автомобиля. При успешном сохранении другое прямое подключение этого профиля будет заменено. HA и SMS не меняются.",14,MainActivity.WARN));
   int from=a.root.getChildCount();login=field("Логин",false);password=field("Пароль",true);
   boolean star="starline".equals(provider),zont="zont".equals(provider);
@@ -24,7 +24,7 @@ final class ExternalSettings {
   a.root.addView(a.text(star?"Введите App ID и App Secret своего приложения StarLine Open API, а также логин и пароль той же учётной записи. При необходимости сервис запросит CAPTCHA или SMS-код.":zont?"Введите логин и пароль ZONT. Токен запрашивается автоматически.":"Введите логин и пароль Pandora. Токен получается автоматически через экспериментальное подключение, как в HA.",13,MainActivity.MUTED));
   a.wrapCard(from,"Авторизация",R.drawable.ic_signal);
   if(!config.configured(provider))a.root.addView(a.text("В этой сборке отсутствуют данные приложения RAK для производителя. Установите настроенный предрелиз.",13,MainActivity.WARN));
-  if(star){Button portal=a.button("Получить App ID и App Secret",false);a.root.addView(portal);portal.setOnClickListener(v->OnlineSettings.openPolicy(a,"https://my.starline.ru/developer"));Button docs=a.button("Документация StarLine Open API",false);a.root.addView(docs);docs.setOnClickListener(v->OnlineSettings.openPolicy(a,"https://developer.starline.ru/"));}
+  if(star){Button help=a.button("Как получить App ID и App Secret?",false);a.root.addView(help);help.setOnClickListener(v->ConnectionHelp.show(a,provider));}
   submit=a.button("Проверить и выбрать автомобиль",true);a.root.addView(submit);submit.setEnabled(config.configured(provider));submit.setOnClickListener(v->start());
   progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);progress.setIndeterminate(true);progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));progress.setVisibility(View.GONE);a.root.addView(progress,new LinearLayout.LayoutParams(-1,a.dp(4)));
   feedback=a.text("",14,MainActivity.MUTED);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);feedback.setVisibility(View.GONE);a.root.addView(feedback);
