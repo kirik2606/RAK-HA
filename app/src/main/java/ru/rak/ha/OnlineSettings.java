@@ -65,6 +65,7 @@ final class OnlineSettings {
   }catch(Exception e){a.notice("Не удалось сменить источник");}
  }
  static void show(MainActivity a){a.base("online_settings","Онлайн-подключение",VehicleProfiles.label(a.prefs,VehicleProfiles.active(a.prefs)));a.settingsBack(()->a.settings());
+  a.settingsEntry("Выбрать автомобиль","Сменить активный автомобиль или добавить новый",R.drawable.ic_nav_car,()->VehicleProfiles.choose(a));
   boolean direct=direct(a.prefs);int from=a.root.getChildCount();
   a.root.addView(a.text(name(a.prefs),18,MainActivity.TEXT));a.root.addView(a.text(a.vehicleConnectionSummary(),13,MainActivity.MUTED));a.wrapCard(from,"Активный источник",R.drawable.ic_signal);
   if(external(a.prefs))a.settingsEntry("Настроить подключение",label(source(a.prefs))+" · учётная запись",R.drawable.ic_signal,()->ExternalSettings.show(a,source(a.prefs)));
