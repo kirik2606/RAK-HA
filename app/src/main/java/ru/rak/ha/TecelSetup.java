@@ -11,16 +11,16 @@ import org.json.JSONObject;
 
 /** Read-only, RAM-only candidate authorization. Never projects a candidate into active settings. */
 final class TecelSetup {
- final MainActivity a;final Button submit;final TextView status;final String profile,oldSource,oldDevice;final ProfileConnectionEdit edit;
+ final MainActivity a;final Button submit;final TextView status;final android.widget.ProgressBar progress;final String profile,oldSource,oldDevice;final ProfileConnectionEdit edit;
  String login,password;TecelClient client;Dialog dialog;boolean finished;
- TecelSetup(MainActivity a,Button submit,TextView status,String login,String password,String target){
-  this.a=a;this.submit=submit;this.status=status;this.login=login;this.password=password;
+ TecelSetup(MainActivity a,Button submit,TextView status,android.widget.ProgressBar progress,String login,String password,String target){
+  this.a=a;this.submit=submit;this.status=status;this.progress=progress;this.login=login;this.password=password;
   profile=VehicleProfiles.token(a.prefs);edit=new ProfileConnectionEdit(a,target);oldSource=edit.oldSource;oldDevice=edit.oldDevice;
  }
  boolean current(){return !finished&&a.tecelSetup==this&&edit.current()&&VehicleProfiles.current(a.prefs,profile)&&"tecel_settings".equals(a.page)&&status.isAttachedToWindow();}
  void start(){
   if(!VehicleProfiles.allowed(a)||!OnlineSettings.canSwitch(a))return;
-  a.tecelSetup=this;submit.setEnabled(false);status.setTextColor(MainActivity.MUTED);status.setText("Проверяем учётную запись Tecel…");
+  a.tecelSetup=this;submit.setEnabled(false);submit.setText("Проверяем…");ConnectionProgress.set(progress,true);status.setTextColor(MainActivity.MUTED);status.setText("Проверяем учётную запись Tecel…");
   if(edit.archived&&(TecelClient.inUse()||ExternalCloudSession.active.get()>0)){fail("Источник занят · повторите позже");return;}
   if(!edit.archived)a.cloud.pause();
   client=new TecelClient(a,new TecelClient.AuthCache(),new TecelClient.Listener(){
@@ -37,7 +37,7 @@ final class TecelSetup {
   if(cars.isEmpty()){fail("В аккаунте Tecel нет автомобилей");return;}
   ArrayList<String> ids=new ArrayList<>(cars.keySet());String[] labels=new String[ids.size()];
   for(int i=0;i<ids.size();i++)labels[i]=cars.get(ids.get(i))+" · "+ids.get(i);
-  status.setText("Авторизация пройдена · выберите автомобиль");
+  ConnectionProgress.set(progress,false);submit.setText("Выберите автомобиль");status.setText("Авторизация пройдена · выберите автомобиль");
   dialog=new UiDialog(a).setTitle("Автомобиль в аккаунте Tecel").setItems(labels,(d,i)->{if(current())confirm(ids.get(i),cars.get(ids.get(i)));else cancel(false);}).setNegativeButton("Отмена",(d,k)->cancel(true)).show();
   dialog.setOnCancelListener(d->cancel(true));
  }
@@ -54,7 +54,7 @@ final class TecelSetup {
   catch(Exception e){fail(SecureStorage.needsAuth(e)?SecureStorage.error(e):"Не удалось сохранить подключение Tecel");return;}
   finish();edit.completed();
  }
- void finish(){finished=true;login=null;password=null;TecelClient old=client;client=null;if(old!=null)old.close();if(a.tecelSetup==this)a.tecelSetup=null;}
+ void finish(){ConnectionProgress.set(progress,false);submit.setText("Проверить и выбрать автомобиль");finished=true;login=null;password=null;TecelClient old=client;client=null;if(old!=null)old.close();if(a.tecelSetup==this)a.tecelSetup=null;}
  void cancel(boolean resume){if(finished)return;finish();if(dialog!=null&&dialog.isShowing())dialog.dismiss();if(status.isAttachedToWindow()){submit.setEnabled(true);status.setText("Проверка отменена · прежнее подключение сохранено");}if(resume)a.startUnlocked();}
  void fail(String message){if(finished)return;finish();if(status.isAttachedToWindow()){submit.setEnabled(true);status.setTextColor(MainActivity.WARN);status.setText(message);}a.startUnlocked();}
 }

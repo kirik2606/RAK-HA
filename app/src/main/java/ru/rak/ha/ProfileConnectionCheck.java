@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.*;
 /** Read-only verification of the selected saved profile. No command or active projection change. */
 final class ProfileConnectionCheck {
  static final AtomicBoolean busy=new AtomicBoolean();
- static void start(MainActivity a,String id,Button button,TextView status){
+ static void start(MainActivity a,String id,Button button,TextView status,android.widget.ProgressBar progress){
   if(!ArchivedVehicleSettings.valid(a,id)||!OnlineSettings.canSwitch(a))return;
   ProfileWidgetRead.Route route=ProfileWidgetRead.Route.capture(a.prefs,id);
   if(route==null){status.setText("Сначала настройте подключение");return;}
@@ -15,7 +15,7 @@ final class ProfileConnectionCheck {
    if(!route.current(a)||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||WidgetRead.running.get()||ProfileWidgetRead.activeReads.get()>0||!busy.compareAndSet(false,true)){status.setText("Источник занят · повторите позже");return;}
    ProfileWidgetRead.activeReads.incrementAndGet();
   }
-  button.setEnabled(false);status.setText("Проверяем подключение…");
+  button.setEnabled(false);button.setText("Проверяем…");ConnectionProgress.set(progress,true);status.setText("Проверяем подключение…");
   new Thread(()->{
    String message;
    try{
@@ -39,7 +39,7 @@ final class ProfileConnectionCheck {
    }catch(ProfileWidgetRead.Busy e){message="Источник занят · повторите позже";}
    catch(Exception e){message="Не удалось проверить подключение · проверьте настройки и сеть";}
    finally{ProfileWidgetRead.activeReads.decrementAndGet();busy.set(false);}
-   String result=message;a.runOnUiThread(()->{if(route.current(a)&&"archived_online_settings".equals(a.page)&&id.equals(a.editedProfile)&&status.isAttachedToWindow()){status.setText(result);button.setEnabled(true);}});
+   String result=message;a.runOnUiThread(()->{if(route.current(a)&&"archived_online_settings".equals(a.page)&&id.equals(a.editedProfile)&&status.isAttachedToWindow()){status.setText(result);ConnectionProgress.set(progress,false);button.setText("Проверить подключение");button.setEnabled(true);}});
   },"profile-connection-check").start();
  }
  static String tecel(MainActivity a,ProfileWidgetRead.Route route)throws Exception{

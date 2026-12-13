@@ -161,8 +161,10 @@ sender_name = (java / "SmsSenderName.java").read_text()
 assert 'DEFAULT="Сигнализация"' in sender_name and 'SmsAddress.normalize(x).equals(SmsAddress.normalize(y))' in sender_name
 assert "READ_CONTACTS" not in manifest
 assert "new Intent(Intent.ACTION_PICK)" in main and "Phone.CONTENT_TYPE" in main
-assert "ContactsContract.AUTHORITY.equals(uri.getAuthority())" in main
-assert "getContentResolver().query(uri,new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME}" in main
+contact_picker=(java/"SmsContactPicker.java").read_text()
+assert "ContactsContract.AUTHORITY.equals(uri.getAuthority())" in contact_picker and "checkUriPermission" in contact_picker
+assert "resolver.query(uri,new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME}" in contact_picker
+assert "SmsContactPicker.read(this,data)" in main and "SmsPhoneInput.attach(phone)" in main
 assert "applyPickedSmsContact();previewSmsSender()" in main and 'TextView sender=text(smsSender(),13,ACCENT)' in main
 assert 'remove(key.apply("sms_contact_number")).remove(key.apply("sms_contact_name"))' in main
 assert 'text("Демо · Призрак' not in main and 'sender=text("Призрак"' not in main
@@ -472,3 +474,5 @@ assert 'open_widget_target' in widgets and 'processWidgetOpen' in main
 assert 'connectionForm.save(out)' in main and 'connectionForm.secret(pin)' in main
 
 assert 'ArchivedSensorSettings.show' in main and 'ProfileWidgetRead.Route route=archivedRoute' in scenario_ui
+
+assert "ConnectionProgress.set(progress,true)" in tecel_setup and "ConnectionProgress.set(progress,false)" in tecel_setup

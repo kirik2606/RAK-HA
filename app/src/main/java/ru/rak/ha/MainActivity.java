@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
  void styleField(EditText e){e.setTextColor(TEXT);e.setHintTextColor(MUTED);e.setTextSize(16);AppPalette.tintInput(e,ACCENT);e.setBackground(DesignTokens.fieldSurface(this,BG,BORDER,ACCENT));e.setPadding(dp(12),dp(10),dp(12),dp(10));e.setMinHeight(dp(DesignTokens.FIELD));}
  Button destructive(String label){Button b=button(label,false);b.setTextColor(WARN);return b;}
  void reopenSettings(){VehicleWidgets.refresh(this);recreate();}
- @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);connectionForm.save(out);out.putInt("pending_open_widget",pendingOpenWidget);out.putString("pending_open_target",pendingOpenTarget);out.putString("page",gate!=null&&gate.locked?restorePage:page);out.putString("last_main_page",lastMainPage);out.putStringArrayList("settings_trail",new ArrayList<>(settingsTrail));out.putString("settings_provider",settingsProvider);out.putString("edited_profile",editedProfile);out.putString("connection_profile",connectionProfile);out.putString("sms_settings_profile",smsSettingsProfile);if(cloud!=null)out.putBoolean("hero_page",cloud.metricsPage);out.putBoolean("sms_contact_pick",smsContactPicking);if(!pickedSmsNumber.isEmpty()){out.putString("sms_contact_result_number",pickedSmsNumber);out.putString("sms_contact_result_name",pickedSmsName);}else if("sms_settings".equals(page)&&smsDraftFromPick&&smsPhoneField!=null&&SmsSenderName.same(smsPhoneField.getText().toString(),smsDraftNumber)){out.putString("sms_contact_result_number",smsDraftNumber);out.putString("sms_contact_result_name",smsDraftName);}}
+ @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);connectionForm.save(out);out.putInt("pending_open_widget",pendingOpenWidget);out.putString("pending_open_target",pendingOpenTarget);out.putString("page",gate!=null&&gate.locked?restorePage:page);out.putString("last_main_page",lastMainPage);out.putStringArrayList("settings_trail",new ArrayList<>(settingsTrail));out.putString("settings_provider",settingsProvider);out.putString("edited_profile",editedProfile);out.putString("connection_profile",connectionProfile);out.putString("sms_settings_profile",smsSettingsProfile);if(cloud!=null)out.putBoolean("hero_page",cloud.metricsPage);out.putBoolean("sms_contact_pick",smsContactPicking);out.putString("sms_pick_profile",smsPickProfile);out.putString("sms_pick_epoch",smsPickEpoch);out.putString("sms_pick_error",smsPickError);if(!pickedSmsNumber.isEmpty()){out.putString("sms_contact_result_number",pickedSmsNumber);out.putString("sms_contact_result_name",pickedSmsName);}else if("sms_settings".equals(page)&&smsDraftFromPick&&smsPhoneField!=null&&SmsSenderName.same(smsPhoneField.getText().toString(),smsDraftNumber)){out.putString("sms_contact_result_number",smsDraftNumber);out.putString("sms_contact_result_name",smsDraftName);}}
  void appearance(){
   int from=root.getChildCount();String[] modes={"system","light","dark","amoled"},labels={"Системная","Светлая","Тёмная","AMOLED"};
   LinearLayout row=new LinearLayout(this);root.addView(row);String mode=prefs.getString("theme_mode","system");
@@ -85,7 +85,7 @@ public class MainActivity extends Activity {
  static final String[][] COMMANDS={
  {"Поставить на охрану","822#","0"},{"Снять с охраны","823#","1"},{"Запустить или продлить работу двигателя","835#","1"},{"Остановить автозапуск","836#","0"},{"Запуск с прогревом","834#","1"},{"Включить или продлить работу отопителя","832#","1"},{"Выключить отопитель","833#","0"},{"Открыть багажник","828#On","1"},{"Поиск автомобиля","827#On","0"},{"Остановить поиск","827#Off","0"},{"Включить тревогу","824#On","1"},{"Выключить тревогу","824#Off","0"},{"Включить блокировку","825#On","1"},{"Выключить блокировку","825#Off","1"},{"Включить сервисный режим","829#On","1"},{"Выключить сервисный режим","829#Off","1"},{"Баланс SIM-карты","842#","0"}};
  @Override public void onCreate(Bundle b){
-  prefs=getSharedPreferences("settings",MODE_PRIVATE);applyPalette();super.onCreate(b);SafeTouch.protect(getWindow());connectionForm.restore(b);if(b!=null){pendingOpenWidget=b.getInt("pending_open_widget",0);pendingOpenTarget=b.getString("pending_open_target","");smsContactPicking=b.getBoolean("sms_contact_pick",false);pickedSmsNumber=SmsSenderName.phone(b.getString("sms_contact_result_number",""));pickedSmsName=SmsSenderName.clean(b.getString("sms_contact_result_name",""));}
+  prefs=getSharedPreferences("settings",MODE_PRIVATE);applyPalette();super.onCreate(b);SafeTouch.protect(getWindow());connectionForm.restore(b);if(b!=null){pendingOpenWidget=b.getInt("pending_open_widget",0);pendingOpenTarget=b.getString("pending_open_target","");smsContactPicking=b.getBoolean("sms_contact_pick",false);smsPickProfile=b.getString("sms_pick_profile","");smsPickEpoch=b.getString("sms_pick_epoch","");smsPickError=b.getString("sms_pick_error","");pickedSmsNumber=SmsSenderName.phone(b.getString("sms_contact_result_number",""));pickedSmsName=SmsSenderName.clean(b.getString("sms_contact_result_name",""));}
   // Remove only the obsolete private copy, never the original image in the gallery.
   deleteFile("car_photo.jpg");
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);UiInsets.barAppearance(getWindow(),LIGHT);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -357,19 +357,21 @@ public class MainActivity extends Activity {
   android.net.Uri uri=data.getData();new Thread(()->{boolean ok=false;try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out!=null){RakConnectionLog.write(this,out);ok=true;}}catch(Exception ignored){}final boolean saved=ok;runOnUiThread(()->{if(resumed&&gate!=null&&!gate.locked)banner(saved?"Журнал сохранён":"Не удалось сохранить журнал","",saved);});},"rak-log-export").start();
  }
  boolean smsContactPicking,smsDraftFromPick;
- String pickedSmsNumber="",pickedSmsName="",smsDraftNumber="",smsDraftName="";
+ String pickedSmsNumber="",pickedSmsName="",smsDraftNumber="",smsDraftName="",smsPickProfile="",smsPickEpoch="",smsPickError="";
  EditText smsPhoneField;TextView smsSenderPreview;
  String smsSender(){return demo()?SmsSenderName.DEFAULT:SmsSenderName.label(prefs.getString("number",""),prefs.getString("sms_contact_number",""),prefs.getString("sms_contact_name",""));}
  void previewSmsSender(){if(smsPhoneField!=null&&smsSenderPreview!=null)smsSenderPreview.setText("Имя во входящих: "+SmsSenderName.label(smsPhoneField.getText().toString(),smsDraftNumber,smsDraftName));}
  void pickSmsContact(){
   if(smsContactPicking||demo()||gate==null||gate.locked||!resumed||!"sms_settings".equals(page)||!LegalScreen.accepted(prefs))return;
-  Intent pick=new Intent(Intent.ACTION_PICK);pick.setType(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE);
-  try{smsContactPicking=true;startActivityForResult(pick,PICK_SMS_CONTACT);}catch(Exception e){smsContactPicking=false;notice("На устройстве недоступен выбор контакта. Введите номер вручную.");}
+  Intent pick=SmsContactPicker.intent();smsPickProfile=smsSettingsProfile;smsPickEpoch=VehicleProfiles.token(prefs);smsPickError="";
+  try{smsContactPicking=true;startActivityForResult(pick,PICK_SMS_CONTACT);}catch(Exception e){try{startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),PICK_SMS_CONTACT);}catch(Exception ignored){smsContactPicking=false;notice("На устройстве недоступен выбор контакта. Введите номер вручную.");}}
  }
  void applyPickedSmsContact(){
-  if(pickedSmsNumber.isEmpty()||gate==null||gate.locked||!"sms_settings".equals(page)||smsPhoneField==null)return;
+  if(gate==null||gate.locked||!"sms_settings".equals(page)||smsPhoneField==null)return;
+  if(!smsPickProfile.equals(smsSettingsProfile)||!VehicleProfiles.current(prefs,smsPickEpoch)){pickedSmsNumber="";pickedSmsName="";smsPickError="";return;}
+  if(!smsPickError.isEmpty()){notice(smsPickError);smsPickError="";}if(pickedSmsNumber.isEmpty())return;
   String number=pickedSmsNumber,name=pickedSmsName;pickedSmsNumber="";pickedSmsName="";
-  smsPhoneField.setText(number);smsDraftNumber=number;smsDraftName=name;smsDraftFromPick=true;previewSmsSender();
+  smsPhoneField.setText(SmsPhoneInput.format(number));smsDraftNumber=number;smsDraftName=name;smsDraftFromPick=true;previewSmsSender();
  }
  @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
   super.onActivityResult(requestCode,resultCode,data);
@@ -378,15 +380,10 @@ public class MainActivity extends Activity {
   if(requestCode!=PICK_SMS_CONTACT||!smsContactPicking)return;smsContactPicking=false;
   if(resultCode!=RESULT_OK||data==null||demo()||!LegalScreen.accepted(prefs))return;
   if(!"sms_settings".equals(page)&&!(gate!=null&&gate.locked&&"sms_settings".equals(restorePage)))return;
-  android.net.Uri uri=data.getData();
-  if(uri==null||!"content".equals(uri.getScheme())||!android.provider.ContactsContract.AUTHORITY.equals(uri.getAuthority())){if(gate!=null&&!gate.locked)notice("Не удалось прочитать выбранный контакт.");return;}
-  // Only the single phone row explicitly returned by the system picker.
-  try(Cursor c=getContentResolver().query(uri,new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME},null,null,null)){
-   if(c==null||c.getCount()!=1||!c.moveToFirst())throw new IllegalStateException();
-   String number=SmsSenderName.phone(c.getString(0)),name=SmsSenderName.clean(c.getString(1));
-   if(number.isEmpty())throw new IllegalArgumentException();
-   pickedSmsNumber=number;pickedSmsName=name;applyPickedSmsContact();
-  }catch(Exception e){if(gate!=null&&!gate.locked)notice("Не удалось получить номер контакта. Введите номер вручную.");}
+  if(!smsPickProfile.equals(smsSettingsProfile)||!VehicleProfiles.current(prefs,smsPickEpoch))return;
+  try{SmsContactPicker.Result picked=SmsContactPicker.read(this,data);pickedSmsNumber=picked.number;pickedSmsName=picked.name;}
+  catch(Exception e){smsPickError="Не удалось получить один номер. Выберите именно телефон контакта или введите номер вручную.";}
+  applyPickedSmsContact();
  }
  void smsSettings(){smsSettingsFor(VehicleProfiles.active(prefs));}
  void smsSettingsFor(String target){
@@ -400,7 +397,7 @@ public class MainActivity extends Activity {
   final String settingsProfile=VehicleProfiles.token(prefs);final String[] model={connectionForm.value("model",prefs.contains(key.apply("cipher"))?prefs.getString(key.apply(SmsProfile.MODEL),SmsProtocol.TEC):prefs.getString(key.apply(SmsProfile.MODEL),""))};
   Button modelButton=button(model[0].isEmpty()?"Выбрать производителя и модель":SmsProtocol.name(model[0]),false);root.addView(modelButton);
   root.addView(text("Выберите именно свою модель по инструкции. Новые шаблоны SMS экспериментальные.",13,MUTED));
-  root.addView(text("Номер SIM-карты сигнализации",15,TEXT));EditText phone=new EditText(this);phone.setSingleLine(true);phone.setInputType(InputType.TYPE_CLASS_PHONE);phone.setHint("+7…");phone.setText(prefs.getString(key.apply("number"),""));connectionForm.attach("phone",phone);styleField(phone);root.addView(phone);
+  root.addView(text("Номер SIM-карты сигнализации",15,TEXT));EditText phone=new EditText(this);phone.setSingleLine(true);phone.setInputType(InputType.TYPE_CLASS_PHONE);phone.setHint("+7 (___) ___-__-__");String savedNumber=prefs.getString(key.apply("number"),"");phone.setText(savedNumber.isEmpty()?"+7":SmsPhoneInput.saved(savedNumber));connectionForm.attach("phone",phone);SmsPhoneInput.attach(phone);styleField(phone);root.addView(phone);
   smsPhoneField=phone;smsDraftFromPick=false;smsDraftNumber=prefs.getString(key.apply("sms_contact_number"),"");smsDraftName=prefs.getString(key.apply("sms_contact_name"),"");
   if(!SmsSenderName.same(phone.getText().toString(),smsDraftNumber)){smsDraftNumber="";smsDraftName="";}
   Button contact=button("Выбрать из контактов",false);root.addView(contact);contact.setOnClickListener(v->pickSmsContact());
@@ -418,8 +415,9 @@ public class MainActivity extends Activity {
   root.addView(text("При двух SIM выберите SIM для SMS по умолчанию в настройках Android. SMS оплачиваются по тарифу оператора.",13,MUTED));wrapCard(from,"Отправка SMS",R.drawable.ic_nav_sms);
    from=root.getChildCount();smsPermissionStatus=text("",14,MUTED);root.addView(smsPermissionStatus);root.addView(text("1. Нажмите «Разрешить отправку SMS» и подтвердите запрос Android.\n2. Если запрос не появляется: Настройки Android → Приложения → RAK HA → Разрешения → SMS → Разрешить.\n3. Если разрешение недоступно, проверьте ограничения установки и настройки безопасности вашего устройства. Названия пунктов могут различаться.",13,MUTED));Button allowSms=button("Разрешить отправку SMS",true);root.addView(allowSms);allowSms.setOnClickListener(v->{if(granted(Manifest.permission.SEND_SMS)){updateSmsPermissionStatus();return;}requestPermissions(new String[]{Manifest.permission.SEND_SMS},13);});Button systemSms=button("Открыть настройки приложения",false);root.addView(systemSms);systemSms.setOnClickListener(v->openSmsAppSettings());updateSmsPermissionStatus();wrapCard(from,"Разрешение SMS",R.drawable.ic_nav_sms);
   Button save=button("Сохранить настройки",true);save.setOnClickListener(v->{
-   String n=phone.getText().toString().replaceAll("[\\s()\\-]",""),p=pin.getText().toString();
-   if(!n.matches("\\+?[0-9]{7,15}")){phone.setError("Проверьте номер");return;}
+   String n=SmsPhoneInput.canonical(phone.getText().toString()),p=pin.getText().toString();
+   if(n.isEmpty()&&!savedNumber.isEmpty()&&phone.getText().toString().equals(SmsPhoneInput.saved(savedNumber)))n=SmsSenderName.phone(savedNumber);
+   if(n.isEmpty()){phone.setError("Введите полный номер: +7 (___) ___-__-__ или международный +код");return;}
    if(!VehicleProfiles.current(prefs,settingsProfile)||!VehicleProfiles.allowed(this)||!OnlineSettings.canSwitch(this))return;
    if(SmsProtocol.commands(model[0]).length==0){notice("Выберите модель с подтверждёнными SMS-командами");return;}
    boolean usePassword=passwordMode.isChecked();boolean same=prefs.getString(key.apply(SmsProfile.MODEL),SmsProtocol.TEC).equals(model[0])&&prefs.getBoolean(key.apply(SmsProfile.PASSWORD),true)==usePassword&&prefs.contains(key.apply("cipher"))&&prefs.contains(key.apply("iv"));

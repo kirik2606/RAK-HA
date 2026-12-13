@@ -79,10 +79,10 @@ final class OnlineSettings {
   int checkFrom=a.root.getChildCount();
   TextView result=a.text("Проверка не запускает команды автомобилю",13,MainActivity.MUTED);
   result.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  Button check=a.button("Проверить подключение",false);check.setEnabled(a.haConfigured());a.root.addView(check);a.root.addView(result);
-  check.setOnClickListener(v->{String profile=VehicleProfiles.token(a.prefs);check.setEnabled(false);result.setTextColor(MainActivity.MUTED);result.setText("Получаем данные…");a.cloud.checkConnection((ok,message)->{
+  Button check=a.button("Проверить подключение",false);check.setEnabled(a.haConfigured());a.root.addView(check);ProgressBar progress=ConnectionProgress.add(a);a.root.addView(result);
+  check.setOnClickListener(v->{String profile=VehicleProfiles.token(a.prefs);check.setEnabled(false);check.setText("Проверяем…");ConnectionProgress.set(progress,true);result.setTextColor(MainActivity.MUTED);result.setText("Получаем данные…");a.cloud.checkConnection((ok,message)->{
     if(!VehicleProfiles.current(a.prefs,profile)||!"online_settings".equals(a.page)||!result.isAttachedToWindow())return;
-    result.setTextColor(ok?MainActivity.ACCENT:MainActivity.WARN);result.setText(message);check.setEnabled(true);
+    result.setTextColor(ok?MainActivity.ACCENT:MainActivity.WARN);result.setText(message);ConnectionProgress.set(progress,false);check.setText("Проверить подключение");check.setEnabled(true);
   });});
   a.wrapCard(checkFrom,"Проверка связи",R.drawable.ic_signal);
   if(a.haConfigured())a.settingsEntry("Отключить онлайн-подключение","SMS и профиль сохранятся",R.drawable.ic_signal,()->new ProfileConnectionEdit(a,VehicleProfiles.active(a.prefs)).disable());
@@ -96,14 +96,14 @@ final class OnlineSettings {
   a.root.addView(a.text("Данные шифруются на телефоне. Подключение только к monitoring.tecel.ru по HTTPS/WSS. Неофициальный API может измениться; параллельные сессии официального приложения или HA могут конфликтовать.",13,MainActivity.MUTED));a.wrapCard(from,"Авторизация",R.drawable.ic_signal);
   if(!edit.archived&&tecelSaved(a.prefs)&&"tecel".equals(source(a.prefs))){from=a.root.getChildCount();Button forget=a.destructive("Удалить подключение");a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить данные Tecel?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{if(!canSwitch(a))return;boolean selected="tecel".equals(source(a.prefs));if(selected)a.cloud.pause();SharedPreferences.Editor e=a.prefs.edit().remove("tecel_cipher").remove("tecel_iv").remove("tecel_device").remove("tecel_name");if(selected)e.remove("cloud_device");if(!e.commit()){a.notice("Не удалось удалить подключение");return;}SecureStorage.delete(a,SecureStorage.Kind.TECEL);DashboardSnapshot.clearSource(a,true);a.cloud.tecelAuth.clear();if(selected){a.cloud.resetSource();VehicleWidgets.clear(a);}tecel(a);}).show());a.wrapCard(from,"Управление подключением",R.drawable.ic_nav_settings);}
   from=a.root.getChildCount();
-  Button save=a.button("Проверить и выбрать автомобиль",true);a.root.addView(save);
+  Button save=a.button("Проверить и выбрать автомобиль",true);a.root.addView(save);ProgressBar progress=ConnectionProgress.add(a);
   TextView result=a.text("Прежнее подключение сохраняется до подтверждения нового.",13,MainActivity.MUTED);a.root.addView(result);result.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
   save.setOnClickListener(v->{if(!edit.current()||!canSwitch(a))return;try{
    JSONObject old=edit.credentials(SecureStorage.Kind.TECEL);String l=login.getText().toString().trim(),pw=password.getText().toString();
    if(l.isEmpty()){login.setError("Введите логин");return;}
    if(pw.isEmpty()&&l.equals(old.optString("login","")))pw=old.optString("password","");
    if(pw.isEmpty()){password.setError("Введите пароль");return;}
-   password.setText("");new TecelSetup(a,save,result,l,pw,target).start();
+   password.setText("");new TecelSetup(a,save,result,progress,l,pw,target).start();
   }catch(Exception ex){a.notice(SecureStorage.needsAuth(ex)?SecureStorage.error(ex):"Не удалось начать проверку Tecel");}});
   Button cancel=a.button("Отменить проверку",false);cancel.setOnClickListener(v->{if(a.tecelSetup!=null)a.tecelSetup.cancel(true);});a.root.addView(cancel);
   a.wrapCard(from,"Проверка и сохранение",R.drawable.ic_signal);
