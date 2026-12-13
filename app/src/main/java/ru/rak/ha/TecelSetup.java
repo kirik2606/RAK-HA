@@ -11,17 +11,18 @@ import org.json.JSONObject;
 
 /** Read-only, RAM-only candidate authorization. Never projects a candidate into active settings. */
 final class TecelSetup {
- final MainActivity a;final Button submit;final TextView status;final String profile,oldSource,oldDevice;
+ final MainActivity a;final Button submit;final TextView status;final String profile,oldSource,oldDevice;final ProfileConnectionEdit edit;
  String login,password;TecelClient client;Dialog dialog;boolean finished;
- TecelSetup(MainActivity a,Button submit,TextView status,String login,String password){
+ TecelSetup(MainActivity a,Button submit,TextView status,String login,String password,String target){
   this.a=a;this.submit=submit;this.status=status;this.login=login;this.password=password;
-  profile=VehicleProfiles.token(a.prefs);oldSource=OnlineSettings.source(a.prefs);oldDevice=a.prefs.getString("cloud_device","");
+  profile=VehicleProfiles.token(a.prefs);edit=new ProfileConnectionEdit(a,target);oldSource=edit.oldSource;oldDevice=edit.oldDevice;
  }
- boolean current(){return !finished&&a.tecelSetup==this&&VehicleProfiles.allowed(a)&&VehicleProfiles.current(a.prefs,profile)&&"tecel_settings".equals(a.page)&&status.isAttachedToWindow();}
+ boolean current(){return !finished&&a.tecelSetup==this&&edit.current()&&VehicleProfiles.current(a.prefs,profile)&&"tecel_settings".equals(a.page)&&status.isAttachedToWindow();}
  void start(){
   if(!VehicleProfiles.allowed(a)||!OnlineSettings.canSwitch(a))return;
   a.tecelSetup=this;submit.setEnabled(false);status.setTextColor(MainActivity.MUTED);status.setText("Проверяем учётную запись Tecel…");
-  a.cloud.pause();
+  if(edit.archived&&(TecelClient.inUse()||ExternalCloudSession.active.get()>0)){fail("Источник занят · повторите позже");return;}
+  if(!edit.archived)a.cloud.pause();
   client=new TecelClient(a,new TecelClient.AuthCache(),new TecelClient.Listener(){
    public void devices(JSONArray list){if(current())choose(list);else cancel(false);}
    public void event(String id,JSONObject state){}
@@ -42,34 +43,16 @@ final class TecelSetup {
  }
  void confirm(String device,String name){
   if(!current())return;
-  if("tecel".equals(oldSource)&&!oldDevice.isEmpty()&&!oldDevice.equals(device)){
-   fail("Выбран другой автомобиль. Добавьте его отдельным профилем; прежнее подключение сохранено.");return;
-  }
-  if(!VehicleProfiles.drafting(a.prefs)&&(a.haConfigured()||a.smsConfigured())&&!"tecel".equals(oldSource)){
-   dialog=new UiDialog(a).setTitle("Это тот же автомобиль?").setMessage(VehicleProfiles.label(a.prefs,VehicleProfiles.active(a.prefs))+" → "+name+"\nЗамените источник только для этой же машины. Для другой создайте отдельный профиль.").setNegativeButton("Отмена",(d,k)->cancel(true)).setPositiveButton("Это тот же автомобиль",(d,k)->commit(device,name)).show();
-   dialog.setOnCancelListener(d->cancel(true));
+  if("tecel".equals(oldSource)&&!oldDevice.isEmpty()&&!oldDevice.equals(device)){fail("Выбран другой автомобиль. Добавьте его отдельным профилем; прежнее подключение сохранено.");return;}
+  if(!VehicleProfiles.drafting(a.prefs)&&edit.configured()&&!"tecel".equals(oldSource)){
+   dialog=new UiDialog(a).setTitle("Это тот же автомобиль?").setMessage(VehicleProfiles.label(a.prefs,edit.id)+" → "+name+"\nДля другой машины создайте отдельный профиль.").setNegativeButton("Отмена",(d,k)->cancel(true)).setPositiveButton("Это тот же автомобиль",(d,k)->commit(device,name)).show();dialog.setOnCancelListener(d->cancel(true));
   }else commit(device,name);
  }
  void commit(String device,String name){
   if(!current()){cancel(false);return;}
-  synchronized(WidgetCommand.lock){
-   if(WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||WidgetCommand.sending.get()||WidgetRead.running.get()){fail("Дождитесь завершения операции. Прежнее подключение сохранено.");return;}
-   try{
-    SharedPreferences.Editor ed=a.prefs.edit();
-    OnlineSettings.store(a,ed,login,password);
-    if(!"tecel".equals(oldSource))ed.putString(OnlineSettings.deviceKey(oldSource),oldDevice);
-    ed.putString("online_source","tecel").putString("direct_provider","tecel").putString("tecel_device",device).putString("cloud_device",device).putString("tecel_name",name).putBoolean("onboarding_seen",true)
-      .remove("external_cipher").remove("external_iv").remove("external_device").remove("external_name");
-    if(VehicleProfiles.drafting(a.prefs))ed.putBoolean(VehicleProfiles.VERIFIED,true);
-    if(!ed.commit())throw new IllegalStateException();
-   }catch(Exception e){fail(SecureStorage.needsAuth(e)?SecureStorage.error(e):"Не удалось сохранить подключение Tecel");return;}
-   finish();
-   SecureStorage.cleanup(a);DashboardSnapshot.clearSource(a,true);a.cloud.resetSource();VehicleWidgets.clear(a);
-   if(VehicleProfiles.drafting(a.prefs))VehicleProfiles.finishDraft(a);
-   else if(a.settingsTrail.contains("online_settings"))a.returnToSettings("online_settings");
-   else a.cloud.show();
-   a.startUnlocked();a.banner("Подключение сохранено","Авторизация и выбор автомобиля подтверждены",true);
-  }
+  try{edit.commitDirect("tecel",device,name,new JSONObject().put("login",login).put("password",password));}
+  catch(Exception e){fail(SecureStorage.needsAuth(e)?SecureStorage.error(e):"Не удалось сохранить подключение Tecel");return;}
+  finish();edit.completed();
  }
  void finish(){finished=true;login=null;password=null;TecelClient old=client;client=null;if(old!=null)old.close();if(a.tecelSetup==this)a.tecelSetup=null;}
  void cancel(boolean resume){if(finished)return;finish();if(dialog!=null&&dialog.isShowing())dialog.dismiss();if(status.isAttachedToWindow()){submit.setEnabled(true);status.setText("Проверка отменена · прежнее подключение сохранено");}if(resume)a.startUnlocked();}

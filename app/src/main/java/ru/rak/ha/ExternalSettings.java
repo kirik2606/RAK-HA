@@ -11,12 +11,13 @@ import java.nio.charset.StandardCharsets;
 /** Authorize a chosen account, enumerate vehicles, then atomically replace only this profile's direct provider. */
 final class ExternalSettings {
  static final AtomicBoolean busy=new AtomicBoolean();
- final MainActivity a;final String provider,profile;final View screen;final EditText login,password,appId,appSecret;final Button submit;final ProviderConfig config;final ProgressBar progress;final TextView feedback;
+ final MainActivity a;final String provider,profile;final ProfileConnectionEdit edit;final View screen;final EditText login,password,appId,appSecret;final Button submit;final ProviderConfig config;final ProgressBar progress;final TextView feedback;
  DirectCloudApi api;String appToken="",user="",pass="";int challenges;
- static void show(MainActivity a,String provider){if(!OnlineSettings.external(provider)||!VehicleProfiles.allowed(a)||!OnlineSettings.canSwitch(a))return;new ExternalSettings(a,provider);}
- ExternalSettings(MainActivity a,String provider){
-  this.a=a;this.provider=provider;profile=VehicleProfiles.token(a.prefs);config=ProviderConfig.load(a);
-  a.settingsProvider=provider;a.base("external_settings",OnlineSettings.label(provider),VehicleProfiles.label(a.prefs,VehicleProfiles.active(a.prefs))+" · экспериментально");screen=a.root;a.settingsBack(()->OnlineSettings.show(a));ConnectionHelp.attach(a,provider);
+ static void show(MainActivity a,String provider){show(a,provider,VehicleProfiles.active(a.prefs));}
+ static void show(MainActivity a,String provider,String target){if(!OnlineSettings.external(provider)||!VehicleProfiles.allowed(a)||!OnlineSettings.canSwitch(a)||!VehicleProfiles.ids(a.prefs).contains(target))return;new ExternalSettings(a,provider,target);}
+ ExternalSettings(MainActivity a,String provider,String target){
+  this.a=a;this.provider=provider;profile=VehicleProfiles.token(a.prefs);edit=new ProfileConnectionEdit(a,target);config=ProviderConfig.load(a);a.connectionProfile=target;
+  a.settingsProvider=provider;a.base("external_settings",OnlineSettings.label(provider),VehicleProfiles.label(a.prefs,target)+" · экспериментально");screen=a.root;a.settingsBack(()->OnlineSettings.show(a));ConnectionHelp.attach(a,provider);
   a.root.addView(a.text("Неофициальный независимый клиент. Используйте только свою учётную запись и разрешённые ключи. Команды могут не выполняться; проверяйте состояние автомобиля. При успешном сохранении другое прямое подключение этого профиля будет заменено. HA и SMS не меняются.",14,MainActivity.WARN));
   int from=a.root.getChildCount();login=field("Логин",false);password=field("Пароль",true);
   boolean star="starline".equals(provider),zont="zont".equals(provider);
@@ -28,12 +29,12 @@ final class ExternalSettings {
   submit=a.button("Проверить и выбрать автомобиль",true);a.root.addView(submit);submit.setEnabled(config.configured(provider));submit.setOnClickListener(v->start());
   progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);progress.setIndeterminate(true);progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));progress.setVisibility(View.GONE);a.root.addView(progress,new LinearLayout.LayoutParams(-1,a.dp(4)));
   feedback=a.text("",14,MainActivity.MUTED);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);feedback.setVisibility(View.GONE);a.root.addView(feedback);
-  if(OnlineSettings.externalSaved(a.prefs)&&provider.equals(OnlineSettings.directProvider(a.prefs))){
+  if(!edit.archived&&OnlineSettings.externalSaved(a.prefs)&&provider.equals(OnlineSettings.directProvider(a.prefs))){
    Button forget=a.destructive("Удалить подключение");a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить прямое подключение?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->forget()).show());
   }
  }
  EditText field(String hint,boolean secret){a.root.addView(a.text(hint,14,MainActivity.TEXT));if(secret){SecretField entry=SecretField.themed(a,"Введите "+hint,false);a.root.addView(entry);return entry.input;}EditText e=new EditText(a);e.setSingleLine(true);e.setHint(hint);e.setInputType(InputType.TYPE_CLASS_TEXT|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_VARIATION_NORMAL));e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);e.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);a.styleField(e);a.root.addView(e);return e;}
- boolean current(){return VehicleProfiles.allowed(a)&&VehicleProfiles.current(a.prefs,profile)&&"external_settings".equals(a.page)&&screen==a.root&&!a.isFinishing();}
+ boolean current(){return edit.current()&&VehicleProfiles.current(a.prefs,profile)&&"external_settings".equals(a.page)&&screen==a.root&&!a.isFinishing();}
  void clear(){if(api!=null){api.close();api=null;}pass="";user="";appToken="";challenges=0;}
  void waiting(String message){submit.setText("Проверяем…");submit.setEnabled(false);progress.setVisibility(View.VISIBLE);feedback.setTextColor(MainActivity.MUTED);feedback.setText(message);feedback.setVisibility(View.VISIBLE);}
  void stopWaiting(String message,boolean error,boolean enable){submit.setText("Проверить и выбрать автомобиль");progress.setVisibility(View.GONE);feedback.setTextColor(error?MainActivity.WARN:MainActivity.MUTED);feedback.setText(message);feedback.setVisibility(message.isEmpty()?View.GONE:View.VISIBLE);submit.setEnabled(enable&&config.configured(provider));}
@@ -81,11 +82,11 @@ final class ExternalSettings {
   });
  }
  void failure(Exception e){String msg=e instanceof DirectCloudApi.Failure?e.getMessage():"Не удалось авторизоваться. Проверьте данные подключения.";clear();a.runOnUiThread(()->{busy.set(false);if(current()){stopWaiting(msg,true,true);a.notice(msg);}});}
- void save(JSONObject credentials,DirectCloudModel.Vehicle car){if(!current()||!OnlineSettings.canSwitch(a))return;try{
-  a.cloud.pause();String old=OnlineSettings.source(a.prefs);SharedPreferences.Editor ed=a.prefs.edit();if("ha".equals(old))ed.putString("ha_device",a.prefs.getString("cloud_device",""));
-  SecureStorage.write(a,ed,SecureStorage.Kind.EXTERNAL,credentials.toString().getBytes(StandardCharsets.UTF_8));
-  ed.putString("direct_provider",provider).putString("online_source",provider).putString("external_device",car.id).putString("external_name",car.name).putString("cloud_device",car.id).putBoolean("onboarding_seen",true).remove("tecel_cipher").remove("tecel_iv").remove("tecel_device").remove("tecel_name");
-  if(!ed.commit())throw new IllegalStateException();SecureStorage.delete(a,SecureStorage.Kind.TECEL);a.cloud.resetSource();VehicleWidgets.clear(a);if(VehicleProfiles.drafting(a.prefs))VehicleProfiles.finishDraft(a);else{if(a.settingsTrail.contains("online_settings"))a.returnToSettings("online_settings");else a.cloud.show();a.cloud.resume();}a.banner("Настройки сохранены","",true);
- }catch(Exception e){a.notice(SecureStorage.error(e));a.cloud.resume();}}
+ void save(JSONObject credentials,DirectCloudModel.Vehicle car){if(!current()||!OnlineSettings.canSwitch(a))return;
+  edit.confirm(provider,car.id,car.name,()->{if(!current()||!OnlineSettings.canSwitch(a))return;try{
+   if(!edit.archived)a.cloud.pause();
+   edit.commitDirect(provider,car.id,car.name,credentials);edit.completed();
+  }catch(Exception e){a.notice(SecureStorage.needsAuth(e)?SecureStorage.error(e):"Не удалось сохранить подключение");a.startUnlocked();}});
+ }
  void forget(){if(!current()||!OnlineSettings.canSwitch(a))return;a.cloud.pause();SharedPreferences.Editor ed=a.prefs.edit().remove("external_cipher").remove("external_iv").remove("external_device").remove("external_name").remove("direct_provider");if(OnlineSettings.external(a.prefs))ed.putString("online_source","ha").putString("cloud_device",a.prefs.getString("ha_device",""));if(!ed.commit()){a.notice("Не удалось удалить подключение");a.cloud.resume();return;}SecureStorage.delete(a,SecureStorage.Kind.EXTERNAL);a.cloud.resetSource();VehicleWidgets.clear(a);a.returnToSettings("online_settings");a.cloud.resume();}
 }

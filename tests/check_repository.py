@@ -437,7 +437,7 @@ assert "ConnectionHelp.attach(a,provider)" in external_settings
 # RC2 candidate validation never deletes old direct credentials until a read-only account list succeeds.
 tecel_setup=(java/"TecelSetup.java").read_text()
 assert "validationOnly" in tecel_client and "if(validationOnly){close();listener.devices(list);return;}" in tecel_client
-assert "OnlineSettings.store(a,ed,login,password)" in tecel_setup and "if(!current())" in tecel_setup
+assert "edit.commitDirect" in tecel_setup and "if(!current())" in tecel_setup
 assert "replaceTecel(" not in online and "new TecelSetup" in online
 
 assert 'ArchivedVehicleSettings.show(a,id)' in vehicles and 'smsSettingsFor(target)' in main
@@ -456,3 +456,7 @@ assert 'online_identity' in auth and 'online_identity' in widgets
 profile_tecel=(java/'ProfileTecelCommand.java').read_text()
 assert 'explicitCommandGrant.getAsBoolean()' in (java/'TecelClient.java').read_text()
 assert 'VehicleSafety.observe' in profile_tecel and 'attempted.set(true)' in profile_tecel and 'VehicleProfiles.swap' not in profile_tecel
+
+profile_edit=(java/'ProfileConnectionEdit.java').read_text()
+assert 'SecureStorage.writeProfile' in profile_edit and 'VehicleProfiles.swap' not in profile_edit
+assert 'archived_online_settings' in main and 'edit.current()' in external_settings

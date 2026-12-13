@@ -16,8 +16,7 @@ final class ArchivedVehicleSettings {
   a.settingsEntry("SMS-управление",VehicleProfiles.summary(a.prefs,id),R.drawable.ic_nav_sms,()->a.smsSettingsFor(id));
   a.settingsEntry("Управление командами","Подтверждения и удержание",R.drawable.ic_lock,()->commands(a,id));
   a.groupSettings(from);
-  a.root.addView(a.text("Онлайн-подключение: "+(VehicleProfiles.onlineConfigured(a.prefs,id)?OnlineSettings.label(VehicleProfiles.source(a.prefs,id))+" · сохранено":"не настроено"),15,MainActivity.TEXT));
-  a.root.addView(a.text("Для изменения онлайн-подключения пока требуется явная активация. Локальные настройки выше не меняют активный автомобиль.",13,MainActivity.MUTED));
+  a.settingsEntry("Онлайн-подключение",VehicleProfiles.onlineConfigured(a.prefs,id)?OnlineSettings.label(VehicleProfiles.source(a.prefs,id))+" · сохранено":"Без онлайн-подключения",R.drawable.ic_signal,()->ProfileConnectionEdit.show(a,id));
   a.settingsEntry("Сделать активным","Открыть управление этим автомобилем",R.drawable.ic_nav_car,()->{if(valid(a,id)&&VehicleProfiles.current(a.prefs,before))VehicleProfiles.switchTo(a,id,null,null);});
   a.settingsEntry("Удалить автомобиль","Только с этого телефона",R.drawable.ic_delete_vehicle,()->VehicleProfiles.confirmRemove(a,id,false));
  }
