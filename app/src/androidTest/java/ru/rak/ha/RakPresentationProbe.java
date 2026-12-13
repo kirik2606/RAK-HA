@@ -155,6 +155,9 @@ final class RakPresentationProbe {
         OnlineSettings.tecel(a,archivedSettings);
         require("tecel_settings".equals(a.page)&&archivedSettings.equals(a.connectionProfile)&&VehicleProfiles.current(p,activeBefore),"archived Tecel form without swap");
         require(a.handleInternalBack()&&"archived_online_settings".equals(a.page),"Tecel back to archived online settings");
+        a.cloud.pairing.showFor(archivedSettings);
+        require("cloud_settings".equals(a.page)&&archivedSettings.equals(a.connectionProfile)&&VehicleProfiles.current(p,activeBefore),"archived HA QR form without swap");
+        require(a.handleInternalBack()&&"archived_online_settings".equals(a.page),"HA back to archived online settings");
         require(a.handleInternalBack()&&"archived_vehicle_settings".equals(a.page),"online back to archived profile");
         a.settings();
         // Delete the active profile directly in the chooser, including the cancel path.

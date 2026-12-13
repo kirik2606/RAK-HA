@@ -204,7 +204,7 @@ final class CloudScreen {
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));if((type&InputType.TYPE_MASK_VARIATION)==InputType.TYPE_TEXT_VARIATION_PASSWORD){SecretField entry=SecretField.themed(a,hint,false);entry.input.setText(value);a.root.addView(entry);return entry.input;}EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  final RakPairingScreen pairing=new RakPairingScreen(this);
  final RakScenarioScreen scenarios=new RakScenarioScreen(this);
- void settings(){if(OnlineSettings.direct(p)){OnlineSettings.show(a);return;}pairing.show();}
+ void settings(){if(OnlineSettings.direct(p)){OnlineSettings.show(a);return;}pairing.showFor(VehicleProfiles.active(p));}
  void connect(){
   if(a.demo()||!LegalScreen.accepted(p)||!active||rakLive!=null||tecel!=null||external!=null||blocked||a.gate==null||a.gate.locked||pairing.busy.get())return;
   if(OnlineSettings.external(p)){connectExternal();return;}

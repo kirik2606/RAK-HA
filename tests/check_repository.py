@@ -460,3 +460,7 @@ assert 'VehicleSafety.observe' in profile_tecel and 'attempted.set(true)' in pro
 profile_edit=(java/'ProfileConnectionEdit.java').read_text()
 assert 'SecureStorage.writeProfile' in profile_edit and 'VehicleProfiles.swap' not in profile_edit
 assert 'archived_online_settings' in main and 'edit.current()' in external_settings
+
+profile_pair=(java/'ProfileRakPairing.java').read_text()
+assert 'SecureStorage.writeProfile' in profile_pair and 'session.capabilities()' in profile_pair and 'VehicleProfiles.swap' not in profile_pair
+assert 'scoped.promote' in (java/'RakPairingScreen.java').read_text()

@@ -65,7 +65,7 @@ final class ProfileConnectionEdit {
  }
  static void open(MainActivity a,String id,String source){
   if(!ArchivedVehicleSettings.valid(a,id)||!OnlineSettings.canSwitch(a))return;
-  if("ha".equals(source)){a.notice("Сопряжение Home Assistant этого профиля пока редактируется после явной активации.");return;}
+  if("ha".equals(source)){a.cloud.pairing.showFor(id);return;}
   if("tecel".equals(source))OnlineSettings.confirmTecel(a,()->OnlineSettings.tecel(a,id));
   else if(OnlineSettings.external(source))ExternalSettings.show(a,source,id);
  }
