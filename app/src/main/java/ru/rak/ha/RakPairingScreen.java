@@ -37,7 +37,7 @@ final class RakPairingScreen {
     boolean settingsVisible(){
         MainActivity a=a();
         return a.resumed&&!a.isFinishing()&&!a.isDestroyed()&&LegalScreen.accepted(c.p)&&a.gate!=null&&!a.gate.locked
-            &&"cloud_settings".equals(a.page)&&!OnlineSettings.direct(c.p);
+            &&"cloud_settings".equals(a.page);
     }
     boolean current(int g){return generation==g&&settingsVisible();}
     void onResume(){
@@ -60,7 +60,7 @@ final class RakPairingScreen {
             c.ui.post(()->{
                 busy.set(false);
                 if(!current(g)){
-                    if("cloud_settings".equals(a().page)&&!OnlineSettings.direct(c.p)){
+                    if("cloud_settings".equals(a().page)){
                         rebuildOnResume=true;
                         if(settingsVisible())onResume();
                     }
@@ -116,6 +116,14 @@ final class RakPairingScreen {
         a.root.addView(state);
         a.root.addView(a.text(configured?"Локальный маршрут предпочтителен. Внешний HTTPS используется при подтверждённой недоступности локального.":pending?"Введите код с телефона в Home Assistant, затем проверьте подключение.":"Подключите телефон к RAK HA Integration через одноразовый QR-код.",14,MainActivity.MUTED));
         a.wrapCard(start,"Подключение",R.drawable.ic_guard_status);
+        if(OnlineSettings.direct(c.p)){
+            a.root.addView(a.text("Сейчас работает "+OnlineSettings.label(OnlineSettings.source(c.p))+". До успешной проверки Home Assistant этот источник сохраняется. Проверьте, что HA назначена та же машина.",14,MainActivity.MUTED));
+            if(configured&&!pending){Button activate=a.button("Проверить и включить Home Assistant",true);a.root.addView(activate);ProgressBar activationProgress=progress();TextView activationStatus=statusView();a.root.addView(activationStatus);
+                activate.setOnClickListener(v->{if(!settingsVisible()||!OnlineSettings.canSwitch(a))return;c.pause();setStatus(activationStatus,"Проверяем сохранённое сопряжение…",MainActivity.MUTED);
+                    work(activate,g->RakApiProfiles.activateSaved(a,()->current(g)),()->{c.resetSource();VehicleWidgets.clear(a);a.returnToSettings("online_settings");c.resume();a.banner("Home Assistant подключён","Прежние настройки сохранены",true);},activationStatus,activationProgress,()->{});
+                });
+            }
+        }
         permissionCard();
 
         EditText local=null,external=null;
@@ -276,7 +284,7 @@ final class RakPairingScreen {
             setStatus(status,"Проверяем подтверждение в HA…",MainActivity.MUTED);
             work(confirm,g->{
                 RakApiIdentity.Profile p=RakApiProfiles.pending(a);if(p==null||!current(g))throw new IllegalStateException();
-                try(RakApiSession s=RakApiSession.connect(a,p)){RakApiProfiles.promote(a,p,s,()->current(g));}
+                try(RakApiSession s=RakApiSession.connect(a,p)){RakApiProfiles.promote(a,p,s,()->current(g),true);}
             },()->{
                 dialog.dismiss();code="";DashboardSnapshot.clearSource(a,false);c.resetSource();VehicleWidgets.clear(a);
                 if(VehicleProfiles.drafting(a.prefs))VehicleProfiles.finishDraft(a);else if(a.settingsTrail.contains("online_settings"))a.returnToSettings("online_settings");else c.show();a.banner("Телефон подключён","Доступ подтверждён в Home Assistant.",true);

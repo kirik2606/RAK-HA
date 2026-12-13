@@ -58,6 +58,9 @@ final class RakApiProfiles {
         promote(context,candidate,authenticated,()->true);
     }
     static synchronized void promote(Context context, RakApiIdentity.Profile candidate, RakApiSession authenticated,java.util.function.BooleanSupplier valid) throws Exception {
+        promote(context,candidate,authenticated,valid,false);
+    }
+    static synchronized void promote(Context context, RakApiIdentity.Profile candidate, RakApiSession authenticated,java.util.function.BooleanSupplier valid,boolean selectHa) throws Exception {
         RakApiIdentity.Profile currentPending = read(context, PENDING);
         if (candidate == null || !candidate.same(currentPending) || authenticated == null || !authenticated.matches(candidate))
             throw new GeneralSecurityException("Pending identity changed");
@@ -68,7 +71,8 @@ final class RakApiProfiles {
         SharedPreferences.Editor editor = SecureStorage.prefs(context).edit();
         stage(context, editor, ACTIVE, candidate);
         editor.putString("ha_device", RakApiVehicle.device(candidate));
-        if (!OnlineSettings.direct(SecureStorage.prefs(context))) editor.putString("cloud_device", RakApiVehicle.device(candidate));
+        if(selectHa)selectHa(SecureStorage.prefs(context),editor,candidate);
+        else if (!OnlineSettings.direct(SecureStorage.prefs(context))) editor.putString("cloud_device", RakApiVehicle.device(candidate));
         editor.remove(PENDING.cipher).remove(PENDING.iv)
                 .remove(SecureStorage.Kind.HA.cipher).remove(SecureStorage.Kind.HA.iv)
                 .remove("cloud_wifi_names").remove("cloud_url").remove("cloud_backup_url").remove("cloud_http");
@@ -77,6 +81,24 @@ final class RakApiProfiles {
         SecureStorage.delete(context, SecureStorage.Kind.HA);
         if (previous != null && !previous.alias.equals(candidate.alias)) removeKeyIfUnused(context, previous.alias);
         SecureStorage.cleanup(context);
+    }
+
+    /** Only after authenticated approval; retain the old direct credential and selected device. */
+    private static void selectHa(SharedPreferences prefs,SharedPreferences.Editor ed,RakApiIdentity.Profile candidate){
+        String old=OnlineSettings.source(prefs);
+        if(OnlineSettings.direct(prefs))ed.putString(OnlineSettings.deviceKey(old),prefs.getString("cloud_device",""));
+        ed.putString("online_source","ha").putString("ha_device",RakApiVehicle.device(candidate)).putString("cloud_device",RakApiVehicle.device(candidate));
+    }
+    static void activateSaved(Context context,java.util.function.BooleanSupplier valid)throws Exception{
+        SharedPreferences prefs=SecureStorage.prefs(context);String token=VehicleProfiles.token(prefs),source=OnlineSettings.source(prefs);
+        String cipher=prefs.getString(ACTIVE.cipher,""),iv=prefs.getString(ACTIVE.iv,"");
+        if(!valid.getAsBoolean()||!OnlineSettings.direct(prefs))throw new GeneralSecurityException("Source changed");
+        RakApiIdentity.Profile candidate=active(context);if(candidate==null)throw new GeneralSecurityException("No pairing");
+        try(RakApiSession session=RakApiSession.connect(context,candidate)){session.capabilities();}
+        synchronized(WidgetCommand.lock){synchronized(RakApiProfiles.class){
+            if(!valid.getAsBoolean()||!VehicleProfiles.current(prefs,token)||!source.equals(OnlineSettings.source(prefs))||!cipher.equals(prefs.getString(ACTIVE.cipher,""))||!iv.equals(prefs.getString(ACTIVE.iv,""))||WidgetCommand.sending.get()||WidgetCommand.appCommand.get()||WidgetCommand.busy(context))throw new GeneralSecurityException("Source changed");
+            SharedPreferences.Editor ed=prefs.edit();selectHa(prefs,ed,candidate);if(!ed.commit())throw new GeneralSecurityException("Source not saved");
+        }}
     }
 
     /** A settings change is explicit, never a consequence of route selection. Run on a worker. */

@@ -170,6 +170,15 @@ public final class RakUpgradeProbe extends Instrumentation {
         require("synthetic-a".equals(OnlineSettings.credentials(c).optString("login"))&&"101".equals(p.getString("cloud_device","")),"Tecel A isolated");
         SmsProfile.Config inactiveSms=SmsProfile.capture(p,VehicleProfiles.PRIMARY);require(inactiveSms!=null&&inactiveSms.ready()&&sample(SecureStorage.Kind.SMS).equals(SecureStorage.readProfileText(c,SecureStorage.Kind.SMS,inactiveSms.id,inactiveSms.cipher,inactiveSms.iv)),"inactive SMS explicit profile access");
         require(tecel.equals(VehicleProfiles.active(p)),"inactive SMS does not switch active profile");
+        String activeBeforeEdit=VehicleProfiles.token(p),activeCipher=p.getString("cipher","");
+        synchronized(WidgetCommand.lock){
+            SharedPreferences.Editor archivedEdit=p.edit();
+            SecureStorage.writeProfile(c,archivedEdit,SecureStorage.Kind.SMS,other,bytes("2468"));
+            require(archivedEdit.putString(VehicleProfiles.key(p,other,"number"),"+70000000001").commit(),"write archived SMS only");
+        }
+        SmsProfile.Config otherSms=SmsProfile.capture(p,other);
+        require(otherSms!=null&&otherSms.ready()&&"2468".equals(SecureStorage.readProfileText(c,SecureStorage.Kind.SMS,other,otherSms.cipher,otherSms.iv)),"archived SMS saved encrypted");
+        require(VehicleProfiles.current(p,activeBeforeEdit)&&activeCipher.equals(p.getString("cipher","")),"archive edit leaves active envelope and epoch untouched");
         require(new ServiceReminders(c,"vehicle:"+VehicleProfiles.scope(p)).read().stream().anyMatch(x->"Car 3 service".equals(x.name)),"Car 3 service preserved");
         require(VehicleProfiles.swap(p,ha,null,null),"return second HA");
         require(second.same(RakApiProfiles.active(c))&&!access.current(),"HA key intact but old access never revives");

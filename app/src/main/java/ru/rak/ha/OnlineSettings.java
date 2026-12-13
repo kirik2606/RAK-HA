@@ -55,8 +55,8 @@ final class OnlineSettings {
  static void chooseSource(MainActivity a,boolean includeHa){if(!VehicleProfiles.allowed(a)||!canSwitch(a))return;String profile=VehicleProfiles.token(a.prefs);String[] providers=connectionSources(includeHa);String[] labels=connectionLabels(providers);if(includeHa)for(int i=0;i<providers.length;i++)if(providers[i].equals(source(a.prefs)))labels[i]="✓  "+labels[i];
   new UiDialog(a).setTitle("Способ подключения").setItems(labels,(d,i)->{if(!VehicleProfiles.allowed(a)||!VehicleProfiles.current(a.prefs,profile)||!canSwitch(a))return;String provider=providers[i];
    if(includeHa&&provider.equals(source(a.prefs))){if(!a.haConfigured()){if("ha".equals(provider))a.cloud.settings();else if("tecel".equals(provider))tecel(a);else ExternalSettings.show(a,provider);}return;}
-   if("ha".equals(provider)){new UiDialog(a).setTitle("Переключить на Home Assistant?").setMessage("Прямое подключение будет остановлено. Сохранённые настройки останутся.").setNegativeButton("Отмена",null).setPositiveButton("Переключить",(dd,k)->{if(VehicleProfiles.current(a.prefs,profile)&&VehicleProfiles.allowed(a))switchSource(a,false);}).show();return;}
-   if(includeHa&&!direct(a.prefs)&&provider.equals(directProvider(a.prefs))&&(external(provider)?externalSaved(a.prefs):tecelSaved(a.prefs))){switchSource(a,true);return;}
+   if("ha".equals(provider)){new UiDialog(a).setTitle("Подключить Home Assistant?").setMessage("Прежний источник останется рабочим до успешной проверки HA. Убедитесь, что в интеграции назначен этот же автомобиль.").setNegativeButton("Отмена",null).setPositiveButton("Продолжить",(dd,k)->{if(VehicleProfiles.current(a.prefs,profile)&&VehicleProfiles.allowed(a)&&canSwitch(a))a.cloud.pairing.show();}).show();return;}
+   // Even a saved direct source must be verified before replacing the working source.
    if("tecel".equals(provider))confirmTecel(a,()->tecel(a));else ExternalSettings.show(a,provider);
   }).setNegativeButton("Отмена",null).show();
  }
