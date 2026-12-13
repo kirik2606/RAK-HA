@@ -17,7 +17,7 @@ final class WidgetBinding {
     static String target(SharedPreferences p, int id) { return p.getString(PREFIX + id, ""); }
     static boolean permitted(SharedPreferences p, int id) {
         String target = target(p, id);
-        return !VehicleProfiles.drafting(p) && (target.isEmpty() || target.equals(VehicleProfiles.active(p)));
+        return !VehicleProfiles.drafting(p) && !VehicleProfiles.ids(p).isEmpty() && (target.isEmpty() || target.equals(VehicleProfiles.active(p)));
     }
     static boolean owns(Context c, int id) {
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return false;
@@ -30,7 +30,7 @@ final class WidgetBinding {
     }
     static String label(SharedPreferences p, int id) {
         String target = target(p, id);
-        if (target.isEmpty()) return VehicleProfiles.label(p, VehicleProfiles.active(p));
+        if (target.isEmpty()) return VehicleProfiles.ids(p).isEmpty()?"Нет автомобилей":VehicleProfiles.label(p, VehicleProfiles.active(p));
         if (VehicleProfiles.ids(p).contains(target)) return VehicleProfiles.label(p, target);
         return "Автомобиль удалён";
     }

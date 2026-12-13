@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
  void switchDemo(boolean enable){if(VehicleProfiles.drafting(prefs)||gate.locked||!LegalScreen.accepted(prefs)||demo()==enable||enable&&(haConfigured()||smsConfigured()))return;pendingCode=null;pendingLabel=null;widgetAction="";if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}clearSmsNotices();cloud.detach();cloud.close();if(!prefs.edit().putBoolean(DemoSession.FLAG,enable).commit()){cloud=new CloudScreen(this);restoreScreen();startUnlocked();return;}DemoSession.reset();cloud=new CloudScreen(this);VehicleWidgets.refresh(this);restorePage=enable?"cloud":defaultPage();restoreScreen();startUnlocked();}
  boolean haConfigured(){return demo()||(OnlineSettings.direct(prefs)?OnlineSettings.saved(prefs):OnlineSettings.haSaved(prefs));}
  boolean smsConfigured(){return demo()||SmsProfile.configured(prefs);}
- String defaultPage(){if(VehicleProfiles.drafting(prefs)){String source=prefs.getString("vehicle_setup_source","ha");if("sms".equals(source))return "sms_settings";if("tecel".equals(source))return haConfigured()?"cloud":"tecel_settings";return OnlineSettings.external(source)?"external_settings":"cloud_settings";}return haConfigured()?"cloud":smsConfigured()?"controls":demoSetupPending()?"onboarding":prefs.getBoolean("onboarding_seen",false)?"settings":"onboarding";}
+ String defaultPage(){if(VehicleProfiles.drafting(prefs)){String source=prefs.getString("vehicle_setup_source","ha");if("sms".equals(source))return "sms_settings";if("tecel".equals(source))return haConfigured()?"cloud":"tecel_settings";return OnlineSettings.external(source)?"external_settings":"cloud_settings";}return haConfigured()?"cloud":smsConfigured()?"controls":demoSetupPending()?"onboarding":prefs.getBoolean("onboarding_seen",false)?(VehicleProfiles.ids(prefs).isEmpty()?"no_vehicles":"settings"):"onboarding";}
  boolean firstSetup(){return !prefs.getBoolean("onboarding_seen",false)&&!haConfigured()&&!smsConfigured();}
  void onboarding(){
   base("onboarding","Добро пожаловать","Выберите способ подключения");
@@ -127,21 +127,21 @@ public class MainActivity extends Activity {
   root.addView(text("Для начала выберите один из вариантов. Способ подключения можно изменить в настройках. SMS доступны независимо от онлайн-режима.",14,MUTED));
   for(int i=0;i<VehicleProfiles.SETUP_SOURCES.length;i++){final String source=VehicleProfiles.SETUP_SOURCES[i];String label=VehicleProfiles.SETUP_LABELS[i];int icon="sms".equals(source)?R.drawable.ic_nav_sms:"ha".equals(source)?R.drawable.ic_signal:R.drawable.ic_nav_car;
    String detail="ha".equals(source)?"QR-код RAK HA Integration":"sms".equals(source)?"Без онлайн-подключения · номер SIM и GSM-код":"Вход в учётную запись производителя";
-   settingsEntry(label,detail,icon,()->{if("sms".equals(source))smsSettings();else if("ha".equals(source))OnlineSettings.chooseSetup(this,false);else if("tecel".equals(source))OnlineSettings.startTecelSetup(this);else ExternalSettings.show(this,source);});
+   settingsEntry(label,detail,icon,()->VehicleProfiles.beginSetup(this,source));
   }
   if(!haConfigured()&&!smsConfigured())settingsEntry("Демонстрационный режим","Попробовать без подключения к автомобилю",R.drawable.ic_nav_car,()->switchDemo(true));
   Button skip=button(demoSetupPending()?"Вернуться в деморежим":"Настроить позже",false);root.addView(skip);skip.setOnClickListener(v->{if(demoSetupPending())cancelDemoSetup();else settings();});
  }
  void readWidgetIntent(Intent intent){if(VehicleProfiles.drafting(prefs)||intent==null||!VehicleProfiles.current(prefs,intent.getStringExtra("vehicle_profile")))return;String action=intent.getStringExtra("widget_action");if(!"open".equals(action)&&!"close".equals(action)&&!"start".equals(action)&&!"stop".equals(action))return;restorePage="cloud";widgetAction=action;widgetDevice=intent.getStringExtra("widget_device");setIntent(new Intent(this,MainActivity.class));if(gate.enabled()){gate.cancelBiometric();gate.locked=true;gate.lockView=null;}}
- void restoreScreen(){if(!LegalScreen.accepted(prefs)){widgetAction="";LegalScreen.show(this,true);return;}if("legal_accept".equals(restorePage))restorePage=defaultPage();if(VehicleProfiles.drafting(prefs)){widgetAction="";restorePage=defaultPage();settingsProvider=prefs.getString("vehicle_setup_source","");}if(demo()&&!Arrays.asList("cloud","controls","inbox","settings","appearance","support","about","legal","widgets_help").contains(restorePage))restorePage="cloud";if(!widgetAction.isEmpty())restorePage="cloud";if(("cloud".equals(restorePage)&&!haConfigured())||(("controls".equals(restorePage)||"inbox".equals(restorePage))&&!smsConfigured())){widgetAction="";restorePage=defaultPage();}switch(restorePage){case "onboarding":onboarding();break;case "settings":settings();break;case "appearance":appearancePage();break;case "command_settings":commandSettings();break;case "about":aboutPage();break;case "vehicle_settings":vehicleSettings();break;case "support":supportPage();break;case "widgets_help":widgetsHelp();break;case "sensor_settings":cloud.sensorSettings();break;case "security":gate.settings();break;case "legal":LegalScreen.show(this,false);break;case "updates":AppUpdates.show(this);break;case "cloud_settings":cloud.settings();break;case "online_settings":OnlineSettings.show(this);break;case "external_settings":if(OnlineSettings.external(settingsProvider)){if(resumed)ExternalSettings.show(this,settingsProvider);else{base("external_settings",OnlineSettings.label(settingsProvider),"Открываем подключение…");restoreExternalOnResume=true;}}else OnlineSettings.show(this);break;case "vehicle_profiles":VehicleProfiles.manage(this);break;case "tecel_settings":OnlineSettings.tecel(this);break;case "sms_settings":smsSettings();break;case "controls":controls();break;case "inbox":showInbox();break;default:cloud.show();}}
+ void restoreScreen(){if(!LegalScreen.accepted(prefs)){widgetAction="";LegalScreen.show(this,true);return;}if("legal_accept".equals(restorePage))restorePage=defaultPage();if(VehicleProfiles.drafting(prefs)){widgetAction="";restorePage=defaultPage();settingsProvider=prefs.getString("vehicle_setup_source","");}if(demo()&&!Arrays.asList("cloud","controls","inbox","settings","appearance","support","about","legal","widgets_help").contains(restorePage))restorePage="cloud";if(!widgetAction.isEmpty())restorePage="cloud";if(("cloud".equals(restorePage)&&!haConfigured())||(("controls".equals(restorePage)||"inbox".equals(restorePage))&&!smsConfigured())){widgetAction="";restorePage=defaultPage();}switch(restorePage){case "no_vehicles":noVehicles();break;case "onboarding":onboarding();break;case "settings":settings();break;case "appearance":appearancePage();break;case "command_settings":commandSettings();break;case "about":aboutPage();break;case "vehicle_settings":vehicleSettings();break;case "support":supportPage();break;case "widgets_help":widgetsHelp();break;case "sensor_settings":cloud.sensorSettings();break;case "security":gate.settings();break;case "legal":LegalScreen.show(this,false);break;case "updates":AppUpdates.show(this);break;case "cloud_settings":cloud.settings();break;case "online_settings":OnlineSettings.show(this);break;case "external_settings":if(OnlineSettings.external(settingsProvider)){if(resumed)ExternalSettings.show(this,settingsProvider);else{base("external_settings",OnlineSettings.label(settingsProvider),"Открываем подключение…");restoreExternalOnResume=true;}}else OnlineSettings.show(this);break;case "vehicle_profiles":VehicleProfiles.manage(this);break;case "tecel_settings":OnlineSettings.tecel(this);break;case "sms_settings":smsSettings();break;case "controls":controls();break;case "inbox":showInbox();break;default:cloud.show();}}
  void startUnlocked(){if(!resumed||gate.locked||!LegalScreen.accepted(prefs))return;if(VehicleProfiles.drafting(prefs)){if("tecel".equals(prefs.getString("vehicle_setup_source",""))&&haConfigured())cloud.resume();return;}if(demo()){cloud.resume();if("inbox".equals(page))loadInbox();return;}AppUpdates.schedule(this);if(haConfigured())cloud.resume();if(smsConfigured())observe();if("inbox".equals(page))loadInbox();if(!widgetAction.isEmpty()){widgetTimer.removeCallbacks(widgetTimeout);widgetTimer.postDelayed(widgetTimeout,15000);cloud.queue();}}
- void afterUnlock(){restoreScreen();startUnlocked();}
+ void afterUnlock(){restoreScreen();if(VehicleProfiles.drafting(prefs)&&VehicleProfiles.draftVerified(this))VehicleProfiles.finishDraft(this);startUnlocked();}
  void consumeWidgetAction(){if(demo()){widgetAction="";return;}if(gate==null||gate.locked||!resumed||widgetAction.isEmpty()||!cloud.ready||!"cloud".equals(page))return;String action=widgetAction,device=widgetDevice;widgetAction="";widgetTimer.removeCallbacks(widgetTimeout);if(device==null||device.isEmpty()||!device.equals(cloud.selected)){notice("Сначала выберите автомобиль в приложении.");return;}cloud.widgetCommand(action);}
  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(demo()){widgetAction="";return;}if(!LegalScreen.accepted(prefs)){widgetAction="";if(gate!=null&&!gate.locked)restoreScreen();return;}if(intent!=null&&"ru.rak.ha.OPEN_VEHICLE".equals(intent.getAction())){restorePage=haConfigured()?"cloud":"settings";if(gate!=null&&!gate.locked)restoreScreen();return;}if(intent!=null&&"ru.rak.ha.OPEN_UPDATES".equals(intent.getAction())){restorePage="updates";if(gate!=null&&!gate.locked)AppUpdates.show(this);return;}if(intent==null||intent.getStringExtra("widget_action")==null)return;setIntent(new Intent(this,MainActivity.class));if(gate.enabled()){gate.locked=true;clearSystemBack();gate.show();if(resumed)gate.offerBiometric();}return;}
 
  // Android 13+ routes both edge gestures and system back buttons through this callback.
  Object systemBackCallback;
- TecelSetup tecelSetup;
+ TecelSetup tecelSetup;Dialog draftFinishDialog;
  final ArrayDeque<String> settingsTrail=new ArrayDeque<>();boolean returningSettings,restoreExternalOnResume;String settingsProvider="";
  // Completing an edit must unwind, not append a second copy of its parent.
  void returnToSettings(String target){
@@ -166,7 +166,7 @@ public class MainActivity extends Activity {
   if(Build.VERSION.SDK_INT<33&&keyCode==KeyEvent.KEYCODE_BACK&&event.isTracking()&&!event.isCanceled()&&handleBackAction())return true;
   return super.onKeyUp(keyCode,event);
  }
- @Override protected void onResume(){super.onResume();resumed=true;syncSystemBack();if(gate!=null&&gate.locked){gate.show();if(gate.resumeSystemAuth())return;gate.offerBiometric();return;}if(restoreExternalOnResume){restoreExternalOnResume=false;restorePage="external_settings";restoreScreen();}if(VehicleProfiles.drafting(prefs)){String source=prefs.getString("vehicle_setup_source","");if("sms".equals(source)&&SmsProfile.configured(prefs)||"ha".equals(source)&&OnlineSettings.haSaved(prefs)||OnlineSettings.external(source)&&source.equals(OnlineSettings.source(prefs))&&OnlineSettings.externalSaved(prefs))VehicleProfiles.finishDraft(this);}startUnlocked();updateSmsPermissionStatus();if(cloud!=null)cloud.pairing.onResume();}
+ @Override protected void onResume(){super.onResume();resumed=true;syncSystemBack();if(gate!=null&&gate.locked){gate.show();if(gate.resumeSystemAuth())return;gate.offerBiometric();return;}if(restoreExternalOnResume){restoreExternalOnResume=false;restorePage="external_settings";restoreScreen();}if(VehicleProfiles.drafting(prefs)&&VehicleProfiles.draftVerified(this))VehicleProfiles.finishDraft(this);startUnlocked();updateSmsPermissionStatus();if(cloud!=null)cloud.pairing.onResume();}
  @Override protected void onPause(){resumed=false;if(tecelSetup!=null)tecelSetup.cancel(false);clearSmsNotices();if(vehicleMapDialog!=null)vehicleMapDialog.dismiss();clearSystemBack();if(navigation!=null)navigation.settle();MotionUi.reset(contentHost);widgetTimer.removeCallbacks(widgetTimeout);dismissBanner();cancelHolds(getWindow().getDecorView());super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
  @Override protected void onDestroy(){clearSmsNotices();clearSystemBack();if(gate!=null)gate.cancelBiometric();widgetTimer.removeCallbacks(widgetTimeout);super.onDestroy();if(cloud!=null)cloud.close();if(receiver!=null)unregisterReceiver(receiver);}
  void cancelHolds(View v){if(v instanceof HoldButton)((HoldButton)v).cancelHold();if(v instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)v;for(int i=0;i<group.getChildCount();i++)cancelHolds(group.getChildAt(i));}}
@@ -189,7 +189,7 @@ public class MainActivity extends Activity {
  FoldPanes createDashboardPanes(){contentHost.removeAllViews();dashboardPanes=new FoldPanes(this);contentHost.addView(dashboardPanes,new FrameLayout.LayoutParams(-1,-1));return dashboardPanes;}
  TextView screenTitle,screenSubtitle; ImageButton serviceButton,scenarioButton; boolean wide(){int width=UiInsets.availableWidth(this),height=UiInsets.availableHeight(this);return width>=dp(600)&&width>=height*1.12f;}
  static boolean privateScreen(String id){return "locked".equals(id)||"security".equals(id)||"cloud_settings".equals(id)||"tecel_settings".equals(id)||"external_settings".equals(id)||"sms_settings".equals(id);}
- void base(String id,String title,String sub){if(tecelSetup!=null)tecelSetup.cancel(false);
+ void base(String id,String title,String sub){if(tecelSetup!=null)tecelSetup.cancel(true);
   // Protect credentials before rendering; clear only after the new public view is installed.
   boolean secure=privateScreen(id);if(secure)getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   String previous=page;
@@ -240,6 +240,12 @@ public class MainActivity extends Activity {
   }if(tiles!=null&&col==1){View filler=new View(this);LinearLayout.LayoutParams fillerParams=new LinearLayout.LayoutParams(0,1,1);fillerParams.setMargins(dp(DesignTokens.CARD_MARGIN),dp(DesignTokens.CARD_MARGIN),dp(DesignTokens.CARD_MARGIN),dp(DesignTokens.CARD_MARGIN));tiles.addView(filler,fillerParams);}
   root.addView(text("Доступность команд зависит от модели сигнализации. Не запускайте двигатель в закрытом помещении. Блокировка — только на безопасно остановленном автомобиле.",13,MUTED));
  }
+ void noVehicles(){
+  base("no_vehicles","Нет автомобилей","Подключите свой автомобиль");
+  settingsEntry("Добавить автомобиль","Онлайн-подключение или только SMS",R.drawable.ic_nav_car,()->VehicleProfiles.add(this));
+  settingsEntry("Демонстрационный режим","Без реальных запросов и команд",R.drawable.ic_gauge,()->switchDemo(true));
+  settingsEntry("Настройки приложения","Оформление, безопасность, виджеты и помощь",R.drawable.ic_nav_settings,()->settings());
+ }
  void settings(){
   if(VehicleProfiles.drafting(prefs)){restorePage=defaultPage();restoreScreen();return;}if(!demo()&&!demoSetupPending())prefs.edit().putBoolean("onboarding_seen",true).apply();
   base("settings","Настройки","Автомобиль и приложение");
@@ -251,9 +257,11 @@ public class MainActivity extends Activity {
     settingsEntry("Подключить автомобиль","Настроить онлайн-подключение или SMS",R.drawable.ic_nav_car,()->onboarding());
     settingsEntry("Демонстрационный режим","Попробовать без отправки команд",R.drawable.ic_gauge,()->switchDemo(true));
    }
-   section("Автомобиль");
-   settingsEntry(VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),vehicleConnectionSummary()+" · Настроить автомобиль",R.drawable.ic_nav_car,()->vehicleSettings());
-   settingsEntry("Мои автомобили",VehicleProfiles.ids(prefs).size()+" профилей",R.drawable.ic_nav_car,()->VehicleProfiles.manage(this));
+   if(!VehicleProfiles.ids(prefs).isEmpty()){
+    section("Автомобиль");
+    settingsEntry(VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),vehicleConnectionSummary()+" · Настроить автомобиль",R.drawable.ic_nav_car,()->vehicleSettings());
+    settingsEntry("Мои автомобили",VehicleProfiles.ids(prefs).size()+" профилей",R.drawable.ic_nav_car,()->VehicleProfiles.manage(this));
+   }
   }
   section("Приложение");int from=root.getChildCount();
   settingsEntry("Оформление","Тема и акцентный цвет",R.drawable.ic_nav_settings,()->appearancePage());
@@ -275,7 +283,7 @@ public class MainActivity extends Activity {
   return source+" · нет текущих данных";
  }
  void vehicleSettings(){
-  if(demo()){settings();return;}
+  if(demo()){settings();return;}if(VehicleProfiles.ids(prefs).isEmpty()){noVehicles();return;}
   base("vehicle_settings",VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),vehicleConnectionSummary());
   int from=root.getChildCount();
   settingsEntry("Название автомобиля",VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),R.drawable.ic_nav_car,()->VehicleProfiles.rename(this,VehicleProfiles.active(prefs),()->vehicleSettings()));

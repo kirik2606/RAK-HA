@@ -13,7 +13,7 @@ final class VehicleProfiles {
  static final String PRIMARY="primary", ACTIVE="vehicle_profile_active", IDS="vehicle_profile_ids", EPOCH="vehicle_profile_epoch";
  static final String PREFIX="vehicle_profile_archive:", TITLE="vehicle_profile_title";
  static final int LIMIT=16;
- static final String DRAFT="vehicle_setup_draft", PREVIOUS="vehicle_setup_previous";
+ static final String DRAFT="vehicle_setup_draft", PREVIOUS="vehicle_setup_previous", ORIGIN="vehicle_setup_origin", VERIFIED="vehicle_setup_verified";
  static boolean drafting(SharedPreferences p){return active(p).equals(p.getString(DRAFT,""));}
  static boolean cancelDraft(MainActivity a){if(!drafting(a.prefs))return false;if(!allowed(a)||!OnlineSettings.canSwitch(a)||a.cloud.pairing.permissionInFlight){a.notice("Дождитесь завершения операции");return true;}removeFromApp(a,active(a.prefs),false);return true;}
  private static final Set<String> KEYS=new HashSet<>(Arrays.asList(
@@ -27,7 +27,19 @@ final class VehicleProfiles {
  static boolean current(SharedPreferences p,String token){return token!=null&&token.equals(token(p));}
  static String prefix(String id){return PREFIX+id+":";}
  static boolean validId(String id){return PRIMARY.equals(id)||id!=null&&id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");}
- static ArrayList<String> ids(SharedPreferences p){TreeSet<String> list=new TreeSet<>(p.getStringSet(IDS,Collections.emptySet()));if(!p.contains(IDS))list.add(PRIMARY);list.add(active(p));list.removeIf(id->!validId(id));ArrayList<String> result=new ArrayList<>(list);if(result.remove(PRIMARY))result.add(0,PRIMARY);return result;}
+ static boolean localProfileExists(SharedPreferences p){
+  for(String k:new String[]{TITLE,"number","rak_pair_cipher","rak_pending_cipher","tecel_cipher","external_cipher","cloud_cipher","cloud_name","tecel_name","cloud_device"})
+   if(p.contains(k)&&!p.getString(k,"").isEmpty())return true;
+  return drafting(p);
+ }
+ static ArrayList<String> ids(SharedPreferences p){
+  TreeSet<String> list=new TreeSet<>(p.getStringSet(IDS,Collections.emptySet()));
+  if(localProfileExists(p))list.add(active(p));
+  // Older releases manufactured an empty primary profile when the final car was removed.
+  if(list.size()==1&&list.contains(PRIMARY)&&PRIMARY.equals(active(p))&&!localProfileExists(p))list.clear();
+  list.removeIf(id->!validId(id));ArrayList<String> result=new ArrayList<>(list);
+  if(result.remove(PRIMARY))result.add(0,PRIMARY);return result;
+ }
  static String key(SharedPreferences p,String id,String name){return active(p).equals(id)?name:prefix(id)+name;}
  static String source(SharedPreferences p,String id){return p.getString(key(p,id,"online_source"),"ha");}
  static String summary(SharedPreferences p,String id){
@@ -45,12 +57,13 @@ final class VehicleProfiles {
  }
  /** Single commit; no plaintext is read or copied. Existing primary profile stays backward compatible. */
  static boolean swap(SharedPreferences p,String target,String newName,String newSource){return swap(p,target,newName,newSource,false);}
- static boolean swap(SharedPreferences p,String target,String newName,String newSource,boolean draft){
+ static boolean swap(SharedPreferences p,String target,String newName,String newSource,boolean draft){return swap(p,target,newName,newSource,draft,"");}
+ static boolean swap(SharedPreferences p,String target,String newName,String newSource,boolean draft,String origin){
   String old=active(p);ArrayList<String> known=ids(p);boolean create=newName!=null;
   if(!validId(target)||target.equals(old)||create&&(known.contains(target)||known.size()>=LIMIT||newName.trim().isEmpty()||!OnlineSettings.validSource(newSource)&&!"sms".equals(newSource))||!create&&!known.contains(target))return false;
   Map<String,?> all=p.getAll();SharedPreferences.Editor ed=p.edit();
-  for(String k:KEYS){put(ed,prefix(old)+k,all.get(k));put(ed,k,create?null:all.get(prefix(target)+k));ed.remove(prefix(target)+k);}
-  if(create){known.add(target);if(!draft)ed.putString(TITLE,newName.trim());ed.putString("online_source","sms".equals(newSource)?"ha":newSource);if(!"ha".equals(newSource)&&!"sms".equals(newSource))ed.putString("direct_provider",newSource);if(draft)ed.putString(DRAFT,target).putString(PREVIOUS,old).putString("vehicle_setup_source",newSource); }
+  for(String k:KEYS){put(ed,prefix(old)+k,known.contains(old)?all.get(k):null);put(ed,k,create?null:all.get(prefix(target)+k));ed.remove(prefix(target)+k);}
+  if(create){known.add(target);if(!draft)ed.putString(TITLE,newName.trim());ed.putString("online_source","sms".equals(newSource)?"ha":newSource);if(!"ha".equals(newSource)&&!"sms".equals(newSource))ed.putString("direct_provider",newSource);if(draft)ed.putString(DRAFT,target).putString(PREVIOUS,old).putString(ORIGIN,origin).remove(VERIFIED).putString("vehicle_setup_source",newSource); }
   return ed.putStringSet(IDS,new HashSet<>(known)).putString(ACTIVE,target).putLong(EPOCH,p.getLong(EPOCH,0)+1).putBoolean("onboarding_seen",true).commit();
  }
  /** Remove a profile and, if active, restore another in the same preference transaction. */
@@ -61,12 +74,11 @@ final class VehicleProfiles {
   if(selected){
    String previous=p.getString(PREVIOUS,"");next=known.isEmpty()?PRIMARY:drafting(p)&&known.contains(previous)?previous:known.get(0);
    for(String k:KEYS){put(ed,k,known.isEmpty()?null:all.get(prefix(next)+k));ed.remove(prefix(next)+k);}
-   if(known.isEmpty())known.add(PRIMARY);
    ed.putString(ACTIVE,next).putLong(EPOCH,p.getLong(EPOCH,0)+1);
   }
   for(String k:all.keySet())if(k.startsWith(prefix(target))||metricKey(k,target))ed.remove(k);
   WidgetBinding.invalidate(p,ed,target);
-  if(target.equals(p.getString(DRAFT,"")))ed.remove(DRAFT).remove(PREVIOUS).remove("vehicle_setup_source");
+  if(target.equals(p.getString(DRAFT,"")))ed.remove(DRAFT).remove(PREVIOUS).remove(ORIGIN).remove(VERIFIED).remove("vehicle_setup_source");
   return ed.putStringSet(IDS,new HashSet<>(known)).commit();
  }
  static boolean metricKey(String key,String id){
@@ -94,7 +106,7 @@ final class VehicleProfiles {
   trash.setLayoutParams(new LinearLayout.LayoutParams(a.dp(DesignTokens.TOUCH),a.dp(DesignTokens.TOUCH)));trash.setOnClickListener(v->action.run());return trash;
  }
  static void choose(MainActivity a){
-  if(!allowed(a)||drafting(a.prefs))return;ArrayList<String> ids=ids(a.prefs);String before=token(a.prefs);LinearLayout list=a.vertical();
+  if(!allowed(a)||drafting(a.prefs))return;ArrayList<String> ids=ids(a.prefs);if(ids.isEmpty()){a.noVehicles();return;}String before=token(a.prefs);LinearLayout list=a.vertical();
   final android.app.Dialog[] picker=new android.app.Dialog[1];
   for(String id:ids){
    LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setBaselineAligned(false);
@@ -128,7 +140,7 @@ final class VehicleProfiles {
  }
  static void removeFromApp(MainActivity a,String target,boolean picker){
   if(!allowed(a)||!OnlineSettings.canSwitch(a)||a.cloud.pairing.permissionInFlight||a.pendingCode!=null||a.smsContactPicking||a.rakExportPending){a.notice("Дождитесь завершения операции");return;}
-  boolean cancelledDraft=target.equals(a.prefs.getString(DRAFT,""));boolean ok;boolean selected=target.equals(active(a.prefs));
+  boolean cancelledDraft=target.equals(a.prefs.getString(DRAFT,""));String origin=a.prefs.getString(ORIGIN,"");boolean ok;boolean selected=target.equals(active(a.prefs));
   synchronized(WidgetCommand.lock){
    if(WidgetCommand.sending.get()||WidgetCommand.appCommand.get()||WidgetCommand.busy(a)||WidgetRead.running.get())return;
    if(selected){
@@ -145,7 +157,8 @@ final class VehicleProfiles {
   }
   if(!ok){a.notice("Не удалось удалить автомобиль");if(selected){a.restoreScreen();a.startUnlocked();}return;}
   VehicleWidgets.refresh(a);
-  if(cancelledDraft){a.settingsTrail.clear();a.restoreScreen();a.startUnlocked();return;}
+  if(cancelledDraft){a.settingsTrail.clear();if("onboarding".equals(origin)&&a.demoSetupPending()){a.cancelDemoSetup();return;}if(!origin.isEmpty())a.restorePage=origin;a.restoreScreen();a.startUnlocked();return;}
+  if(ids(a.prefs).isEmpty()){a.settingsTrail.clear();a.noVehicles();return;}
   if(picker){if(selected)a.restoreScreen();if(selected)a.startUnlocked();choose(a);}
   else{manage(a);if(selected)a.startUnlocked();}
  }
@@ -174,34 +187,48 @@ final class VehicleProfiles {
   String before=token(a.prefs);
   new UiDialog(a).setTitle("Новый автомобиль · способ подключения").setItems(SETUP_LABELS,(d,i)->{
    if(!allowed(a)||!current(a.prefs,before)||i<0||i>=SETUP_SOURCES.length)return;
-   String source=SETUP_SOURCES[i];Runnable create=()->{if(allowed(a)&&current(a.prefs,before))switchTo(a,UUID.randomUUID().toString(),"Автомобиль",source,true);};
-   if("tecel".equals(source))OnlineSettings.confirmTecel(a,create);else create.run();
+   beginSetup(a,SETUP_SOURCES[i]);
   }).setNegativeButton("Отмена",null).show();
  }
+ static void beginSetup(MainActivity a,String source){
+  if(!allowed(a)||drafting(a.prefs)||!Arrays.asList(SETUP_SOURCES).contains(source))return;
+  if(ids(a.prefs).size()>=LIMIT){a.notice("Достигнут лимит автомобилей");return;}
+  String before=token(a.prefs);Runnable create=()->{if(allowed(a)&&current(a.prefs,before))switchTo(a,UUID.randomUUID().toString(),"Автомобиль",source,true);};
+  if("tecel".equals(source))OnlineSettings.confirmTecel(a,create);else create.run();
+ }
+ static boolean draftVerified(MainActivity a){
+  String source=a.prefs.getString("vehicle_setup_source","");
+  if("sms".equals(source))return SmsProfile.configured(a.prefs);
+  if("ha".equals(source))return OnlineSettings.haSaved(a.prefs);
+  if(OnlineSettings.external(source))return source.equals(OnlineSettings.source(a.prefs))&&OnlineSettings.externalSaved(a.prefs);
+  return "tecel".equals(source)&&OnlineSettings.tecelSaved(a.prefs)&&!a.prefs.getString("cloud_device","").isEmpty()&&(a.prefs.getBoolean(VERIFIED,false)||a.cloud.ready&&a.cloud.devices.containsKey(a.cloud.selected));
+ }
  static void finishDraft(MainActivity a){
-  if(!drafting(a.prefs)||!allowed(a))return;
-  if(!a.prefs.edit().remove(DRAFT).remove(PREVIOUS).remove("vehicle_setup_source").commit()){a.notice("Не удалось завершить добавление автомобиля");return;}
-  if(a.haConfigured())a.cloud.show();else if(a.smsConfigured())a.controls();a.startUnlocked();VehicleWidgets.refresh(a);
-  String id=active(a.prefs);String profile=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setText(label(a.prefs,id));a.styleField(name);
-  new UiDialog(a).setTitle("Автомобиль добавлен").setMessage("При желании измените название автомобиля. SMS можно настроить отдельно в параметрах этого автомобиля.").setView(name).setPositiveValidator(()->!name.getText().toString().trim().isEmpty()&&name.getText().toString().trim().length()<=80).setPositiveButton("Готово",(d,k)->{
-   if(allowed(a)&&current(a.prefs,profile)&&a.prefs.edit().putString(TITLE,name.getText().toString().trim()).commit()){
-    if(a.haConfigured())a.cloud.queue();else if(a.smsConfigured())a.controls();
-    offerSms(a,profile);
-   }
-  }).setNegativeButton("Оставить название",(d,k)->offerSms(a,profile)).show();
+  if(!drafting(a.prefs)||!allowed(a)||!draftVerified(a)||a.draftFinishDialog!=null&&a.draftFinishDialog.isShowing())return;
+  String id=active(a.prefs),profile=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setText(label(a.prefs,id));a.styleField(name);
+  android.app.Dialog dialog=new UiDialog(a).setTitle("Название нового автомобиля").setMessage("Подключение проверено. Название будет использоваться во всех разделах и виджетах.").setView(name).setPositiveValidator(()->!name.getText().toString().trim().isEmpty()&&name.getText().toString().trim().length()<=80).setPositiveButton("Готово",(d,k)->completeDraft(a,profile,name.getText().toString().trim())).setNegativeButton("Оставить название",(d,k)->completeDraft(a,profile,label(a.prefs,id))).show();
+  a.draftFinishDialog=dialog;
+  dialog.setCanceledOnTouchOutside(false);dialog.setCancelable(false);
+  dialog.setOnDismissListener(d->{a.dialogs.remove(dialog);if(a.draftFinishDialog==dialog)a.draftFinishDialog=null;});
+ }
+ static void completeDraft(MainActivity a,String profile,String name){
+  if(!allowed(a)||!current(a.prefs,profile)||!drafting(a.prefs)||!draftVerified(a))return;
+  if(!a.prefs.edit().putString(TITLE,name).remove(DRAFT).remove(PREVIOUS).remove(ORIGIN).remove(VERIFIED).remove("vehicle_setup_source").remove("demo_setup_pending").commit()){a.notice("Не удалось завершить добавление автомобиля");finishDraft(a);return;}
+  if(a.haConfigured())a.cloud.show();else if(a.smsConfigured())a.controls();
+  a.startUnlocked();VehicleWidgets.refresh(a);offerSms(a,profile);
  }
  static void offerSms(MainActivity a,String profile){if(!allowed(a)||!current(a.prefs,profile)||a.smsConfigured())return;new UiDialog(a).setTitle("Дополнительное SMS-управление").setMessage("Настройте SMS для этого автомобиля, если сигнализация поддерживает такие команды. Онлайн-подключение сохраняется; автоматической отправки SMS нет.").setNegativeButton("Позже",null).setPositiveButton("Настроить",(d,k)->{if(allowed(a)&&current(a.prefs,profile)){a.vehicleSettings();a.smsSettings();}}).show();}
  static void switchTo(MainActivity a,String target,String name,String source){switchTo(a,target,name,source,false);}
  static void switchTo(MainActivity a,String target,String name,String source,boolean draft){
   if(drafting(a.prefs)){a.notice("Сначала завершите или отмените добавление автомобиля");return;}
   if(!allowed(a)||!OnlineSettings.canSwitch(a)||a.cloud.pairing.busy.get()||a.cloud.pairing.permissionInFlight||a.cloud.rakCommand!=null||WidgetRead.running.get()||a.pendingCode!=null||a.smsContactPicking){a.notice("Дождитесь завершения операции");return;}
-  boolean ok;
+  boolean ok;String origin=a.page;
   synchronized(WidgetCommand.lock){if(WidgetCommand.sending.get()||WidgetCommand.appCommand.get()||WidgetCommand.busy(a)||WidgetRead.running.get())return;
    a.cloud.pause();a.cloud.detach();a.pendingCode=null;a.pendingLabel=null;a.widgetAction="";a.widgetDevice="";a.widgetTimer.removeCallbacks(a.widgetTimeout);a.clearSmsNotices();a.dismissBanner();
    if(a.observing){a.getContentResolver().unregisterContentObserver(a.observer);a.observing=false;}
    for(android.app.Dialog dialog:new ArrayList<>(a.dialogs))dialog.dismiss();a.dialogs.clear();
    TecelClient.SHARED_AUTH.clear();VehicleWidgets.clear(a);
-   synchronized(RakApiProfiles.class){synchronized(SecureStorage.class){ok=swap(a.prefs,target,name,source,draft);}}
+   synchronized(RakApiProfiles.class){synchronized(SecureStorage.class){ok=swap(a.prefs,target,name,source,draft,origin);}}
    a.cloud=new CloudScreen(a);a.smsArrival.highest=-1;a.smsArrival.sender="";a.lastMainPage="";a.restorePage=a.defaultPage();VehicleWidgets.clear(a);
   }
   if(!ok){a.restoreScreen();a.startUnlocked();a.notice("Не удалось сменить автомобиль");return;}

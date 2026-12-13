@@ -60,6 +60,7 @@ final class TecelSetup {
     if(!"tecel".equals(oldSource))ed.putString(OnlineSettings.deviceKey(oldSource),oldDevice);
     ed.putString("online_source","tecel").putString("direct_provider","tecel").putString("tecel_device",device).putString("cloud_device",device).putString("tecel_name",name).putBoolean("onboarding_seen",true)
       .remove("external_cipher").remove("external_iv").remove("external_device").remove("external_name");
+    if(VehicleProfiles.drafting(a.prefs))ed.putBoolean(VehicleProfiles.VERIFIED,true);
     if(!ed.commit())throw new IllegalStateException();
    }catch(Exception e){fail(SecureStorage.needsAuth(e)?SecureStorage.error(e):"Не удалось сохранить подключение Tecel");return;}
    finish();
