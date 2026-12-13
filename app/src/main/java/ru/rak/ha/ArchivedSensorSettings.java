@@ -17,7 +17,7 @@ final class ArchivedSensorSettings {
   try{JSONArray rows=new JSONObject(a.getSharedPreferences("dashboard_snapshot",0).getString(snapshot,"{}")).getJSONArray("rows");
    for(int i=0;i<rows.length();i++){JSONObject e=rows.getJSONObject(i).getJSONObject("entity");String key=e.optString("entity_id","");if(key.isEmpty()||!key.startsWith("sensor.")&&!key.startsWith("binary_sensor.")&&!key.startsWith("device_tracker."))continue;
     String title=e.optString("name",e.optString("original_name",""));if(title.isEmpty())title=e.optString("original_name","");if(title.isEmpty())title=key;
-    if("ha".equals(route.source)&&!RakSensorCatalog.extra(key)){String field=RakApiVehicle.field(key);for(String[] m:CloudScreen.METRICS)if(field.equals(m[0]))title=m[1];}
+    if("ha".equals(route.source)&&!RakSensorCatalog.extra(key)){String field=RakApiVehicle.field(key);for(String[] m:CloudScreen.METRICS)if(m[0].equals(field))title=m[1];}
     labels.put(key,title);entities.put(key,title);
    }
   }catch(Exception ignored){}

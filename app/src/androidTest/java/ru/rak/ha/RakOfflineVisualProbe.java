@@ -34,6 +34,7 @@ final class RakOfflineVisualProbe {
         finally{finished.set(true);watchdog.interrupt();}
         if(error.get()!=null)throw new AssertionError("Offline UI: "+stage,error.get());
     }
+    static boolean click(View v,String label){if(v instanceof android.widget.Button&&label.contentEquals(((android.widget.Button)v).getText()))return v.performClick();if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(click(g.getChildAt(i),label))return true;}return false;}
     void safeFrame(MainActivity a){
         if(android.os.Build.VERSION.SDK_INT<35)return;
         require(a.bannerHost!=null&&a.bannerHost.getWidth()>0&&a.bannerHost.getHeight()>0);
@@ -49,9 +50,10 @@ final class RakOfflineVisualProbe {
     void run()throws Exception{
         require(!RakApiProfiles.configured(SecureStorage.prefs(context))&&!OnlineSettings.saved(SecureStorage.prefs(context)));
         require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit());
-        require(SecureStorage.prefs(context).edit().putInt("legal_revision",LegalScreen.REVISION).putBoolean(DemoSession.FLAG,true).commit());
+        boolean first=!LegalScreen.accepted(SecureStorage.prefs(context));
         MainActivity a=(MainActivity)instrumentation.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try{
+            if(first){instrumentation.waitForIdleSync();ui("accept-legal",()->{require("legal_accept".equals(a.page));require(click(a.root,"Принимаю условия"));});}
             AtomicBoolean ready=new AtomicBoolean();
             long until=SystemClock.elapsedRealtime()+15000;
             while(SystemClock.elapsedRealtime()<until){
@@ -76,12 +78,13 @@ final class RakOfflineVisualProbe {
             });
             instrumentation.waitForIdleSync();
             ui(()->safeFrame(a));
-            ui("about-feedback",()->{
-                a.aboutPage();
-                require("about".equals(a.page));
+            ui("support-feedback",()->{
+                a.supportPage();require("support".equals(a.page));
                 java.util.ArrayList<View> found=new java.util.ArrayList<>();
                 a.root.findViewsWithText(found,"Обратная связь",View.FIND_VIEWS_WITH_TEXT);
                 require(!found.isEmpty());
+                a.aboutPage();require("about".equals(a.page));found.clear();
+                a.root.findViewsWithText(found,"Обратная связь",View.FIND_VIEWS_WITH_TEXT);require(found.isEmpty());
             });
             instrumentation.waitForIdleSync();
             ui(()->safeFrame(a));
@@ -91,6 +94,7 @@ final class RakOfflineVisualProbe {
             });
             instrumentation.waitForIdleSync();
             ui(()->safeFrame(a));
+            ui("cancel-detached-first-car",()->{require(VehicleProfiles.ids(a.prefs).isEmpty());a.openDemoSetup();require(!a.demo());VehicleProfiles.beginSetup(a,"sms");require(VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());require(VehicleProfiles.cancelDraft(a));require(a.demo()&&!VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());});
         }finally{
             instrumentation.runOnMainSync(a::finish);
             instrumentation.waitForIdleSync();
