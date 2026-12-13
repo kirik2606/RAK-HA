@@ -106,7 +106,7 @@ final class RakPairingScreen {
     void show(){
         MainActivity a=a();
         a.base("cloud_settings","Home Assistant","RAK HA Integration · HTTPS");
-        a.settingsBack(()->OnlineSettings.show(a));
+        a.settingsBack(()->OnlineSettings.show(a));ConnectionHelp.attach(a,"ha");
         rebuildOnResume=false;
         scanButton=null;qrPair=null;qrInput=null;qrStatus=null;qrProgress=null;
         permissionStatus=null;permissionButton=null;permissionSettings=null;
