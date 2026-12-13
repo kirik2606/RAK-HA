@@ -47,10 +47,12 @@ final class RakOfflineVisualProbe {
         View shell=a.bannerHost.getChildAt(0);
         require(shell.getTop()>=a.bannerHost.getPaddingTop()&&shell.getBottom()<=a.bannerHost.getHeight()-a.bannerHost.getPaddingBottom());
     }
-    void run()throws Exception{
+    void run(String theme)throws Exception{
         require(!RakApiProfiles.configured(SecureStorage.prefs(context))&&!OnlineSettings.saved(SecureStorage.prefs(context)));
         require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit());
         boolean first=!LegalScreen.accepted(SecureStorage.prefs(context));
+        require(java.util.Arrays.asList("system","light","dark","amoled").contains(theme));
+        require(SecureStorage.prefs(context).edit().putString("theme_mode",theme).commit());
         MainActivity a=(MainActivity)instrumentation.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try{
             if(first){instrumentation.waitForIdleSync();ui("accept-legal",()->{require("legal_accept".equals(a.page));require(click(a.root,"Принимаю условия"));});}
@@ -65,6 +67,8 @@ final class RakOfflineVisualProbe {
             instrumentation.waitForIdleSync();
             ui("dashboard",()->{
                 safeFrame(a);
+                AppPalette palette=AppPalette.read(a);require(MainActivity.contrast(palette.text,palette.bg)>=4.5&&MainActivity.contrast(palette.accent,palette.panel)>=4.5);
+                if("light".equals(theme))require(palette.light);if("dark".equals(theme))require(!palette.light&&!palette.amoled);if("amoled".equals(theme))require(palette.amoled&&palette.bg==0xff000000);
                 a.cloud.render();
                 require("cloud".equals(a.page)&&a.cloud.diagram!=null&&a.cloud.actions!=null);
                 require(a.serviceButton!=null&&a.serviceButton.getVisibility()==View.VISIBLE);
@@ -94,6 +98,7 @@ final class RakOfflineVisualProbe {
             });
             instrumentation.waitForIdleSync();
             ui(()->safeFrame(a));
+            ui("non-secret-form-restore",()->{ConnectionFormState form=new ConnectionFormState();form.begin("synthetic:one");android.widget.EditText login=new android.widget.EditText(a),secret=new android.widget.EditText(a);form.attach("login",login);form.secret(secret);login.setText("synthetic-login");secret.setText("synthetic-secret");require(form.dirty());android.os.Bundle bundle=new android.os.Bundle();form.save(bundle);android.os.Bundle safe=bundle.getBundle("connection_form");require(safe!=null&&!safe.containsKey("password")&&!safe.toString().contains("synthetic-secret"));ConnectionFormState restored=new ConnectionFormState();restored.restore(bundle);restored.begin("synthetic:one");require("synthetic-login".equals(restored.value("login","")));restored.begin("synthetic:two");require("".equals(restored.value("login","")));});
             ui("cancel-detached-first-car",()->{require(VehicleProfiles.ids(a.prefs).isEmpty());a.openDemoSetup();require(!a.demo());VehicleProfiles.beginSetup(a,"sms");require(VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());require(VehicleProfiles.cancelDraft(a));require(a.demo()&&!VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());});
         }finally{
             instrumentation.runOnMainSync(a::finish);

@@ -35,11 +35,11 @@ settle_display() {
   return 1
 }
 probe() {
-  local geometry="$1" result
+  local geometry="$1" theme="${2:-system}" result
   adb shell am force-stop ru.rak.ha
   settle_display
-  printf 'Offline visual geometry: %s\n' "$geometry"
-  if ! result="$(adb shell am instrument -w -e isolated 1 -e mode offline_visual ru.rak.ha.test/ru.rak.ha.RakApiProbe)"; then
+  printf 'Offline visual geometry: %s, theme: %s\n' "$geometry" "$theme"
+  if ! result="$(adb shell am instrument -w -e isolated 1 -e mode offline_visual -e theme_mode "$theme" ru.rak.ha.test/ru.rak.ha.RakApiProbe)"; then
     printf "%s\n" "$result"
     return 1
   fi
@@ -53,8 +53,9 @@ adb shell am force-stop ru.rak.ha
 adb shell wm size 720x1280
 adb shell wm density 320
 adb shell settings put system font_scale 1.30
-probe compact-large-font
+probe compact-large-font light
 adb shell am force-stop ru.rak.ha
 adb shell wm size 1600x1000
 adb shell wm density 240
-probe wide-large-font
+probe wide-large-font amoled
+probe wide-dark dark

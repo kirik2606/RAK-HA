@@ -235,7 +235,7 @@ public final class RakApiProbe extends Instrumentation {
             localOrigin=args.getString("local_origin");alternateOrigin=args.getString("alternate_origin");unavailableOrigin=args.getString("unavailable_origin");
             require("1".equals(args.getString("isolated")));
             if ("offline_visual".equals(mode)) {
-                new RakOfflineVisualProbe(this,context).run();
+                new RakOfflineVisualProbe(this,context).run(args.getString("theme_mode","system"));
             } else if ("lan_permission_denied".equals(mode)) {
                 RakDiagnosticChecks.permissionDenied(context);
             } else if ("lan_permission_granted".equals(mode)) {
@@ -583,6 +583,8 @@ public final class RakApiProbe extends Instrumentation {
                     }
                 }
             }
+            // Include only method source lines from our own synthetic probe, including nested UI assertions.
+            if(failure instanceof AssertionError){Throwable nested=failure;for(int depth=0;nested!=null&&depth<4;depth++,nested=nested.getCause()){for(StackTraceElement frame:nested.getStackTrace()){if(RakOfflineVisualProbe.class.getName().equals(frame.getClassName())||RakPresentationProbe.class.getName().equals(frame.getClassName())){failureCode+="_"+(frame.getClassName().endsWith("RakOfflineVisualProbe")?"OFFLINE":"PRESENTATION")+"_L"+frame.getLineNumber();break;}}}}
             RakConnectionLog.Diagnostic diagnostic=RakConnectionLog.diagnostic(failure);
             if(diagnostic!=null)failureCode+="_"+diagnostic.stage.name()+"_"+diagnostic.error.name()+"_HTTP"+diagnostic.http;
             if(failure instanceof RakApiProfiles.AddressFailure){

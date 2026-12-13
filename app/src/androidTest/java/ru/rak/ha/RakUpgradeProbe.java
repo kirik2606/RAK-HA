@@ -177,6 +177,10 @@ public final class RakUpgradeProbe extends Instrumentation {
         ProfileWidgetRead.Route tecelRoute=ProfileWidgetRead.Route.capture(p,other);
         require(tecelRoute!=null&&"synthetic-b".equals(new org.json.JSONObject(tecelRoute.credentials(c)).optString("login")),"same device id different account isolation");
         require(ProfileWidgetCommand.supported(archivedRoute)&&ProfileWidgetCommand.supported(tecelRoute),"explicit HA and Tecel command routes");
+        ProfileWidgetRead.DataSnapshot snapshot=new ProfileWidgetRead.DataSnapshot();snapshot.values.put("rpm","720");snapshot.values.put("connection","on");snapshot.stale=false;
+        require(ProfileWidgetRead.publish(c,archivedRoute,snapshot)&&"720".equals(ProfileWidgetRead.cache(c,ha).getString("rpm",""))&&!"720".equals(ProfileWidgetRead.cache(c,other).getString("rpm","")),"pinned telemetry isolated");
+        require(!ProfileWidgetRead.inProgress(ProfileWidgetRead.cache(c,ha),archivedRoute),"no phantom read");
+        ProfileWidgetRead.clear(c,ha);require(!ProfileWidgetRead.cache(c,ha).contains("rpm"),"profile cache cleanup");
         String activeBeforeEdit=VehicleProfiles.token(p),activeCipher=p.getString("cipher","");
         synchronized(WidgetCommand.lock){
             SharedPreferences.Editor archivedEdit=p.edit();
