@@ -22,7 +22,7 @@ for f in (root / ".github/workflows").glob("*.yml"):
     for ref in re.findall(r"uses:\s*[^\s@]+@([^\s#]+)", f.read_text()):
         assert re.fullmatch(r"[a-f0-9]{40}", ref), (f.name, ref)
 online = (java / "OnlineSettings.java").read_text()
-assert 'confirmTecel(a,()->switchSourceNow(a,"tecel"))' in online
+assert 'confirmTecel(a,()->tecel(a))' in online and 'new TecelSetup' in online
 assert 'if(OnlineSettings.external(settings)){WidgetExternal.command' in (java / "WidgetCommand.java").read_text()
 assert "grant.foreground.getAsBoolean()" in (java / "WidgetExternal.java").read_text()
 assert "SecureStorage.Kind.EXTERNAL" in (java / "ExternalSettings.java").read_text()
@@ -433,3 +433,9 @@ assert "WidgetRead.markQueued(c)" in (java/"WidgetRefreshWork.java").read_text()
 assert "WidgetRead.clearQueued(c)" in (java/"WidgetRefreshWork.java").read_text()
 assert "widget_button_loading" in widgets and "widget_guard_loading" in widgets and "MotionUi.enabled()" in widgets
 assert "ConnectionHelp.attach(a,provider)" in external_settings
+
+# RC2 candidate validation never deletes old direct credentials until a read-only account list succeeds.
+tecel_setup=(java/"TecelSetup.java").read_text()
+assert "validationOnly" in tecel_client and "if(validationOnly){close();listener.devices(list);return;}" in tecel_client
+assert "OnlineSettings.store(a,ed,login,password)" in tecel_setup and "if(!current())" in tecel_setup
+assert "replaceTecel(" not in online and "new TecelSetup" in online

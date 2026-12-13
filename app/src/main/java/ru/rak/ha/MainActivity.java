@@ -141,6 +141,7 @@ public class MainActivity extends Activity {
 
  // Android 13+ routes both edge gestures and system back buttons through this callback.
  Object systemBackCallback;
+ TecelSetup tecelSetup;
  final ArrayDeque<String> settingsTrail=new ArrayDeque<>();boolean returningSettings,restoreExternalOnResume;String settingsProvider="";
  // Completing an edit must unwind, not append a second copy of its parent.
  void returnToSettings(String target){
@@ -166,7 +167,7 @@ public class MainActivity extends Activity {
   return super.onKeyUp(keyCode,event);
  }
  @Override protected void onResume(){super.onResume();resumed=true;syncSystemBack();if(gate!=null&&gate.locked){gate.show();if(gate.resumeSystemAuth())return;gate.offerBiometric();return;}if(restoreExternalOnResume){restoreExternalOnResume=false;restorePage="external_settings";restoreScreen();}if(VehicleProfiles.drafting(prefs)){String source=prefs.getString("vehicle_setup_source","");if("sms".equals(source)&&SmsProfile.configured(prefs)||"ha".equals(source)&&OnlineSettings.haSaved(prefs)||OnlineSettings.external(source)&&source.equals(OnlineSettings.source(prefs))&&OnlineSettings.externalSaved(prefs))VehicleProfiles.finishDraft(this);}startUnlocked();updateSmsPermissionStatus();if(cloud!=null)cloud.pairing.onResume();}
- @Override protected void onPause(){resumed=false;clearSmsNotices();if(vehicleMapDialog!=null)vehicleMapDialog.dismiss();clearSystemBack();if(navigation!=null)navigation.settle();MotionUi.reset(contentHost);widgetTimer.removeCallbacks(widgetTimeout);dismissBanner();cancelHolds(getWindow().getDecorView());super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
+ @Override protected void onPause(){resumed=false;if(tecelSetup!=null)tecelSetup.cancel(false);clearSmsNotices();if(vehicleMapDialog!=null)vehicleMapDialog.dismiss();clearSystemBack();if(navigation!=null)navigation.settle();MotionUi.reset(contentHost);widgetTimer.removeCallbacks(widgetTimeout);dismissBanner();cancelHolds(getWindow().getDecorView());super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
  @Override protected void onDestroy(){clearSmsNotices();clearSystemBack();if(gate!=null)gate.cancelBiometric();widgetTimer.removeCallbacks(widgetTimeout);super.onDestroy();if(cloud!=null)cloud.close();if(receiver!=null)unregisterReceiver(receiver);}
  void cancelHolds(View v){if(v instanceof HoldButton)((HoldButton)v).cancelHold();if(v instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)v;for(int i=0;i<group.getChildCount();i++)cancelHolds(group.getChildAt(i));}}
  void observe(){if(!demo()&&!observing&&granted(Manifest.permission.READ_SMS))try{getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI,true,observer);observing=true;smsArrival.scan(true);}catch(SecurityException ignored){}}
@@ -188,7 +189,7 @@ public class MainActivity extends Activity {
  FoldPanes createDashboardPanes(){contentHost.removeAllViews();dashboardPanes=new FoldPanes(this);contentHost.addView(dashboardPanes,new FrameLayout.LayoutParams(-1,-1));return dashboardPanes;}
  TextView screenTitle,screenSubtitle; ImageButton serviceButton,scenarioButton; boolean wide(){int width=UiInsets.availableWidth(this),height=UiInsets.availableHeight(this);return width>=dp(600)&&width>=height*1.12f;}
  static boolean privateScreen(String id){return "locked".equals(id)||"security".equals(id)||"cloud_settings".equals(id)||"tecel_settings".equals(id)||"external_settings".equals(id)||"sms_settings".equals(id);}
- void base(String id,String title,String sub){
+ void base(String id,String title,String sub){if(tecelSetup!=null)tecelSetup.cancel(false);
   // Protect credentials before rendering; clear only after the new public view is installed.
   boolean secure=privateScreen(id);if(secure)getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   String previous=page;
