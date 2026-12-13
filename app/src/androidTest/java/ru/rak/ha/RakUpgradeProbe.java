@@ -30,7 +30,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         byte[] der=SecureStorage.store().getCertificate(ALIAS).getPublicKey().getEncoded();
         return new RakApiIdentity.Profile(SERVER,RakApiWire.b64(der),"https://127.0.0.1:49152","https://ha.example.org",CLIENT,ALIAS);
     }
-    private String previous(){return args.getString("previous","5.4.0-rc.1");}
+    private String previous(){return args.getString("previous","5.4.0-rc.2");}
     private boolean legacyStable(){return "5.2.4".equals(previous());}
     private static final String ARCHIVED="77777777-7777-4777-8777-777777777777";
     private static final String PANDORA="88888888-8888-4888-8888-888888888888";
@@ -91,19 +91,19 @@ public final class RakUpgradeProbe extends Instrumentation {
         int flags=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
         android.content.pm.PackageInfo own=pm.getPackageInfo(c.getPackageName(),flags);
         android.content.pm.PackageInfo candidate=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags|android.content.pm.PackageManager.GET_SIGNATURES);
-        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"5.4.0-rc.2".equals(candidate.versionName)
-                &&AppUpdates.code(candidate)==116&&AppUpdates.code(own)==("5.4.0-rc.1".equals(previous())?115:114),"candidate identity/version");
+        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"5.4.0-rc.3".equals(candidate.versionName)
+                &&AppUpdates.code(candidate)==117&&AppUpdates.code(own)==("5.4.0-rc.2".equals(previous())?116:114),"candidate identity/version");
         require(AppUpdates.signed(candidate)&&AppUpdates.signed(own),"both packages have the pinned current signer");
-        if(AppUpdates.verified(c,apk,"5.4.0-rc.2"))legacyVerifier="PASS";
+        if(AppUpdates.verified(c,apk,"5.4.0-rc.3"))legacyVerifier="PASS";
         else throw new AssertionError(previous()+" updater rejected signed candidate");
         require(!AppUpdates.verified(c,apk,previous()),"wrong version rejected");
         File bad=new File(c.getCacheDir(),"invalid.apk");
         try(FileOutputStream out=new FileOutputStream(bad)){out.write(bytes("not an APK"));}
-        require(!AppUpdates.verified(c,bad,"5.4.0-rc.2"),"invalid APK rejected");
+        require(!AppUpdates.verified(c,bad,"5.4.0-rc.3"),"invalid APK rejected");
         bad.delete();
     }
     private void after(Context c)throws Exception{
-        require("5.4.0-rc.2".equals(AppUpdates.version(c)),"upgraded version");
+        require("5.4.0-rc.3".equals(AppUpdates.version(c)),"upgraded version");
         require(ProviderConfig.load(c).configured("starline")&&ProviderConfig.load(c).configured("zont")&&ProviderConfig.load(c).value("STARLINE_APP_ID").isEmpty()&&ProviderConfig.load(c).value("STARLINE_APP_SECRET").isEmpty(),"distribution identity present in signed upgrade");
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             require(sample(k).equals(SecureStorage.readText(c,k)),"preserved encrypted "+k.name());
@@ -132,11 +132,12 @@ public final class RakUpgradeProbe extends Instrumentation {
             require(VehicleProfiles.swap(p,archived,"New synthetic car","tecel"),"create profile after stable migration");
             require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore primary after stable migration");
         }
+        require(!LegalScreen.accepted(p),"new legal revision requires acceptance");require(p.edit().putInt("legal_revision",LegalScreen.REVISION).commit(),"synthetic consent for subsequent probe");
         exerciseProfiles(c,paired);
         require(VehicleProfiles.swap(p,archived,null,null),"select archived car for provider isolation");SharedPreferences.Editor ed=p.edit();SecureStorage.write(c,ed,SecureStorage.Kind.EXTERNAL,bytes("{\"provider\":\"zont\",\"token\":\"synthetic-fixture\"}"));require(ed.putString("direct_provider","zont").putString("online_source","zont").putString("external_device","123").putString("cloud_device","123").remove("tecel_cipher").remove("tecel_iv").commit(),"store new provider");require(OnlineSettings.external(p)&&OnlineSettings.saved(p),"external selected");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null)&&!p.contains("external_cipher"),"external credential isolated from primary");require(VehicleProfiles.swap(p,archived,null,null)&&SecureStorage.readText(c,SecureStorage.Kind.EXTERNAL).contains("synthetic-fixture"),"external archive preserved");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore primary");
         File apk=new File(AppUpdates.folder(c),"upgrade-probe.apk");
         require(apk.isFile()&&AppUpdates.signed(AppUpdates.archiveInfo(c,apk)),"new archive parser verifies pinned signer");
-        require(!AppUpdates.verified(c,apk,"5.4.0-rc.2"),"same version rejected");
+        require(!AppUpdates.verified(c,apk,"5.4.0-rc.3"),"same version rejected");
         apk.delete();new File(c.getExternalFilesDir(null),"rak-candidate.apk").delete();
     }
     /** Isolated emulator: no connections, no command dispatch, real encrypted envelopes and signing keys. */
@@ -220,9 +221,10 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(VehicleProfiles.promoteDetachedDraft(deletion,draft,"New car")&&draft.equals(VehicleProfiles.active(deletion))&&VehicleProfiles.ids(deletion).size()==2&&"synthetic-primary".equals(deletion.getString(VehicleProfiles.key(deletion,VehicleProfiles.PRIMARY,"number"),""))&&"synthetic-draft".equals(deletion.getString("number","")),"atomic draft promotion");
         deletion.edit().clear().commit();
         require(p.getString("metric_slot:ha:"+RakApiVehicle.device(first)+":hero:0","").equals("rpm")&&new ServiceReminders(c,"vehicle:local:").read().stream().anyMatch(x->"Synthetic service".equals(x.name)),"primary local preferences preserved");
-        require(!UpdatePolicy.version(AppUpdates.version(c))&&UpdatePolicy.candidate(AppUpdates.version(c)),"RC remains manual only");
+        require(!UpdatePolicy.version(AppUpdates.version(c))&&UpdatePolicy.candidate(AppUpdates.version(c)),"RC tag is distinct from stable numeric target");
         require(UpdatePolicy.compare("5.3.0","5.2.4")>0&&UpdatePolicy.compare("5.3.0-rc.10","5.2.4")==0,"stable upgrade is newer; RC remains excluded from numeric updater");
-        require(UpdatePolicy.candidate("5.3.0-rc.10")&&!UpdatePolicy.version("5.3.0-rc.10"),"RC updater stays manual");
+        require(UpdatePolicy.candidate("5.3.0-rc.10")&&!UpdatePolicy.version("5.3.0-rc.10"),"RC target never offered");
+        require(UpdatePolicy.compare("5.4.0","5.4.0-rc.3")>0&&UpdatePolicy.compare("5.3.0","5.4.0-rc.3")<0&&UpdatePolicy.compare("5.4.0-rc.4","5.4.0-rc.3")==0&&UpdatePolicy.compare("5.4.0-rc.4","5.4.0")==0,"stable-only updater from either channel");
     }
     @Override public void onStart(){
         Bundle result=new Bundle();
