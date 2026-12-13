@@ -176,6 +176,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(tecel.equals(VehicleProfiles.active(p)),"widget read route never swaps active profile");
         ProfileWidgetRead.Route tecelRoute=ProfileWidgetRead.Route.capture(p,other);
         require(tecelRoute!=null&&"synthetic-b".equals(new org.json.JSONObject(tecelRoute.credentials(c)).optString("login")),"same device id different account isolation");
+        require(ProfileWidgetCommand.supported(archivedRoute)&&!ProfileWidgetCommand.supported(tecelRoute),"only validated explicit command transports enabled");
         String activeBeforeEdit=VehicleProfiles.token(p),activeCipher=p.getString("cipher","");
         synchronized(WidgetCommand.lock){
             SharedPreferences.Editor archivedEdit=p.edit();

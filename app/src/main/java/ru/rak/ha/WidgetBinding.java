@@ -42,7 +42,7 @@ final class WidgetBinding {
         String target = target(p, id);
         if (target.isEmpty()) return "Следует активному автомобилю";
         if (!VehicleProfiles.ids(p).contains(target)) return "Автомобиль удалён · выберите другой";
-        return label(p, id) + (permitted(p,id) ? " · закреплён" : ProfileWidgetRead.Route.capture(p,target)!=null?" · независимое чтение":" · настройте подключение");
+        return label(p, id) + (permitted(p,id) ? " · закреплён" : ProfileWidgetCommand.supported(ProfileWidgetRead.Route.capture(p,target))?" · независимое управление":ProfileWidgetRead.Route.capture(p,target)!=null?" · независимое чтение":" · настройте подключение");
     }
     static void invalidate(SharedPreferences p, SharedPreferences.Editor ed, String profile) {
         for (String key : p.getAll().keySet())

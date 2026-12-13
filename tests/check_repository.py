@@ -427,7 +427,7 @@ assert 'manualTecelGuard' in cloud and 'fieldAt(selected,"guard")<=action.starte
 # 5.4: UI changes must retain profile and refresh isolation.
 binding=(java/"WidgetBinding.java").read_text()
 assert "WidgetBinding.invalidate(p,ed,target)" in vehicles
-assert "WidgetBinding.permitted(prefs,widgetId)" in auth and "WidgetBinding.permitted(SecureStorage.prefs(c),id)" in widgets
+assert "WidgetBinding.permitted(prefs,widgetId)" in auth and "WidgetBinding.permitted(settings,id)" in widgets
 assert "VehicleProfiles.drafting(p)" in cloud and "VehicleProfiles.drafting(prefs)" in main
 assert "WidgetRead.markQueued(c)" in (java/"WidgetRefreshWork.java").read_text()
 assert "WidgetRead.clearQueued(c)" in (java/"WidgetRefreshWork.java").read_text()
@@ -446,4 +446,9 @@ assert 'SecureStorage.writeProfile' in main and 'static synchronized void writeP
 profile_widget=(java/'ProfileWidgetRead.java').read_text()
 assert 'SecureStorage.readProfileText' in profile_widget and 'VehicleProfiles.swap' not in profile_widget
 assert 'explicitReadOnly||closed' in (java/'TecelClient.java').read_text()
-assert 'ProfileWidgetRead.cache(c,pinned)' in widgets and 'archived?-1:allowedAction' in widgets
+assert 'ProfileWidgetRead.cache(c,pinned)' in widgets and 'archived&&!ProfileWidgetCommand.supported(route)?-1:allowedAction' in widgets
+
+profile_command=(java/'ProfileWidgetCommand.java').read_text()
+assert 'ProfileWidgetCommand.dispatch' in auth and 'SecureStorage.checkProfileAccess' in auth
+assert 'executeConfirmedCommand' in profile_command and 'VehicleProfiles.swap' not in profile_command
+assert 'online_identity' in auth and 'online_identity' in widgets

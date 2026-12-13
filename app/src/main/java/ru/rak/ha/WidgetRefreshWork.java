@@ -27,7 +27,7 @@ public final class WidgetRefreshWork extends Worker {
   // Old confirmation work may survive an APK update. It is never executed as a command.
   if(action!=null)return Result.success();
   if(!device.equals(SecureStorage.prefs(c).getString("cloud_device","")))return Result.success();
-  synchronized(WidgetCommand.lock){if(!VehicleProfiles.current(SecureStorage.prefs(c),data.getString("vehicle_profile"))||!WidgetRead.running.compareAndSet(false,true))return Result.success();}
+  synchronized(WidgetCommand.lock){if(!VehicleProfiles.current(SecureStorage.prefs(c),data.getString("vehicle_profile"))||WidgetCommand.busy(c)||!WidgetRead.running.compareAndSet(false,true))return Result.success();}
   WidgetRead.clearQueued(c);
   refresh(); // Publish the running state before the read-only request.
   try{

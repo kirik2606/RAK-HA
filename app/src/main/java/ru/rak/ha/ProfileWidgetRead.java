@@ -17,6 +17,7 @@ public final class ProfileWidgetRead extends Worker {
  static final String PREFIX="vehicle_widget_profile_";
  static final Handler ui=new Handler(Looper.getMainLooper());
  static final long QUEUE_LIMIT=90000;
+ static final java.util.concurrent.atomic.AtomicInteger activeReads=new java.util.concurrent.atomic.AtomicInteger();
  static final class Route {
   final String id,source,device,cipher,iv,identity;
   final SecureStorage.Kind kind;
@@ -73,6 +74,7 @@ public final class ProfileWidgetRead extends Worker {
  static final class DataSnapshot {
   final Map<String,String> values=new HashMap<>();
   final Map<String,String> units=new HashMap<>();
+  final Set<String> commands=new HashSet<>();
   long guardAt,rpmAt,connectionAt,activity;
   String engine="",remote="";
   boolean stale=true;
@@ -82,9 +84,7 @@ public final class ProfileWidgetRead extends Worker {
   if(!r.device.equals(RakApiVehicle.device(p))||!r.current(c))throw new IllegalStateException();
   try(RakApiSession s=RakApiSession.connect(c,p)){session=s;if(isStopped())throw new IllegalStateException();JSONObject caps=s.capabilities();
    if(!RakApiVehicle.available(caps,"vehicle_data_available"))throw new IllegalStateException();
-   JSONObject fields=RakApiVehicle.fields(s.state());DataSnapshot out=new DataSnapshot();
-   for(String k:VehicleWidgets.KEYS){JSONObject field=fields.optJSONObject(k);out.values.put(k,RakApiVehicle.value(k,field));out.units.put(k,RakApiVehicle.unit(field));}
-   out.stale=!"on".equals(out.values.get("connection"));return out;
+   return haSnapshot(RakApiVehicle.fields(s.state()),caps);
   }finally{session=null;}
  }
  DataSnapshot direct(Context c,Route r)throws Exception{
@@ -92,14 +92,32 @@ public final class ProfileWidgetRead extends Worker {
   try(DirectCloudApi api=new DirectCloudApi(r.source,new JSONObject(r.credentials(c)))){external=api;
    if(isStopped()||!r.current(c))throw new IllegalStateException();
    for(DirectCloudModel.Vehicle v:api.read())if(r.device.equals(v.id)){
-    DataSnapshot out=new DataSnapshot();long now=System.currentTimeMillis();
-    for(String k:VehicleWidgets.KEYS)out.values.put(k,WidgetExternal.value(v,k));
-    for(String[] m:TecelModel.SENSORS)out.units.put(m[0],m[2]);
-    out.engine=WidgetExternal.engine(v);out.remote=WidgetExternal.remote(v);out.activity=v.activity;
-    out.guardAt=WidgetExternal.known(out.values.get("guard"))?now:0;out.rpmAt=WidgetExternal.known(out.engine)?now:0;out.connectionAt=WidgetExternal.known(out.values.get("connection"))?now:0;
-    out.stale=!"on".equals(out.values.get("connection"))||!WidgetExternal.fresh(v,r.source);return out;
+    return directSnapshot(v,r.source);
    }throw new IllegalStateException("Vehicle not found");
   }finally{external=null;}
+ }
+ static DataSnapshot haSnapshot(JSONObject fields,JSONObject caps){
+  DataSnapshot out=new DataSnapshot();
+  for(String k:VehicleWidgets.KEYS){JSONObject field=fields.optJSONObject(k);out.values.put(k,RakApiVehicle.value(k,field));out.units.put(k,RakApiVehicle.unit(field));}
+  for(String key:WidgetCommand.KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key)))out.commands.add(key);
+  out.stale=!"on".equals(out.values.get("connection"));return out;
+ }
+ static DataSnapshot directSnapshot(DirectCloudModel.Vehicle v,String source){
+  DataSnapshot out=new DataSnapshot();long now=System.currentTimeMillis();
+  for(String k:VehicleWidgets.KEYS)out.values.put(k,WidgetExternal.value(v,k));
+  for(String[] m:TecelModel.SENSORS)out.units.put(m[0],m[2]);
+  out.commands.addAll(v.commands);out.engine=WidgetExternal.engine(v);out.remote=WidgetExternal.remote(v);out.activity=v.activity;
+  out.guardAt=WidgetExternal.known(out.values.get("guard"))?now:0;out.rpmAt=WidgetExternal.known(out.engine)?now:0;out.connectionAt=WidgetExternal.known(out.values.get("connection"))?now:0;
+  out.stale=!"on".equals(out.values.get("connection"))||!WidgetExternal.fresh(v,source);return out;
+ }
+ static boolean publish(Context c,Route r,DataSnapshot out){
+  synchronized(WidgetCommand.lock){
+   if(!r.current(c))return false;
+   SharedPreferences.Editor ed=cache(c,r.id).edit().putString("identity",r.identity).putString("source",r.source).putString("device",r.device).putLong("received",System.currentTimeMillis()).putBoolean("stale",out.stale).putLong("field_guard_at",out.guardAt).putLong("field_rpm_at",out.rpmAt).putLong("field_connection_at",out.connectionAt).putLong("starline_activity",out.activity).putString("engine_running",out.engine).putString("remote_start",out.remote);
+   for(String k:VehicleWidgets.KEYS){ed.putString(k,out.values.getOrDefault(k,""));ed.putString("unit_"+k,out.units.getOrDefault(k,""));}
+   for(String k:WidgetCommand.KEYS)ed.putString("cmd_"+k,out.commands.contains(k)?k:"");
+   return ed.commit();
+  }
  }
  static final class Busy extends Exception {}
  DataSnapshot tecel(Context c,Route r)throws Exception{
@@ -136,18 +154,16 @@ public final class ProfileWidgetRead extends Worker {
   if(!VehicleProfiles.validId(profile)||ticket==null)return Result.success();
   SharedPreferences p=cache(c,profile);Route r=Route.capture(SecureStorage.prefs(c),profile);
   if(r==null||!r.identity.equals(in.getString("identity")))return Result.success();
-  synchronized(WidgetCommand.lock){if(!valid(c,r,p,ticket,widgetId))return Result.success();p.edit().putString("read_state","reading").apply();}
+  synchronized(WidgetCommand.lock){if(!valid(c,r,p,ticket,widgetId))return Result.success();if(WidgetCommand.busy(c)||WidgetCommand.appCommand.get()){p.edit().putString("read_state","busy").apply();ui.post(()->VehicleWidgets.refresh(c));return Result.success();}activeReads.incrementAndGet();p.edit().putString("read_state","reading").apply();}
   ui.post(()->VehicleWidgets.refresh(c));String state="error";
   try{
    DataSnapshot out="ha".equals(r.source)?ha(c,r):"tecel".equals(r.source)?tecel(c,r):direct(c,r);
    synchronized(WidgetCommand.lock){if(!valid(c,r,p,ticket,widgetId))return Result.success();
-    SharedPreferences.Editor ed=p.edit().putString("identity",r.identity).putString("source",r.source).putString("device",r.device).putLong("received",System.currentTimeMillis()).putBoolean("stale",out.stale).putLong("field_guard_at",out.guardAt).putLong("field_rpm_at",out.rpmAt).putLong("field_connection_at",out.connectionAt).putLong("starline_activity",out.activity).putString("engine_running",out.engine).putString("remote_start",out.remote);
-    for(String k:VehicleWidgets.KEYS){ed.putString(k,out.values.getOrDefault(k,""));ed.putString("unit_"+k,out.units.getOrDefault(k,""));}
-    if(ed.commit())state="success";
+    if(publish(c,r,out))state="success";
    }
   }catch(Busy e){state="busy";}catch(Exception e){state="error";}
   finally{
-   synchronized(WidgetCommand.lock){if(r.current(c)&&ticket.equals(p.getString("read_ticket","")))p.edit().putString("read_state",state).apply();}
+   activeReads.decrementAndGet();synchronized(WidgetCommand.lock){if(r.current(c)&&ticket.equals(p.getString("read_ticket","")))p.edit().putString("read_state",state).apply();}
    ui.post(()->VehicleWidgets.refresh(c));
   }
   return Result.success();
