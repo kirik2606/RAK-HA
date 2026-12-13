@@ -186,7 +186,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(VehicleProfiles.remove(deletion,VehicleProfiles.PRIMARY),"remove archived primary");
         require(!VehicleProfiles.ids(deletion).contains(VehicleProfiles.PRIMARY)&&"synthetic-survivor".equals(deletion.getString("number",""))&&!deletion.contains("metric_slot:ha:1:hero:0"),"primary removed without touching survivor");
         String token=VehicleProfiles.token(deletion);
-        require(VehicleProfiles.remove(deletion,next)&&!VehicleProfiles.current(deletion,token)&&VehicleProfiles.ids(deletion).isEmpty()&&VehicleProfiles.PRIMARY.equals(VehicleProfiles.active(deletion))&&!deletion.contains("number")&&!deletion.contains("metric_slot:profile:"+next+":zont:1:hero:0"),last profile leaves no visible car");
+        require(VehicleProfiles.remove(deletion,next)&&!VehicleProfiles.current(deletion,token)&&VehicleProfiles.ids(deletion).isEmpty()&&VehicleProfiles.PRIMARY.equals(VehicleProfiles.active(deletion))&&!deletion.contains("number")&&!deletion.contains("metric_slot:profile:"+next+":zont:1:hero:0"),"last profile leaves no visible car");
         deletion.edit().clear().commit();
         require(p.getString("metric_slot:ha:"+RakApiVehicle.device(first)+":hero:0","").equals("rpm")&&new ServiceReminders(c,"vehicle:local:").read().stream().anyMatch(x->"Synthetic service".equals(x.name)),"primary local preferences preserved");
         require(!UpdatePolicy.version(AppUpdates.version(c))&&UpdatePolicy.candidate(AppUpdates.version(c)),"RC remains manual only");
