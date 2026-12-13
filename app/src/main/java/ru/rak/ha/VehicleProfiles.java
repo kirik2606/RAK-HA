@@ -93,7 +93,7 @@ final class VehicleProfiles {
   trash.setLayoutParams(new LinearLayout.LayoutParams(a.dp(DesignTokens.TOUCH),a.dp(DesignTokens.TOUCH)));trash.setOnClickListener(v->action.run());return trash;
  }
  static void choose(MainActivity a){
-  if(!allowed(a))return;ArrayList<String> ids=ids(a.prefs);String before=token(a.prefs);LinearLayout list=a.vertical();
+  if(!allowed(a)||drafting(a.prefs))return;ArrayList<String> ids=ids(a.prefs);String before=token(a.prefs);LinearLayout list=a.vertical();
   final android.app.Dialog[] picker=new android.app.Dialog[1];
   for(String id:ids){
    LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setBaselineAligned(false);
@@ -107,7 +107,7 @@ final class VehicleProfiles {
   android.widget.Button manage=a.button("Управление автомобилями",false);list.addView(manage,new LinearLayout.LayoutParams(-1,-2));manage.setOnClickListener(v->{picker[0].dismiss();if(allowed(a)&&current(a.prefs,before))manage(a);});
   picker[0]=new UiDialog(a).setTitle("Выберите автомобиль").setView(list).setNegativeButton("Отмена",null).show();
  }
- static void manage(MainActivity a){if(a.gate==null||a.gate.locked||a.demo()||!LegalScreen.accepted(a.prefs))return;a.base("vehicle_profiles","Автомобили","Отдельные подключения и настройки");a.settingsBack(()->a.settings());
+ static void manage(MainActivity a){if(a.gate==null||a.gate.locked||a.demo()||drafting(a.prefs)||!LegalScreen.accepted(a.prefs))return;a.base("vehicle_profiles","Автомобили","Отдельные подключения и настройки");a.settingsBack(()->a.settings());
   for(String id:ids(a.prefs)){
    a.settingsEntry(label(a.prefs,id),summary(a.prefs,id)+(id.equals(active(a.prefs))?" · выбран":""),R.drawable.ic_nav_car,()->{if(id.equals(active(a.prefs)))a.vehicleSettings();else profileActions(a,id);});
    LinearLayout row=(LinearLayout)a.root.getChildAt(a.root.getChildCount()-1);
@@ -179,7 +179,7 @@ final class VehicleProfiles {
  static void finishDraft(MainActivity a){
   if(!drafting(a.prefs)||!allowed(a))return;
   if(!a.prefs.edit().remove(DRAFT).remove(PREVIOUS).remove("vehicle_setup_source").commit()){a.notice("Не удалось завершить добавление автомобиля");return;}
-  VehicleWidgets.refresh(a);
+  if(a.haConfigured())a.cloud.show();else if(a.smsConfigured())a.controls();a.startUnlocked();VehicleWidgets.refresh(a);
   String id=active(a.prefs);String profile=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setText(label(a.prefs,id));a.styleField(name);
   new UiDialog(a).setTitle("Автомобиль добавлен").setMessage("При желании измените название автомобиля.").setView(name).setPositiveValidator(()->!name.getText().toString().trim().isEmpty()&&name.getText().toString().trim().length()<=80).setPositiveButton("Готово",(d,k)->{
    if(allowed(a)&&current(a.prefs,profile)&&a.prefs.edit().putString(TITLE,name.getText().toString().trim()).commit()){
