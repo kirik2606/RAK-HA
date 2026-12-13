@@ -467,6 +467,31 @@
           "verification": "provider-contract reference; no live end-to-end claim"
         }
       ]
+    },
+    "5.4.0-rc.2": {
+      "version_code": 116,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.1",
+          "revision": "a37a468e91040d02d48f2a2a76bb7d8b20018e88"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.0-rc.1",
+      "backward_compatibility": "Owner-approved full UX candidate; unchanged exact Integration and RAK Car pins, migration from RC1 and 5.3.0; development, not yet validated.",
+      "rak_car": [
+        {
+          "version": "2.0.0-rc.2",
+          "revision": "6fb2188f812fea06f7712879b40bc6a7d8bb1b82",
+          "verification": "provider-contract reference; no live end-to-end claim"
+        }
+      ]
     }
   }
 }
