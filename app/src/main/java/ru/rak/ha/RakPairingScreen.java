@@ -105,7 +105,7 @@ final class RakPairingScreen {
     }
     void show(){
         MainActivity a=a();
-        a.base("cloud_settings","Home Assistant","RAK HA Integration · HTTPS");
+        a.base("cloud_settings","Home Assistant",VehicleProfiles.label(a.prefs,VehicleProfiles.active(a.prefs))+" · HTTPS");
         a.settingsBack(()->OnlineSettings.show(a));ConnectionHelp.attach(a,"ha");
         rebuildOnResume=false;
         scanButton=null;qrPair=null;qrInput=null;qrStatus=null;qrProgress=null;
@@ -147,14 +147,6 @@ final class RakPairingScreen {
         }
         if(pending)pendingCard();else qrCard(configured);
         diagnosticButtons(local,external);
-        int vehicle=a.root.getChildCount();
-        EditText alias=c.field("Название автомобиля","Автомобиль",c.p.getString("cloud_name",""),InputType.TYPE_CLASS_TEXT);
-        button("Сохранить название",false,()->{
-            if(busy.get())return;
-            c.p.edit().putString("cloud_name",alias.getText().toString().trim()).apply();
-            a.banner("Название сохранено","",true);
-        });
-        a.wrapCard(vehicle,"Автомобиль",R.drawable.ic_nav_car);
         if(configured){
             int manage=a.root.getChildCount();
             a.root.addView(a.text("Удаляет сопряжение на телефоне. Для отзыва серверного доступа удалите телефон также в HA.",13,MainActivity.MUTED));
@@ -287,7 +279,7 @@ final class RakPairingScreen {
                 try(RakApiSession s=RakApiSession.connect(a,p)){RakApiProfiles.promote(a,p,s,()->current(g));}
             },()->{
                 dialog.dismiss();code="";DashboardSnapshot.clearSource(a,false);c.resetSource();VehicleWidgets.clear(a);
-                if(VehicleProfiles.drafting(a.prefs))VehicleProfiles.finishDraft(a);else c.show();a.banner("Телефон подключён","Доступ подтверждён в Home Assistant.",true);
+                if(VehicleProfiles.drafting(a.prefs))VehicleProfiles.finishDraft(a);else if(a.settingsTrail.contains("online_settings"))a.returnToSettings("online_settings");else c.show();a.banner("Телефон подключён","Доступ подтверждён в Home Assistant.",true);
             },status,progress,()->{dialog.setCancelable(true);close.setEnabled(true);copy.setEnabled(true);});
         });
     }

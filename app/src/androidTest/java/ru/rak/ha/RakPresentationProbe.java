@@ -59,10 +59,13 @@ final class RakPresentationProbe {
         if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++){View found=findText(group.getChildAt(i),text);if(found!=null)return found;}}
         return null;
     }
-    private static void pressOnlinePicker(MainActivity a){
+    private static void assertOnlineScope(MainActivity a){
+        a.vehicleSettings();
         OnlineSettings.show(a);
-        View label=findText(a.root,"Выбрать автомобиль");require(label!=null,"online picker entry");
-        View row=(View)label.getParent().getParent();require(row.performClick(),"open online profile picker");
+        require(findText(a.root,"Выбрать автомобиль")==null,"connection settings must not switch profiles");
+        require(a.handleInternalBack()&&"vehicle_settings".equals(a.page),"connection back returns to vehicle settings");
+        a.cloud.show();
+        require(a.screenTitle.performClick(),"global picker stays on dashboard");
     }
     private static View pickerTrash(MainActivity a,String id){
         View trash=findDescription(activeDialog(a).getWindow().getDecorView(),"Удалить автомобиль "+VehicleProfiles.label(a.prefs,id));require(trash!=null,"picker trash present");return trash;
@@ -147,15 +150,15 @@ final class RakPresentationProbe {
         if(!original.equals(VehicleProfiles.active(p)))VehicleProfiles.switchTo(a,original,null,null);
         require(original.equals(VehicleProfiles.active(p))&&cipher.equals(p.getString("rak_pair_cipher",""))&&RakApiProfiles.configured(p),"original HA preserved");
         a.cloud.pause();
-        // Dashboard title and online settings both expose the same delete action.
+        // Dashboard owns global profile selection; connection settings must not expose it.
         require(a.screenTitle.performClick(),"dashboard profile picker");
         for(String id:VehicleProfiles.ids(p))pickerTrash(a,id);
         pressDialog(a,"Отмена");
-        pressOnlinePicker(a);
+        assertOnlineScope(a);
         String archived=null;for(String id:VehicleProfiles.ids(p))if(!id.equals(original)){archived=id;break;}
-        require(archived!=null,"archived profile for online picker");
+        require(archived!=null,"archived profile for dashboard picker");
         pickerTrash(a,archived).performClick();pressDialog(a,"Удалить");
-        require(!VehicleProfiles.ids(p).contains(archived)&&original.equals(VehicleProfiles.active(p))&&cipher.equals(p.getString("rak_pair_cipher","")),"online picker archived deletion isolated");
+        require(!VehicleProfiles.ids(p).contains(archived)&&original.equals(VehicleProfiles.active(p))&&cipher.equals(p.getString("rak_pair_cipher","")),"dashboard picker archived deletion isolated");
         pressDialog(a,"Отмена");
         VehicleProfiles.manage(a);
         for(String id:new java.util.ArrayList<>(VehicleProfiles.ids(p)))if(!id.equals(original)){

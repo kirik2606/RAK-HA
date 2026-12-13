@@ -146,7 +146,7 @@ final class VehicleProfiles {
   if(!ok){a.notice("Не удалось удалить автомобиль");if(selected){a.restoreScreen();a.startUnlocked();}return;}
   VehicleWidgets.refresh(a);
   if(cancelledDraft){a.settingsTrail.clear();a.restoreScreen();a.startUnlocked();return;}
-  if(picker){if(selected)a.restoreScreen();else if("online_settings".equals(a.page))OnlineSettings.show(a);if(selected)a.startUnlocked();choose(a);}
+  if(picker){if(selected)a.restoreScreen();if(selected)a.startUnlocked();choose(a);}
   else{manage(a);if(selected)a.startUnlocked();}
  }
  static void profileActions(MainActivity a,String id){
@@ -163,7 +163,7 @@ final class VehicleProfiles {
   EditText name=new EditText(a);name.setSingleLine(true);name.setText(label(a.prefs,id));a.styleField(name);
   new UiDialog(a).setTitle("Название автомобиля").setView(name).setNegativeButton("Отмена",null).setPositiveValidator(()->!name.getText().toString().trim().isEmpty()&&name.getText().toString().trim().length()<=80).setPositiveButton("Сохранить",(d,k)->{
    if(!allowed(a)||!current(a.prefs,before)||!ids(a.prefs).contains(id))return;String n=name.getText().toString().trim();
-   if(a.prefs.edit().putString(key(a.prefs,id,TITLE),n).commit())done.run();else a.notice("Не удалось сохранить название");
+   if(a.prefs.edit().putString(key(a.prefs,id,TITLE),n).commit()){VehicleWidgets.refresh(a);done.run();}else a.notice("Не удалось сохранить название");
   }).show();
  }
  static final String[] SETUP_SOURCES={"ha","tecel","pandora","starline","zont","sms"};

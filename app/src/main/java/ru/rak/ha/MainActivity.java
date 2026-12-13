@@ -142,6 +142,12 @@ public class MainActivity extends Activity {
  // Android 13+ routes both edge gestures and system back buttons through this callback.
  Object systemBackCallback;
  final ArrayDeque<String> settingsTrail=new ArrayDeque<>();boolean returningSettings,restoreExternalOnResume;String settingsProvider="";
+ // Completing an edit must unwind, not append a second copy of its parent.
+ void returnToSettings(String target){
+  while(!settingsTrail.isEmpty()&&!target.equals(settingsTrail.peekLast()))settingsTrail.removeLast();
+  if(!settingsTrail.isEmpty())settingsTrail.removeLast();
+  returningSettings=true;try{restorePage=target;restoreScreen();}finally{returningSettings=false;}
+ }
  boolean isSettingsChild(String id){return "external_settings".equals(id)||"vehicle_profiles".equals(id)||"cloud_settings".equals(id)||"sms_settings".equals(id)||"security".equals(id)||"updates".equals(id)||"online_settings".equals(id)||"tecel_settings".equals(id)||"legal".equals(id)||"appearance".equals(id)||"command_settings".equals(id)||"about".equals(id)||"vehicle_settings".equals(id)||"support".equals(id)||"widgets_help".equals(id)||"sensor_settings".equals(id);}
  boolean mainTabAvailable(String id){return "cloud".equals(id)?haConfigured():("controls".equals(id)||"inbox".equals(id))&&smsConfigured();}
  String settingsReturnPage(){if(mainTabAvailable(lastMainPage))return lastMainPage;return haConfigured()?"cloud":smsConfigured()?"controls":"";}
@@ -272,7 +278,7 @@ public class MainActivity extends Activity {
   base("vehicle_settings",VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),vehicleConnectionSummary());
   int from=root.getChildCount();
   settingsEntry("Название автомобиля",VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),R.drawable.ic_nav_car,()->VehicleProfiles.rename(this,VehicleProfiles.active(prefs),()->vehicleSettings()));
-  settingsEntry("Онлайн-подключение",OnlineSettings.name(prefs)+(haConfigured()?" · сохранено":" · не настроено"),R.drawable.ic_signal,()->OnlineSettings.show(this));
+  settingsEntry("Онлайн-подключение",haConfigured()?OnlineSettings.name(prefs)+" · сохранено":"Без онлайн-подключения",R.drawable.ic_signal,()->OnlineSettings.show(this));
   settingsEntry("SMS-управление",smsConfigured()?SmsProtocol.name(SmsProfile.model(prefs))+" · настроено":"Дополнительный канал или SMS без интернета · не настроено",R.drawable.ic_nav_sms,()->smsSettings());
   settingsEntry("Управление командами","Подтверждение и удержание",R.drawable.ic_lock,()->commandSettings());groupSettings(from);
   if(haConfigured()){
@@ -397,7 +403,7 @@ public class MainActivity extends Activity {
    if(SmsProtocol.commands(model[0]).length==0){notice("Выберите модель с подтверждёнными SMS-командами");return;}
    boolean usePassword=passwordMode.isChecked();boolean same=SmsProfile.model(prefs).equals(model[0])&&SmsProfile.password(prefs)==usePassword&&prefs.contains("cipher")&&prefs.contains("iv");
    if(!usePassword)p="";if(usePassword&&!(p.isEmpty()&&same)&&!SmsProtocol.validPassword(model[0],true,p)){pin.setError("Проверьте код доступа по инструкции");return;}
-   try{boolean initial=firstSetup();SharedPreferences.Editor e=prefs.edit().putString("number",n).putBoolean("legacy",SmsProtocol.TEC.equals(model[0])&&legacy.isChecked()).putString(SmsProfile.MODEL,model[0]).putBoolean(SmsProfile.PASSWORD,usePassword).putBoolean("onboarding_seen",true);if(!p.isEmpty()||!same)savePin(e,p);if(SmsSenderName.same(n,smsDraftNumber)&&!SmsSenderName.clean(smsDraftName).isEmpty())e.putString("sms_contact_number",n).putString("sms_contact_name",SmsSenderName.clean(smsDraftName));else e.remove("sms_contact_number").remove("sms_contact_name");if(!e.commit())throw new IllegalStateException();SecureStorage.cleanup(this);VehicleWidgets.refresh(this);pin.setText("");pickedSmsNumber="";pickedSmsName="";if(resumed&&!VehicleProfiles.drafting(prefs))observe();if(VehicleProfiles.drafting(prefs)){VehicleProfiles.finishDraft(this);}else if(initial||demoSetupPending())controls();else settings();banner("Настройки SMS сохранены","",true);}catch(Exception ex){notice(SecureStorage.needsAuth(ex)?SecureStorage.error(ex):"Не удалось сохранить код");}
+   try{boolean initial=firstSetup()||demoSetupPending()||settingsTrail.contains("onboarding");SharedPreferences.Editor e=prefs.edit().putString("number",n).putBoolean("legacy",SmsProtocol.TEC.equals(model[0])&&legacy.isChecked()).putString(SmsProfile.MODEL,model[0]).putBoolean(SmsProfile.PASSWORD,usePassword).putBoolean("onboarding_seen",true);if(!p.isEmpty()||!same)savePin(e,p);if(SmsSenderName.same(n,smsDraftNumber)&&!SmsSenderName.clean(smsDraftName).isEmpty())e.putString("sms_contact_number",n).putString("sms_contact_name",SmsSenderName.clean(smsDraftName));else e.remove("sms_contact_number").remove("sms_contact_name");if(!e.commit())throw new IllegalStateException();SecureStorage.cleanup(this);VehicleWidgets.refresh(this);pin.setText("");pickedSmsNumber="";pickedSmsName="";if(resumed&&!VehicleProfiles.drafting(prefs))observe();if(VehicleProfiles.drafting(prefs)){VehicleProfiles.finishDraft(this);}else if(initial)controls();else returnToSettings("vehicle_settings");banner("Настройки SMS сохранены","",true);}catch(Exception ex){notice(SecureStorage.needsAuth(ex)?SecureStorage.error(ex):"Не удалось сохранить код");}
   });
   root.addView(save);if(prefs.contains("cipher")||prefs.contains("number")){from=root.getChildCount();Button clear=destructive("Удалить настройки SMS");root.addView(clear);clear.setOnClickListener(v->new UiDialog(this).setTitle("Удалить номер и код?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{if(!prefs.edit().remove("number").remove("cipher").remove("iv").remove("legacy").remove(SmsProfile.MODEL).remove(SmsProfile.PASSWORD).remove("sms_contact_number").remove("sms_contact_name").commit()){notice("Не удалось удалить настройки");return;}SecureStorage.delete(this,SecureStorage.Kind.SMS);VehicleWidgets.refresh(this);pickedSmsNumber="";pickedSmsName="";smsSettings();}).show());
   wrapCard(from,"Управление подключением",R.drawable.ic_nav_settings);}
@@ -423,7 +429,8 @@ public class MainActivity extends Activity {
  SmsManager.getDefault().sendTextMessage(n,null,body,pi,null);
  }catch(Exception e){notice(SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired?SecureStorage.error(e):"Ошибка. Проверьте GSM-код, разрешение SMS и SIM.");}}
  void showInbox(){
-  if(!smsConfigured()){settings();return;}base("inbox","Входящие",demo()?"Деморежим · имитация SMS":"Только SMS от номера сигнализации");
+  if(!smsConfigured()){settings();return;}base("inbox","Входящие",demo()?"Деморежим · имитация SMS":VehicleProfiles.label(prefs,VehicleProfiles.active(prefs))+" · SMS сигнализации");
+  if(!demo()){screenTitle.setFocusable(true);screenTitle.setCompoundDrawablesWithIntrinsicBounds(0,0,R.drawable.ic_chevron_down,0);screenTitle.setContentDescription("Входящие · выбрать автомобиль");screenTitle.setOnClickListener(v->VehicleProfiles.choose(this));}
   if(demo()){Button example=button("Имитировать входящее SMS",false);root.addView(example);example.setOnClickListener(v->{String raw="Команда 835 выполнена.";DemoSession.inbox.add(0,raw);if(DemoSession.inbox.size()>100)DemoSession.inbox.remove(100);loadInbox();smsNotice(raw);});inbox=vertical();root.addView(inbox);loadInbox();return;}
   Button b=button(granted(Manifest.permission.READ_SMS)?"Обновить сообщения":"Разрешить чтение SMS",false);root.addView(b);
   b.setOnClickListener(v->{if(!granted(Manifest.permission.READ_SMS))requestPermissions(new String[]{Manifest.permission.READ_SMS},12);else{loadInbox();MotionUi.state(b);}});
