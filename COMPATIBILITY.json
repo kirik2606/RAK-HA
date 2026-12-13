@@ -517,6 +517,31 @@
           "verification": "provider-contract reference; no live end-to-end claim"
         }
       ]
+    },
+    "5.4.0": {
+      "version_code": 118,
+      "channel": "stable",
+      "integration": [
+        {
+          "version": "2.0.1",
+          "revision": "a37a468e91040d02d48f2a2a76bb7d8b20018e88"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.0-rc.3",
+      "backward_compatibility": "Owner accepted the published RC3 on device on 2026-12-13. Stable promotion of exact RC3 functionality; signed upgrades from RC3 and stable 5.3.0 across API 29/35/36/37. Exact Integration 2.0.1 and RAK Car provider-contract pins unchanged. No live end-to-end vehicle claim.",
+      "rak_car": [
+        {
+          "version": "2.0.0-rc.2",
+          "revision": "6fb2188f812fea06f7712879b40bc6a7d8bb1b82",
+          "verification": "provider-contract reference; no live end-to-end claim"
+        }
+      ]
     }
   }
 }
