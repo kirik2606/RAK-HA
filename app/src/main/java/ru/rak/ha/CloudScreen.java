@@ -120,7 +120,7 @@ final class CloudScreen {
   if(!a.haConfigured()){a.settings();return;}if(a.gate!=null&&a.gate.locked)return;
   a.base("cloud","Автомобиль","");attached=true;all=true;
   name=a.screenTitle;status=a.screenSubtitle;if(!a.demo()&&!VehicleProfiles.drafting(p)){name.setFocusable(true);name.setOnClickListener(v->VehicleProfiles.choose(a));name.setCompoundDrawablesWithIntrinsicBounds(0,0,R.drawable.ic_chevron_down,0);}
-  boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();panes.onRefresh=()->manualUpdate();LinearLayout left=panes.controls,right=panes.sensors;if(a.demo())a.demoCard(left);if(VehicleProfiles.drafting(p)){Button cancel=a.button("Отменить добавление",false);left.addView(cancel);cancel.setOnClickListener(v->a.handleInternalBack());}
+  boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();panes.onRefresh=()->manualUpdate();LinearLayout left=panes.controls,right=panes.sensors;if(a.demo())a.demoCard(left);if(VehicleProfiles.drafting(p)){draftFinish=a.button("Завершить подключение",true);draftFinish.setEnabled(false);left.addView(draftFinish);draftFinish.setOnClickListener(v->{if(ready&&!selected.isEmpty()&&devices.containsKey(selected))VehicleProfiles.finishDraft(a);});Button cancel=a.button("Отменить добавление",false);left.addView(cancel);cancel.setOnClickListener(v->a.handleInternalBack());}else draftFinish=null;
   connectionProgress=new android.widget.ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);connectionProgress.setIndeterminate(true);connectionProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));connectionProgress.setVisibility(View.GONE);left.addView(connectionProgress,new LinearLayout.LayoutParams(-1,a.dp(4)));
   hero=new SwipeCard(a,delta->{metricsPage=!metricsPage;updateHeroDots();});hero.setBackground(a.panel(MainActivity.PANEL,DesignTokens.HERO));hero.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));left.addView(hero,new LinearLayout.LayoutParams(-1,-2));
   heroCar=a.vertical();hero.addView(heroCar);
@@ -398,8 +398,32 @@ final class CloudScreen {
   return p.getStringSet(visibilityPref(),Collections.emptySet()).contains(id)
     ||ready&&p.getBoolean(visibilityPref()+":hide_missing",false)&&missingSensor(e);
  }
+ boolean metricSettingsOpen(){return a.cloud==this&&a.resumed&&a.gate!=null&&!a.gate.locked&&!VehicleProfiles.drafting(p)&&((attached&&"cloud".equals(a.page))||"sensor_settings".equals(a.page));}
+ void metricSettingsChanged(){if("sensor_settings".equals(a.page))sensorSettings();else render();}
+ void sensorSettings(){
+  if(!a.haConfigured()||a.gate.locked||VehicleProfiles.drafting(p))return;
+  a.base("sensor_settings","Датчики и главный экран",VehicleProfiles.label(p,VehicleProfiles.active(p)));
+  a.root.addView(a.text("Показатели на схеме и карточках можно менять здесь или удержанием на главном экране. Недоступные данные не означают, что датчик отсутствует.",14,MainActivity.MUTED));
+  if(selected.isEmpty()){a.root.addView(a.text("Сначала подключитесь и выберите автомобиль.",15,MainActivity.WARN));return;}
+  if(metricStale())a.root.addView(a.text("Нет свежих данных · доступны сохранённые настройки и известные датчики.",13,MainActivity.MUTED));
+  for(int group=0;group<2;group++){final boolean car=group==0;int count=car?CAR_DEFAULTS.length:HERO_COUNT;
+   a.section(car?"Схема автомобиля":"Карточки показателей");int from=a.root.getChildCount();
+   for(int i=0;i<count;i++){final int index=i;String key=slotKey(car,i);JSONObject e=slotEntity(key);
+    String value=slotValue(key,false),hint=value+(e==null||displayStale(e.optString("entity_id"))?" · неактуально":"");
+    a.settingsEntry((i+1)+". "+slotLabel(key,false),hint,slotIcon(key),()->pickSlot(car,index));
+   }a.groupSettings(from);
+  }
+  if(sensorInventoryPresentation())a.settingsEntry("Видимость датчиков","Показатели в расширенном списке",R.drawable.ic_gauge,()->sensorVisibility());
+  a.settingsEntry("Восстановить стандартные показатели","Только схема и шесть карточек этого автомобиля",R.drawable.ic_nav_settings,()->{
+   String scope=metricScope(),profile=VehicleProfiles.token(p);
+   new UiDialog(a).setTitle("Восстановить показатели?").setMessage("Настройки других автомобилей и видимость датчиков сохранятся.").setNegativeButton("Отмена",null).setPositiveButton("Восстановить",(d,k)->{
+    if(!metricSettingsOpen()||!scope.equals(metricScope())||!VehicleProfiles.current(p,profile))return;
+    SharedPreferences.Editor ed=p.edit();for(int i=0;i<CAR_DEFAULTS.length;i++)ed.remove(slotPref(true,i));for(int i=0;i<HERO_COUNT;i++)ed.remove(slotPref(false,i));ed.apply();metricSettingsChanged();
+   }).show();
+  });
+ }
  void sensorVisibility(){
-  if(!sensorInventoryPresentation()||!attached||!a.resumed||a.gate.locked)return;
+  if(!sensorInventoryPresentation()||!metricSettingsOpen())return;
   String scope=metricScope(),pref=visibilityPref();Set<String> hidden=hiddenSensors();
   ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();
   if(rakPresentation()){
@@ -417,9 +441,9 @@ final class CloudScreen {
   new UiDialog(a).setTitle("Датчики автомобиля").setMessage("Включённые датчики показываются в списке. Временное отсутствие показаний не означает отсутствие оборудования. Настройка не отключает чтение, карту, виджеты или защиту команд.")
    .setMultiChoiceItems(labels.toArray(new String[0]),checked,(d,i,on)->checked[i]=on)
    .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,k)->{
-    if(!attached||!a.resumed||a.gate.locked||!scope.equals(metricScope()))return;
+    if(!metricSettingsOpen()||!scope.equals(metricScope()))return;
     Set<String> next=new HashSet<>(hidden);for(int i=0;i<ids.size();i++){next.remove(ids.get(i));if(!checked[i+1])next.add(ids.get(i));}
-    p.edit().putStringSet(pref,next).putBoolean(pref+":hide_missing",checked[0]).apply();render();
+    p.edit().putStringSet(pref,next).putBoolean(pref+":hide_missing",checked[0]).apply();metricSettingsChanged();
    }).show();
  }
  String slotPref(boolean car,int i){return "metric_slot:"+metricScope()+(car?"car:":"hero:")+i;}
@@ -441,8 +465,27 @@ final class CloudScreen {
   if(compact&&m!=null&&"sensor".equals(m[3])){int index="battery_voltage".equals(key)?0:Arrays.asList("rpm","speed","temperature","outside_temperature","engine_temperature","fuel_level","odometer","gsm_level","satellites").contains(key)?1:-1;if(index>=0){String formatted=VehicleWidgets.formatMetric(s.optString("state",""),s.optJSONObject("attributes")==null?"":s.optJSONObject("attributes").optString("unit_of_measurement",""),index);if(!formatted.isEmpty())return formatted;}}
   return dashboardValue(e,s,m);
  }
- void pickSlot(boolean car,int index){if(!attached||!a.resumed||a.gate==null||a.gate.locked||!"cloud".equals(a.page)||index<0||index>=(car?CAR_DEFAULTS.length:HERO_COUNT))return;ArrayList<String> keys=slotOptions();if(keys.isEmpty()&&!p.contains(slotPref(car,index))){a.notice("Дождитесь списка датчиков автомобиля");return;}String scope=metricScope(),pref=slotPref(car,index),current=slotKey(car,index);ArrayList<String> labels=new ArrayList<>();for(String key:keys)labels.add((key.equals(current)?"✓  ":"")+slotLabel(key,false)+" · "+slotValue(key,false));labels.add("По умолчанию");
-  new UiDialog(a).setTitle("Выберите датчик").setItems(labels.toArray(new String[0]),(dialog,k)->{if(!attached||!a.resumed||a.gate.locked||!scope.equals(metricScope()))return;if(k==keys.size())p.edit().remove(pref).apply();else if(slotEntity(keys.get(k))!=null)p.edit().putString(pref,keys.get(k)).apply();else return;render();}).setNegativeButton("Отмена",null).show();
+ void pickSlot(boolean car,int index){
+  if(!metricSettingsOpen()||index<0||index>=(car?CAR_DEFAULTS.length:HERO_COUNT))return;
+  ArrayList<String> keys=slotOptions();if(keys.isEmpty()&&!p.contains(slotPref(car,index))){a.notice("Дождитесь списка датчиков автомобиля");return;}
+  String scope=metricScope(),profile=VehicleProfiles.token(p),pref=slotPref(car,index),current=slotKey(car,index);
+  LinearLayout body=a.vertical();EditText search=new EditText(a);search.setSingleLine(true);search.setHint("Поиск датчика");a.styleField(search);body.addView(search);
+  LinearLayout results=a.vertical();body.addView(results);final android.app.Dialog[] dialog={null};
+  java.util.function.Consumer<String> choose=key->{
+   if(!metricSettingsOpen()||!scope.equals(metricScope())||!VehicleProfiles.current(p,profile))return;
+   if(key==null)p.edit().remove(pref).apply();else if(slotEntity(key)!=null)p.edit().putString(pref,key).apply();else{a.notice("Датчик сейчас недоступен");return;}
+   if(dialog[0]!=null)dialog[0].dismiss();metricSettingsChanged();
+  };
+  Runnable filter=()->{
+   results.removeAllViews();String query=search.getText().toString().trim().toLowerCase(Locale.ROOT);
+   Button reset=a.button("По умолчанию",false);results.addView(reset);reset.setOnClickListener(v->choose.accept(null));int visible=0;
+   for(String key:keys){String label=slotLabel(key,false);if(!query.isEmpty()&&!label.toLowerCase(Locale.ROOT).contains(query)&&!key.toLowerCase(Locale.ROOT).contains(query))continue;
+    JSONObject entity=slotEntity(key);String value=slotValue(key,false);Button item=a.button((key.equals(current)?"✓  ":"")+label+" · "+value+(entity==null||displayStale(entity.optString("entity_id"))?" · неактуально":""),false);
+    results.addView(item);item.setOnClickListener(v->choose.accept(key));visible++;
+   }if(visible==0)results.addView(a.text("Нет подходящих датчиков",14,MainActivity.MUTED));
+  };
+  search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence t,int a,int c,int f){}public void onTextChanged(CharSequence t,int a,int b,int c){filter.run();}public void afterTextChanged(android.text.Editable e){}});
+  filter.run();dialog[0]=new UiDialog(a).setTitle("Выберите датчик").setView(body).setNegativeButton("Отмена",null).show();
  }
  void pickCarSlot(){String[] names=new String[4];for(int i=0;i<4;i++)names[i]=slotLabel(slotKey(true,i),false);new UiDialog(a).setTitle("Показатель автомобиля").setItems(names,(d,i)->pickSlot(true,i)).setNegativeButton("Отмена",null).show();}
  void renderCarMetrics(){String[] values=new String[4],labels=new String[4];int[] icons=new int[4];boolean[] muted=new boolean[4];for(int i=0;i<4;i++){String key=slotKey(true,i);values[i]=slotValue(key,true);labels[i]=slotLabel(key,true);icons[i]=slotIcon(key);JSONObject e=slotEntity(key);muted[i]="—".equals(values[i])||e==null||displayStale(e.optString("entity_id"));}diagram.customMetrics(values,labels,icons,muted);}
@@ -482,8 +525,9 @@ final class CloudScreen {
   if(doorsCached)summary="";String note=offline?"Последние показания":cached.isEmpty()?"":"Последние показания: "+android.text.TextUtils.join(", ",new LinkedHashSet<>(cached));
   String shown=summary.isEmpty()?note:note.isEmpty()?summary:summary+" · "+note;doorSummary.setText(shown);doorSummary.setVisibility(shown.isEmpty()?View.GONE:View.VISIBLE);doorSummary.setTextColor(!note.isEmpty()?neutral:open.isEmpty()?(known==6?good:neutral):amber);
  }
+ Button draftFinish;
  void render(){
-  if(!attached||data==null||actions==null)return;if(VehicleProfiles.drafting(p)&&ready&&!selected.isEmpty()&&devices.containsKey(selected)){final String profile=VehicleProfiles.token(p);ui.post(()->{if(a.cloud==this&&a.resumed&&VehicleProfiles.current(p,profile)&&VehicleProfiles.drafting(p))VehicleProfiles.finishDraft(a);});}syncDisplay();serviceOdometer();if(history!=null&&!history.valid())closeHistory();if(serviceScreen!=null&&!serviceScreen.valid()){serviceScreen.close();serviceScreen=null;}String alias=a.demo()?"":p.getString(VehicleProfiles.TITLE,p.getString(OnlineSettings.external(p)?"external_name":OnlineSettings.direct(p)?"tecel_name":"cloud_name",""));name.setText(alias.isEmpty()?display(selected):alias);if(!a.demo())name.setContentDescription(name.getText()+" · выбрать автомобиль");
+  if(!attached||data==null||actions==null)return;if(draftFinish!=null)draftFinish.setEnabled(VehicleProfiles.drafting(p)&&ready&&!selected.isEmpty()&&devices.containsKey(selected));syncDisplay();serviceOdometer();if(history!=null&&!history.valid())closeHistory();if(serviceScreen!=null&&!serviceScreen.valid()){serviceScreen.close();serviceScreen=null;}String alias=a.demo()?"":p.getString(VehicleProfiles.TITLE,p.getString(OnlineSettings.external(p)?"external_name":OnlineSettings.direct(p)?"tecel_name":"cloud_name",""));name.setText(alias.isEmpty()?display(selected):alias);if(!a.demo())name.setContentDescription(name.getText()+" · выбрать автомобиль");
   String connection=stateOf("binary_sensor","connection");String carLink="on".equals(connection)?"Автомобиль на связи":"off".equals(connection)?"Автомобиль не на связи":"";
   long shownTime=last>0?last:snapshot.time;String time=shownTime>0?new java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date(shownTime)):"";String link=ready?((OnlineSettings.direct(p)&&(!tecelFresh()||cars().isEmpty()))?message:"on".equals(connection)?"На связи":"off".equals(connection)?"Авто офлайн":"Связь не подтверждена"):message;
   if(ready&&!a.demo()&&!OnlineSettings.direct(p)&&!RakApiVehicle.available(rakCaps,"vehicle_data_available"))link="HA подключён · чтение автомобиля недоступно";
