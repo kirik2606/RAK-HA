@@ -164,8 +164,8 @@ final class VehicleProfiles {
    if(a.prefs.edit().putString(key(a.prefs,id,TITLE),n).commit())done.run();else a.notice("Не удалось сохранить название");
   }).show();
  }
- static final String[] SETUP_SOURCES={"ha","tecel","pandora","starline","zont","sms"};
- static final String[] SETUP_LABELS={"Home Assistant · рекомендуется","Призрак (Tecel) · экспериментально","Pandora · экспериментально","StarLine · экспериментально","ZONT · экспериментально","SMS · без онлайн-подключения"};
+ static final String[] SETUP_SOURCES={"ha","tecel","pandora","starline","zont"};
+ static final String[] SETUP_LABELS={"Home Assistant · рекомендуется","Призрак (Tecel) · экспериментально","Pandora · экспериментально","StarLine · экспериментально","ZONT · экспериментально"};
  static void add(MainActivity a){
   if(!allowed(a)||drafting(a.prefs))return;
   if(ids(a.prefs).size()>=LIMIT){a.notice("Достигнут лимит автомобилей");return;}
@@ -181,12 +181,14 @@ final class VehicleProfiles {
   if(!a.prefs.edit().remove(DRAFT).remove(PREVIOUS).remove("vehicle_setup_source").commit()){a.notice("Не удалось завершить добавление автомобиля");return;}
   if(a.haConfigured())a.cloud.show();else if(a.smsConfigured())a.controls();a.startUnlocked();VehicleWidgets.refresh(a);
   String id=active(a.prefs);String profile=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setText(label(a.prefs,id));a.styleField(name);
-  new UiDialog(a).setTitle("Автомобиль добавлен").setMessage("При желании измените название автомобиля.").setView(name).setPositiveValidator(()->!name.getText().toString().trim().isEmpty()&&name.getText().toString().trim().length()<=80).setPositiveButton("Готово",(d,k)->{
+  new UiDialog(a).setTitle("Автомобиль добавлен").setMessage("При желании измените название автомобиля. SMS можно настроить отдельно в параметрах этого автомобиля.").setView(name).setPositiveValidator(()->!name.getText().toString().trim().isEmpty()&&name.getText().toString().trim().length()<=80).setPositiveButton("Готово",(d,k)->{
    if(allowed(a)&&current(a.prefs,profile)&&a.prefs.edit().putString(TITLE,name.getText().toString().trim()).commit()){
     if(a.haConfigured())a.cloud.queue();else if(a.smsConfigured())a.controls();
+    offerSms(a,profile);
    }
-  }).setNegativeButton("Оставить название",null).show();
+  }).setNegativeButton("Оставить название",(d,k)->offerSms(a,profile)).show();
  }
+ static void offerSms(MainActivity a,String profile){if(!allowed(a)||!current(a.prefs,profile)||a.smsConfigured())return;new UiDialog(a).setTitle("Дополнительное SMS-управление").setMessage("Настройте SMS для этого автомобиля, если сигнализация поддерживает такие команды. Онлайн-подключение сохраняется; автоматической отправки SMS нет.").setNegativeButton("Позже",null).setPositiveButton("Настроить",(d,k)->{if(allowed(a)&&current(a.prefs,profile)){a.vehicleSettings();a.smsSettings();}}).show();}
  static void switchTo(MainActivity a,String target,String name,String source){switchTo(a,target,name,source,false);}
  static void switchTo(MainActivity a,String target,String name,String source,boolean draft){
   if(drafting(a.prefs)){a.notice("Сначала завершите или отмените добавление автомобиля");return;}
