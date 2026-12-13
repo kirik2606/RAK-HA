@@ -206,7 +206,7 @@ final class VehicleProfiles {
  static void finishDraft(MainActivity a){
   if(!drafting(a.prefs)||!allowed(a)||!draftVerified(a)||a.draftFinishDialog!=null&&a.draftFinishDialog.isShowing())return;
   String id=active(a.prefs),profile=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setText(label(a.prefs,id));a.styleField(name);
-  android.app.Dialog dialog=new UiDialog(a).setTitle("Название нового автомобиля").setMessage("Подключение проверено. Название будет использоваться во всех разделах и виджетах.").setView(name).setPositiveValidator(()->!name.getText().toString().trim().isEmpty()&&name.getText().toString().trim().length()<=80).setPositiveButton("Готово",(d,k)->completeDraft(a,profile,name.getText().toString().trim())).setNegativeButton("Оставить название",(d,k)->completeDraft(a,profile,label(a.prefs,id))).show();
+  android.app.Dialog dialog=new UiDialog(a).setTitle("Название нового автомобиля").setMessage("Подключение проверено. Название будет использоваться во всех разделах и виджетах.").setView(name).setPositiveValidator(()->!name.getText().toString().trim().isEmpty()&&name.getText().toString().trim().length()<=80).setPositiveButton("Готово",(d,k)->completeDraft(a,profile,name.getText().toString().trim())).setNegativeButton("Отменить добавление",(d,k)->new UiDialog(a).setTitle("Отменить добавление автомобиля?").setMessage("Незавершённый профиль будет удалён.").setNegativeButton("Продолжить настройку",(x,y)->finishDraft(a)).setPositiveButton("Отменить",(x,y)->cancelDraft(a)).show()).show();
   a.draftFinishDialog=dialog;
   dialog.setCanceledOnTouchOutside(false);dialog.setCancelable(false);
   dialog.setOnDismissListener(d->{a.dialogs.remove(dialog);if(a.draftFinishDialog==dialog)a.draftFinishDialog=null;});

@@ -44,11 +44,11 @@ final class WidgetTecel implements TecelClient.Listener {
  static void command(Context c,WidgetCommand.Grant grant,long ticket,Runnable done){new WidgetTecel(c,grant,ticket,done,null).start();}
  static void read(Context c,ReadResult callback){new WidgetTecel(c,null,0,null,callback).start();}
  boolean current(){
-  return VehicleProfiles.current(settings,vehicleProfile)&&!DemoSession.enabled(c)&&OnlineSettings.direct(settings)&&!device.isEmpty()&&device.equals(settings.getString("cloud_device",""))
+  return VehicleProfiles.current(settings,vehicleProfile)&&!DemoSession.enabled(c)&&LegalScreen.accepted(c)&&!VehicleProfiles.drafting(settings)&&"tecel".equals(OnlineSettings.source(settings))&&!device.isEmpty()&&device.equals(settings.getString("cloud_device",""))
     &&!cipher.isEmpty()&&cipher.equals(settings.getString("tecel_cipher",""))&&iv.equals(settings.getString("tecel_iv",""));
  }
  boolean authorized(){
-  return current()&&grant!=null&&grant.verifier.equals(settings.getString("app_pin_mac",""))
+  return current()&&grant!=null&&ticket==WidgetCommand.generation&&grant.foreground.getAsBoolean()&&grant.verifier.equals(settings.getString("app_pin_mac",""))
     &&!((KeyguardManager)c.getSystemService(Context.KEYGUARD_SERVICE)).isDeviceLocked()
     &&!WidgetCommand.appCommand.get()&&SystemClock.elapsedRealtime()<grant.expires;
  }

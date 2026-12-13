@@ -57,7 +57,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         SecureStorage.write(c,ed,SecureStorage.Kind.RAK_PAIR,bytes(stored.toString()));
         require(ed.putString("ha_device",RakApiVehicle.device(paired)).putString("cloud_device",RakApiVehicle.device(paired))
             .putString("cloud_name","Synthetic vehicle").putString("theme_mode","dark").putInt("custom_color",0xff123456)
-            .putBoolean("custom_accent",true).putString("online_source","ha").putInt("legal_revision",7).commit(),"seed preferences");
+            .putBoolean("custom_accent",true).putString("number","+70000000000").putString("online_source","ha").putInt("legal_revision",7).commit(),"seed preferences");
         require(AppUpdates.prefs(c).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit(),"disable updates");
         ServiceReminders.Item item=new ServiceReminders.Item();item.name="Synthetic service";item.date=LocalDate.of(2030,1,1);
         require(new ServiceReminders(c,"vehicle:local:").save(Collections.singletonList(item)),"seed service reminder");

@@ -103,6 +103,7 @@ final class OnlineSettings {
    if(pw.isEmpty()){password.setError("Введите пароль");return;}
    password.setText("");new TecelSetup(a,save,result,l,pw).start();
   }catch(Exception ex){a.notice(SecureStorage.needsAuth(ex)?SecureStorage.error(ex):"Не удалось начать проверку Tecel");}});
+  Button cancel=a.button("Отменить проверку",false);cancel.setOnClickListener(v->{if(a.tecelSetup!=null)a.tecelSetup.cancel(true);});a.root.addView(cancel);
   a.wrapCard(from,"Проверка и сохранение",R.drawable.ic_signal);
  }
 }

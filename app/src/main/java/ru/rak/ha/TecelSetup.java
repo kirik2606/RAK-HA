@@ -45,7 +45,7 @@ final class TecelSetup {
   if("tecel".equals(oldSource)&&!oldDevice.isEmpty()&&!oldDevice.equals(device)){
    fail("Выбран другой автомобиль. Добавьте его отдельным профилем; прежнее подключение сохранено.");return;
   }
-  if(a.haConfigured()&&!"tecel".equals(oldSource)){
+  if(!VehicleProfiles.drafting(a.prefs)&&(a.haConfigured()||a.smsConfigured())&&!"tecel".equals(oldSource)){
    dialog=new UiDialog(a).setTitle("Это тот же автомобиль?").setMessage(VehicleProfiles.label(a.prefs,VehicleProfiles.active(a.prefs))+" → "+name+"\nЗамените источник только для этой же машины. Для другой создайте отдельный профиль.").setNegativeButton("Отмена",(d,k)->cancel(true)).setPositiveButton("Это тот же автомобиль",(d,k)->commit(device,name)).show();
    dialog.setOnCancelListener(d->cancel(true));
   }else commit(device,name);

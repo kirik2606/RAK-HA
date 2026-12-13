@@ -11,7 +11,8 @@ public final class SmsWidget extends AppWidgetProvider {
  static final String STORE="sms_widget_commands",EXTRA="sms_widget_id";
  static final String CMD="sms_widget_cmd:",MODEL="sms_widget_model:";
  static SmsProfile.Config config(Context c,int id){SharedPreferences p=SecureStorage.prefs(c);return SmsProfile.capture(p,WidgetBinding.smsTarget(p,id));}
- static int index(Context c,int id){SmsProfile.Config cfg=config(c,id);if(cfg==null)return -1;SharedPreferences p=SecureStorage.prefs(c),old=c.getSharedPreferences(STORE,0);String code=p.getString(CMD+id,old.getString("cmd_"+id,""));String stored=p.getString(MODEL+id,old.getString("model_"+id,SmsProtocol.TEC));return stored.equals(cfg.model)?SmsProtocol.index(cfg.model,code):-1;}
+ static int index(Context c,int id){return index(c,id,config(c,id));}
+ static int index(Context c,int id,SmsProfile.Config cfg){if(cfg==null)return -1;SharedPreferences p=SecureStorage.prefs(c),old=c.getSharedPreferences(STORE,0);String code=p.getString(CMD+id,old.getString("cmd_"+id,""));String stored=p.getString(MODEL+id,old.getString("model_"+id,SmsProtocol.TEC));return stored.equals(cfg.model)?SmsProtocol.index(cfg.model,code):-1;}
  static boolean configured(Context c,int id){SmsProfile.Config cfg=config(c,id);return !DemoSession.enabled(c)&&LegalScreen.accepted(c)&&cfg!=null&&cfg.ready();}
  static boolean save(Context c,int id,String binding,SmsProfile.Config cfg,String code){
   synchronized(WidgetCommand.lock){
@@ -45,7 +46,7 @@ public final class SmsWidget extends AppWidgetProvider {
  static boolean owns(Context c,int id){return id!=AppWidgetManager.INVALID_APPWIDGET_ID&&new ComponentName(c,SmsWidget.class).equals(AppWidgetManager.getInstance(c).getAppWidgetInfo(id)==null?null:AppWidgetManager.getInstance(c).getAppWidgetInfo(id).provider);}
  static void refresh(Context c){AppWidgetManager m=AppWidgetManager.getInstance(c);for(int id:m.getAppWidgetIds(new ComponentName(c,SmsWidget.class)))draw(c,m,id);}
  static void draw(Context c,AppWidgetManager m,int id){
-  SmsProfile.Config cfg=config(c,id);int i=index(c,id);SmsProtocol.Command entry=i<0||cfg==null?null:SmsProtocol.commands(cfg.model)[i];boolean bindingAllowed=cfg!=null;boolean ok=bindingAllowed&&configured(c,id)&&entry!=null;AppPalette palette=AppPalette.read(c);Bundle size=m.getAppWidgetOptions(id);
+  SmsProfile.Config cfg=config(c,id);int i=index(c,id,cfg);SmsProtocol.Command entry=i<0||cfg==null?null:SmsProtocol.commands(cfg.model)[i];boolean bindingAllowed=cfg!=null;boolean ok=bindingAllowed&&configured(c,id)&&entry!=null;AppPalette palette=AppPalette.read(c);Bundle size=m.getAppWidgetOptions(id);
   int width=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),height=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT);
   int layout=width>=145&&height<100?R.layout.widget_button_wide:height>0&&height<66?R.layout.widget_button_icon:R.layout.widget_button;
   RemoteViews v=new RemoteViews(c.getPackageName(),layout);
