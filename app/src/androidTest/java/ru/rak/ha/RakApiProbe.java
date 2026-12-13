@@ -112,7 +112,10 @@ public final class RakApiProbe extends Instrumentation {
         require(!RakApiProfiles.configured(SecureStorage.prefs(context)));
         require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false)
                 .putBoolean("auto_download",false).commit());
-        require(SecureStorage.prefs(context).edit().putInt("legal_revision",LegalScreen.REVISION).commit());
+        // Diagnostics exercise an existing profile, not the first-car wizard.
+        android.content.SharedPreferences prefs=SecureStorage.prefs(context);
+        String previousTitle=prefs.getString(VehicleProfiles.TITLE,null);
+        require(prefs.edit().putInt("legal_revision",LegalScreen.REVISION).putString(VehicleProfiles.TITLE,"Synthetic diagnostics").commit());
         MainActivity a=(MainActivity)startActivitySync(new android.content.Intent(context,MainActivity.class)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
         java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
@@ -224,6 +227,7 @@ public final class RakApiProbe extends Instrumentation {
             runOnMainSync(a::finish);
             waitForIdleSync();
             if(file.exists())file.delete();
+            android.content.SharedPreferences.Editor restore=prefs.edit();if(previousTitle==null)restore.remove(VehicleProfiles.TITLE);else restore.putString(VehicleProfiles.TITLE,previousTitle);require(restore.commit());
         }
     }
 
