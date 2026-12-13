@@ -164,8 +164,8 @@ final class VehicleProfiles {
    if(a.prefs.edit().putString(key(a.prefs,id,TITLE),n).commit())done.run();else a.notice("Не удалось сохранить название");
   }).show();
  }
- static final String[] SETUP_SOURCES={"ha","tecel","pandora","starline","zont"};
- static final String[] SETUP_LABELS={"Home Assistant · рекомендуется","Призрак (Tecel) · экспериментально","Pandora · экспериментально","StarLine · экспериментально","ZONT · экспериментально"};
+ static final String[] SETUP_SOURCES={"ha","tecel","pandora","starline","zont","sms"};
+ static final String[] SETUP_LABELS={"Home Assistant · рекомендуется","Призрак (Tecel) · экспериментально","Pandora · экспериментально","StarLine · экспериментально","ZONT · экспериментально","Только SMS · без онлайн-подключения"};
  static void add(MainActivity a){
   if(!allowed(a)||drafting(a.prefs))return;
   if(ids(a.prefs).size()>=LIMIT){a.notice("Достигнут лимит автомобилей");return;}
