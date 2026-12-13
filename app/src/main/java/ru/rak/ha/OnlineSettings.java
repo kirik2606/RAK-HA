@@ -42,6 +42,7 @@ final class OnlineSettings {
   boolean source=direct(a.prefs);
   new UiDialog(a).setTitle("Прямое подключение Tecel").setMessage("Это экспериментальный независимый клиент, использующий неофициальный протокол. Поставщик не подтверждал разрешение на использование этого API сторонним приложением. Используйте только свою учётную запись и разрешённый доступ, в личных некоммерческих целях. Соблюдайте условия сервиса. Доступ может быть ограничен или прекращён; не обходите ограничения. Возможны конфликты с другими клиентами. Home Assistant остаётся рекомендуемым режимом. Продолжить?").setView(links).setNegativeButton("Отмена",null).setPositiveButton("Продолжить",(dialog,k)->{if(a.resumed&&!a.gate.locked&&LegalScreen.accepted(a.prefs)&&direct(a.prefs)==source&&canSwitch(a))next.run();}).show();
  }
+ static void startTecelSetup(MainActivity a){confirmTecel(a,()->{if("tecel".equals(source(a.prefs)))tecel(a);else switchSourceNow(a,"tecel");});}
  static void chooseSetup(MainActivity a,boolean direct){if(direct!=direct(a.prefs)){switchSource(a,direct);return;}if(direct)confirmTecel(a,()->tecel(a));else a.cloud.settings();}
  static void switchSource(MainActivity a,boolean direct){if(direct){if(!direct(a.prefs)&&canSwitch(a)){String provider=directProvider(a.prefs);if(external(provider)&&externalSaved(a.prefs))switchSourceNow(a,provider);else if(tecelSaved(a.prefs))confirmTecel(a,()->switchSourceNow(a,"tecel"));else chooseDirect(a);}}else switchSourceNow(a,"ha");}
  static void chooseDirect(MainActivity a){chooseSource(a,false);}
@@ -64,13 +65,13 @@ final class OnlineSettings {
   }catch(Exception e){a.notice("Не удалось сменить источник");}
  }
  static void show(MainActivity a){a.base("online_settings","Онлайн-подключение",VehicleProfiles.label(a.prefs,VehicleProfiles.active(a.prefs)));a.settingsBack(()->a.settings());
-  a.settingsEntry("Выбрать автомобиль","Добавить, выбрать или удалить профиль",R.drawable.ic_nav_car,()->VehicleProfiles.choose(a));
   boolean direct=direct(a.prefs);int from=a.root.getChildCount();
-  a.root.addView(a.text(name(a.prefs),18,MainActivity.TEXT));a.root.addView(a.text(a.haConfigured()?"Настроено":"Не настроено",13,MainActivity.MUTED));a.wrapCard(from,"Активный источник",R.drawable.ic_signal);
+  a.root.addView(a.text(name(a.prefs),18,MainActivity.TEXT));a.root.addView(a.text(a.vehicleConnectionSummary(),13,MainActivity.MUTED));a.wrapCard(from,"Активный источник",R.drawable.ic_signal);
   if(external(a.prefs))a.settingsEntry("Настроить подключение",label(source(a.prefs))+" · учётная запись",R.drawable.ic_signal,()->ExternalSettings.show(a,source(a.prefs)));
   else if(direct)a.settingsEntry("Настроить подключение","Tecel · логин и пароль",R.drawable.ic_signal,()->tecel(a));
   else a.settingsEntry("Настроить подключение","Home Assistant · сопряжение и адреса",R.drawable.ic_signal,()->a.cloud.settings());
   a.settingsEntry("Сменить источник","Home Assistant или прямая сигнализация",R.drawable.ic_nav_car,()->chooseSource(a,true));
+  a.settingsEntry("Проверить подключение","Обновить данные автомобиля без отправки команд",R.drawable.ic_signal,()->{if(!a.haConfigured()){a.notice("Сначала настройте подключение");return;}a.cloud.show();a.cloud.manualUpdate();});
   a.root.addView(a.text("Один активный источник на автомобиль. Для другой машины добавьте отдельный профиль. SMS настраивается отдельно. Прямые подключения экспериментальны; используйте только разрешённый доступ.",13,MainActivity.MUTED));
  }
  static void tecel(MainActivity a){if(!"tecel".equals(source(a.prefs))){show(a);return;}a.base("tecel_settings","Tecel","Экспериментальное подключение");a.settingsBack(()->show(a));ConnectionHelp.attach(a,"tecel");
