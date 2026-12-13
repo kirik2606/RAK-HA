@@ -92,7 +92,7 @@ final class RakApiProfiles {
     static void activateSaved(Context context,java.util.function.BooleanSupplier valid)throws Exception{
         SharedPreferences prefs=SecureStorage.prefs(context);String token=VehicleProfiles.token(prefs),source=OnlineSettings.source(prefs);
         String cipher=prefs.getString(ACTIVE.cipher,""),iv=prefs.getString(ACTIVE.iv,"");
-        if(!valid.getAsBoolean()||!OnlineSettings.direct(prefs))throw new GeneralSecurityException("Source changed");
+        if(!valid.getAsBoolean()||"ha".equals(OnlineSettings.source(prefs)))throw new GeneralSecurityException("Source changed");
         RakApiIdentity.Profile candidate=active(context);if(candidate==null)throw new GeneralSecurityException("No pairing");
         try(RakApiSession session=RakApiSession.connect(context,candidate)){session.capabilities();}
         synchronized(WidgetCommand.lock){synchronized(RakApiProfiles.class){

@@ -33,7 +33,7 @@ final class ProfileRakPairing {
  }
  void select(SharedPreferences.Editor ed,RakApiIdentity.Profile candidate){
   String old=VehicleProfiles.source(prefs,id);
-  if(!"ha".equals(old))ed.putString(key(OnlineSettings.deviceKey(old)),prefs.getString(key("cloud_device"),""));
+  if(!"ha".equals(old)&&OnlineSettings.validSource(old))ed.putString(key(OnlineSettings.deviceKey(old)),prefs.getString(key("cloud_device"),""));
   ed.putString(key(VehicleProfiles.TITLE),VehicleProfiles.label(prefs,id)).putString(key("online_source"),"ha").putString(key("ha_device"),RakApiVehicle.device(candidate)).putString(key("cloud_device"),RakApiVehicle.device(candidate));
  }
  void promote(RakApiIdentity.Profile candidate,RakApiSession session,BooleanSupplier valid)throws Exception{

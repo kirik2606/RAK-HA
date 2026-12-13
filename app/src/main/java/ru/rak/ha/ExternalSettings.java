@@ -17,11 +17,11 @@ final class ExternalSettings {
  static void show(MainActivity a,String provider,String target){if(!OnlineSettings.external(provider)||!VehicleProfiles.allowed(a)||!OnlineSettings.canSwitch(a)||!VehicleProfiles.editable(a.prefs,target))return;new ExternalSettings(a,provider,target);}
  ExternalSettings(MainActivity a,String provider,String target){
   this.a=a;this.provider=provider;profile=VehicleProfiles.token(a.prefs);edit=new ProfileConnectionEdit(a,target);config=ProviderConfig.load(a);a.connectionProfile=target;
-  a.settingsProvider=provider;a.base("external_settings",OnlineSettings.label(provider),VehicleProfiles.label(a.prefs,target)+" · экспериментально");screen=a.root;a.settingsBack(()->OnlineSettings.show(a));ConnectionHelp.attach(a,provider);
+  a.settingsProvider=provider;a.base("external_settings",OnlineSettings.label(provider),VehicleProfiles.label(a.prefs,target)+" · экспериментально");screen=a.root;a.settingsBack(()->OnlineSettings.show(a));ConnectionHelp.attach(a,provider);a.beginConnectionForm("external",target,provider);
   a.root.addView(a.text("Неофициальный независимый клиент. Используйте только свою учётную запись и разрешённые ключи. Команды могут не выполняться; проверяйте состояние автомобиля. При успешном сохранении другое прямое подключение этого профиля будет заменено. HA и SMS не меняются.",14,MainActivity.WARN));
   int from=a.root.getChildCount();login=field("Логин",false);password=field("Пароль",true);
   boolean star="starline".equals(provider),zont="zont".equals(provider);
-  appId=star?field("Свой App ID",false):null;appSecret=star?field("Свой App Secret",true):null;
+  appId=star?field("Свой App ID",false):null;appSecret=star?field("Свой App Secret",true):null;a.connectionForm.attach("login",login);a.connectionForm.secret(password);if(star){a.connectionForm.attach("app_id",appId);a.connectionForm.secret(appSecret);}
   a.root.addView(a.text(star?"Введите App ID и App Secret своего приложения StarLine Open API, а также логин и пароль той же учётной записи. При необходимости сервис запросит CAPTCHA или SMS-код.":zont?"Введите логин и пароль ZONT. Токен запрашивается автоматически.":"Введите логин и пароль Pandora. Токен получается автоматически через экспериментальное подключение, как в HA.",13,MainActivity.MUTED));
   a.wrapCard(from,"Авторизация",R.drawable.ic_signal);
   if(!config.configured(provider))a.root.addView(a.text("В этой сборке отсутствуют данные приложения RAK для производителя. Установите настроенный предрелиз.",13,MainActivity.WARN));

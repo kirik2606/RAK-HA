@@ -17,7 +17,7 @@ final class OnlineSettings {
  static boolean external(String source){return "pandora".equals(source)||"starline".equals(source)||"zont".equals(source);}
  static boolean external(SharedPreferences p){return external(source(p));}
  static boolean direct(SharedPreferences p){return "tecel".equals(source(p))||external(p);}
- static String label(String source){switch(source){case "tecel":return "Tecel";case "pandora":return "Pandora";case "starline":return "StarLine";case "zont":return "ZONT";default:return "Home Assistant";}}
+ static String label(String source){switch(source){case "none":return "Без онлайн-подключения";case "tecel":return "Tecel";case "pandora":return "Pandora";case "starline":return "StarLine";case "zont":return "ZONT";default:return "Home Assistant";}}
  static String directProvider(SharedPreferences p){String v=p.getString("direct_provider",direct(p)?source(p):"tecel");return external(v)?v:"tecel";}
  static String deviceKey(String source){return external(source)?"external_device":"tecel".equals(source)?"tecel_device":"ha_device";}
  static boolean direct(Context c){return direct(c.getSharedPreferences("settings",0));}
@@ -25,7 +25,7 @@ final class OnlineSettings {
  static boolean tecelSaved(SharedPreferences p){return p.contains("tecel_cipher")&&p.contains("tecel_iv");}
  static boolean externalSaved(SharedPreferences p){return p.contains("external_cipher")&&p.contains("external_iv")&&!p.getString("external_device","").isEmpty();}
  static boolean haSaved(SharedPreferences p){return RakApiProfiles.configured(p);}
- static String name(SharedPreferences p){return direct(p)?label(source(p))+" · экспериментально":"Home Assistant";}
+ static String name(SharedPreferences p){return direct(p)?label(source(p))+" · экспериментально":label(source(p));}
  static JSONObject credentials(Context c)throws Exception{byte[] bytes=SecureStorage.read(c,SecureStorage.Kind.TECEL);try{return bytes.length==0?new JSONObject():new JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));}finally{java.util.Arrays.fill(bytes,(byte)0);}}
  static void store(MainActivity a,SharedPreferences.Editor ed,String login,String password)throws Exception{byte[] bytes=new JSONObject().put("login",login).put("password",password).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);SecureStorage.write(a,ed,SecureStorage.Kind.TECEL,bytes);}
  static boolean canSwitch(MainActivity a){
@@ -74,24 +74,25 @@ final class OnlineSettings {
   a.root.addView(a.text(a.haConfigured()?name(a.prefs):"Онлайн-подключение не настроено",18,MainActivity.TEXT));a.root.addView(a.text(a.vehicleConnectionSummary(),13,MainActivity.MUTED));a.wrapCard(from,"Активный источник",R.drawable.ic_signal);
   if(external(a.prefs))a.settingsEntry("Настроить подключение",label(source(a.prefs))+" · учётная запись",R.drawable.ic_signal,()->ExternalSettings.show(a,source(a.prefs)));
   else if(direct)a.settingsEntry("Настроить подключение","Tecel · логин и пароль",R.drawable.ic_signal,()->tecel(a));
-  else a.settingsEntry("Настроить подключение","Home Assistant · сопряжение и адреса",R.drawable.ic_signal,()->a.cloud.settings());
+  else if("ha".equals(source(a.prefs)))a.settingsEntry("Настроить подключение","Home Assistant · сопряжение и адреса",R.drawable.ic_signal,()->a.cloud.settings());
   a.settingsEntry("Изменить источник","Home Assistant или прямая сигнализация",R.drawable.ic_nav_car,()->chooseSource(a,true));
   int checkFrom=a.root.getChildCount();
   TextView result=a.text("Проверка не запускает команды автомобилю",13,MainActivity.MUTED);
   result.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  Button check=a.button("Проверить подключение",false);a.root.addView(check);a.root.addView(result);
+  Button check=a.button("Проверить подключение",false);check.setEnabled(a.haConfigured());a.root.addView(check);a.root.addView(result);
   check.setOnClickListener(v->{String profile=VehicleProfiles.token(a.prefs);check.setEnabled(false);result.setTextColor(MainActivity.MUTED);result.setText("Получаем данные…");a.cloud.checkConnection((ok,message)->{
     if(!VehicleProfiles.current(a.prefs,profile)||!"online_settings".equals(a.page)||!result.isAttachedToWindow())return;
     result.setTextColor(ok?MainActivity.ACCENT:MainActivity.WARN);result.setText(message);check.setEnabled(true);
   });});
   a.wrapCard(checkFrom,"Проверка связи",R.drawable.ic_signal);
+  if(a.haConfigured())a.settingsEntry("Отключить онлайн-подключение","SMS и профиль сохранятся",R.drawable.ic_signal,()->new ProfileConnectionEdit(a,VehicleProfiles.active(a.prefs)).disable());
   a.root.addView(a.text("Один активный источник на автомобиль. Для другой машины добавьте отдельный профиль. SMS настраивается отдельно. Прямые подключения экспериментальны; используйте только разрешённый доступ.",13,MainActivity.MUTED));
  }
  static void tecel(MainActivity a){tecel(a,VehicleProfiles.active(a.prefs));}
- static void tecel(MainActivity a,String target){if(!VehicleProfiles.editable(a.prefs,target)){VehicleProfiles.manage(a);return;}ProfileConnectionEdit edit=new ProfileConnectionEdit(a,target);a.connectionProfile=target;a.base("tecel_settings","Tecel",VehicleProfiles.label(a.prefs,target)+" · экспериментально");a.settingsBack(()->show(a));ConnectionHelp.attach(a,"tecel");
+ static void tecel(MainActivity a,String target){if(!VehicleProfiles.editable(a.prefs,target)){VehicleProfiles.manage(a);return;}ProfileConnectionEdit edit=new ProfileConnectionEdit(a,target);a.connectionProfile=target;a.base("tecel_settings","Tecel",VehicleProfiles.label(a.prefs,target)+" · экспериментально");a.settingsBack(()->show(a));ConnectionHelp.attach(a,"tecel");a.beginConnectionForm("tecel",target,"tecel");
   int warning=a.root.getChildCount();a.root.addView(a.text("Неофициальный протокол · личное некоммерческое использование. Разрешение поставщика на сторонний API не подтверждено. Соблюдайте условия сервиса.",14,MainActivity.WARN));Button terms=a.button("Условия Tecel",false);a.root.addView(terms);terms.setOnClickListener(v->openPolicy(a,TECEL_TERMS));Button privacy=a.button("Конфиденциальность Tecel",false);a.root.addView(privacy);privacy.setOnClickListener(v->openPolicy(a,TECEL_PRIVACY));a.wrapCard(warning,"Важно",R.drawable.ic_guard_status);
   int from=a.root.getChildCount();EditText login=new EditText(a);login.setSingleLine(true);login.setSaveEnabled(false);login.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);login.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);login.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);login.setHint("Логин аккаунта Призрак");a.styleField(login);a.root.addView(login);
-  SecretField passwordEntry=SecretField.themed(a,!edit.get("tecel_cipher").isEmpty()?"Пароль сохранён · пустое поле — не менять":"Пароль аккаунта Призрак",false);EditText password=passwordEntry.input;a.root.addView(passwordEntry);try{login.setText(edit.credentials(SecureStorage.Kind.TECEL).optString("login",""));}catch(Exception ignored){}
+  SecretField passwordEntry=SecretField.themed(a,!edit.get("tecel_cipher").isEmpty()?"Пароль сохранён · пустое поле — не менять":"Пароль аккаунта Призрак",false);EditText password=passwordEntry.input;a.root.addView(passwordEntry);try{login.setText(edit.credentials(SecureStorage.Kind.TECEL).optString("login",""));}catch(Exception ignored){}a.connectionForm.attach("login",login);a.connectionForm.secret(password);
   a.root.addView(a.text("Данные шифруются на телефоне. Подключение только к monitoring.tecel.ru по HTTPS/WSS. Неофициальный API может измениться; параллельные сессии официального приложения или HA могут конфликтовать.",13,MainActivity.MUTED));a.wrapCard(from,"Авторизация",R.drawable.ic_signal);
   if(!edit.archived&&tecelSaved(a.prefs)&&"tecel".equals(source(a.prefs))){from=a.root.getChildCount();Button forget=a.destructive("Удалить подключение");a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить данные Tecel?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{if(!canSwitch(a))return;boolean selected="tecel".equals(source(a.prefs));if(selected)a.cloud.pause();SharedPreferences.Editor e=a.prefs.edit().remove("tecel_cipher").remove("tecel_iv").remove("tecel_device").remove("tecel_name");if(selected)e.remove("cloud_device");if(!e.commit()){a.notice("Не удалось удалить подключение");return;}SecureStorage.delete(a,SecureStorage.Kind.TECEL);DashboardSnapshot.clearSource(a,true);a.cloud.tecelAuth.clear();if(selected){a.cloud.resetSource();VehicleWidgets.clear(a);}tecel(a);}).show());a.wrapCard(from,"Управление подключением",R.drawable.ic_nav_settings);}
   from=a.root.getChildCount();

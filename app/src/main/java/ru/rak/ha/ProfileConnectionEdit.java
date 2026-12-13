@@ -37,7 +37,7 @@ final class ProfileConnectionEdit {
    String title=VehicleProfiles.label(a.prefs,id);SharedPreferences.Editor ed=a.prefs.edit();
    SecureStorage.Kind kind="tecel".equals(next)?SecureStorage.Kind.TECEL:SecureStorage.Kind.EXTERNAL;
    SecureStorage.writeProfile(a,ed,kind,id,credentials.toString().getBytes(StandardCharsets.UTF_8));
-   if(!oldSource.equals(next))ed.putString(key(OnlineSettings.deviceKey(oldSource)),oldDevice);
+   if(!oldSource.equals(next)&&OnlineSettings.validSource(oldSource))ed.putString(key(OnlineSettings.deviceKey(oldSource)),oldDevice);
    ed.putString(key("online_source"),next).putString(key("direct_provider"),next).putString(key("cloud_device"),device).putString(key(OnlineSettings.deviceKey(next)),device).putString(key("tecel".equals(next)?"tecel_name":"external_name"),name);
    if(!VehicleProfiles.drafting(a.prefs))ed.putString(key(VehicleProfiles.TITLE),title);
    if("tecel".equals(next)){for(String k:new String[]{"external_cipher","external_iv","external_device","external_name"})ed.remove(key(k));}
@@ -48,10 +48,26 @@ final class ProfileConnectionEdit {
   }}
  }
  void completed(){
-  if(VehicleProfiles.editingDraft(a.prefs,id)){VehicleProfiles.finishDraft(a);return;}
+  a.connectionForm.clear();if(VehicleProfiles.editingDraft(a.prefs,id)){VehicleProfiles.finishDraft(a);return;}
   if(archived){a.editedProfile=id;a.returnToSettings("archived_online_settings");VehicleWidgets.refresh(a);a.startUnlocked();}
   else{DashboardSnapshot.clearSource(a,OnlineSettings.direct(a.prefs));a.cloud.resetSource();VehicleWidgets.clear(a);if(VehicleProfiles.drafting(a.prefs))VehicleProfiles.finishDraft(a);else if(a.settingsTrail.contains("online_settings"))a.returnToSettings("online_settings");else a.cloud.show();a.startUnlocked();}
   a.banner("Подключение сохранено","Авторизация и выбор автомобиля подтверждены",true);
+ }
+ void disable(){
+  if(!current()||!OnlineSettings.canSwitch(a)||VehicleProfiles.drafting(a.prefs))return;
+  new UiDialog(a).setTitle("Отключить онлайн-подключение?").setMessage(VehicleProfiles.label(a.prefs,id)+"\nSMS, имя и сохранённые учётные данные останутся. Для повторного включения выберите и проверьте источник.").setNegativeButton("Отмена",null).setPositiveButton("Отключить",(d,k)->{
+   if(!current()||!OnlineSettings.canSwitch(a))return;
+   synchronized(WidgetCommand.lock){
+    if(!current()||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||WidgetRead.running.get())return;
+    if(!archived)a.cloud.pause();
+    SharedPreferences.Editor ed=a.prefs.edit().putString(key(VehicleProfiles.TITLE),VehicleProfiles.label(a.prefs,id)).putString(key("online_source"),"none").remove(key("cloud_device"));
+    if(OnlineSettings.validSource(oldSource))ed.putString(key(OnlineSettings.deviceKey(oldSource)),oldDevice);
+    if(!ed.commit()){a.notice("Не удалось отключить источник");a.startUnlocked();return;}
+    ProfileWidgetRead.clear(a,id);
+    if(!archived){a.cloud.resetSource();VehicleWidgets.clear(a);}else VehicleWidgets.refresh(a);
+   }
+   if(archived)show(a,id);else OnlineSettings.show(a);a.startUnlocked();
+  }).show();
  }
  static void show(MainActivity a,String id){
   if(!ArchivedVehicleSettings.valid(a,id)){VehicleProfiles.manage(a);return;}
@@ -60,9 +76,10 @@ final class ProfileConnectionEdit {
   a.base("archived_online_settings","Онлайн-подключение",VehicleProfiles.label(a.prefs,id));
   a.root.addView(a.text(VehicleProfiles.onlineConfigured(a.prefs,id)?OnlineSettings.label(edit.oldSource)+" · сохранено":"Без онлайн-подключения",18,MainActivity.TEXT));
   a.root.addView(a.text("Изменения относятся только к этому автомобилю. Активный автомобиль не меняется.",13,MainActivity.MUTED));
-  a.settingsEntry("Настроить подключение",OnlineSettings.label(edit.oldSource),R.drawable.ic_signal,()->open(a,id,edit.oldSource));
+  if(OnlineSettings.validSource(edit.oldSource))a.settingsEntry("Настроить подключение",OnlineSettings.label(edit.oldSource),R.drawable.ic_signal,()->open(a,id,edit.oldSource));
   a.settingsEntry("Изменить источник","Выберите способ связи",R.drawable.ic_nav_car,()->{if(!edit.current()||!OnlineSettings.canSwitch(a))return;String[] sources=OnlineSettings.connectionSources(true);new UiDialog(a).setTitle("Источник для "+VehicleProfiles.label(a.prefs,id)).setItems(OnlineSettings.connectionLabels(sources),(d,k)->{if(edit.current())open(a,id,sources[k]);}).setNegativeButton("Отмена",null).show();});
-  a.settingsEntry("Инструкция подключения",OnlineSettings.label(edit.oldSource),R.drawable.ic_signal,()->ConnectionHelp.show(a,edit.oldSource));
+  if(OnlineSettings.validSource(edit.oldSource))a.settingsEntry("Инструкция подключения",OnlineSettings.label(edit.oldSource),R.drawable.ic_signal,()->ConnectionHelp.show(a,edit.oldSource));
+  if(VehicleProfiles.onlineConfigured(a.prefs,id))a.settingsEntry("Отключить онлайн-подключение","SMS и профиль сохранятся",R.drawable.ic_signal,edit::disable);
  }
  static void open(MainActivity a,String id,String source){
   if(!ArchivedVehicleSettings.valid(a,id)||!OnlineSettings.canSwitch(a))return;

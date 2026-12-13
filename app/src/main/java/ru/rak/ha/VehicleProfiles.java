@@ -23,7 +23,7 @@ final class VehicleProfiles {
  static boolean createDraft(SharedPreferences p,String id,String source,String origin){
   if(!canCreateDraft(p,id)||!Arrays.asList(SETUP_SOURCES).contains(source))return false;
   SharedPreferences.Editor ed=p.edit();for(String k:KEYS)ed.remove(prefix(id)+k);
-  ed.putString(prefix(id)+"online_source","sms".equals(source)?"ha":source);
+  ed.putString(prefix(id)+"online_source","sms".equals(source)?"none":source);
   if(!"ha".equals(source)&&!"sms".equals(source))ed.putString(prefix(id)+"direct_provider",source);
   return ed.putString(DRAFT,id).putString(PREVIOUS,active(p)).putString(ORIGIN,origin).putString("vehicle_setup_source",source).remove(VERIFIED).commit();
  }
@@ -68,7 +68,7 @@ final class VehicleProfiles {
  }
  static String key(SharedPreferences p,String id,String name){return active(p).equals(id)?name:prefix(id)+name;}
  static String source(SharedPreferences p,String id){return p.getString(key(p,id,"online_source"),"ha");}
- static boolean onlineConfigured(SharedPreferences p,String id){String source=source(p,id);return OnlineSettings.external(source)?p.contains(key(p,id,"external_cipher")):"tecel".equals(source)?p.contains(key(p,id,"tecel_cipher")):p.contains(key(p,id,"rak_pair_cipher"));}
+ static boolean onlineConfigured(SharedPreferences p,String id){String source=source(p,id);if("none".equals(source))return false;return OnlineSettings.external(source)?p.contains(key(p,id,"external_cipher")):"tecel".equals(source)?p.contains(key(p,id,"tecel_cipher")):p.contains(key(p,id,"rak_pair_cipher"));}
  static String summary(SharedPreferences p,String id){
   String source=source(p,id);
   boolean online=onlineConfigured(p,id);
@@ -90,7 +90,7 @@ final class VehicleProfiles {
   if(!validId(target)||target.equals(old)||create&&(known.contains(target)||known.size()>=LIMIT||newName.trim().isEmpty()||!OnlineSettings.validSource(newSource)&&!"sms".equals(newSource))||!create&&!known.contains(target))return false;
   Map<String,?> all=p.getAll();SharedPreferences.Editor ed=p.edit();
   for(String k:KEYS){put(ed,prefix(old)+k,known.contains(old)?all.get(k):null);put(ed,k,create?null:all.get(prefix(target)+k));ed.remove(prefix(target)+k);}
-  if(create){known.add(target);if(!draft)ed.putString(TITLE,newName.trim());ed.putString("online_source","sms".equals(newSource)?"ha":newSource);if(!"ha".equals(newSource)&&!"sms".equals(newSource))ed.putString("direct_provider",newSource);if(draft)ed.putString(DRAFT,target).putString(PREVIOUS,old).putString(ORIGIN,origin).remove(VERIFIED).putString("vehicle_setup_source",newSource); }
+  if(create){known.add(target);if(!draft)ed.putString(TITLE,newName.trim());ed.putString("online_source","sms".equals(newSource)?"none":newSource);if(!"ha".equals(newSource)&&!"sms".equals(newSource))ed.putString("direct_provider",newSource);if(draft)ed.putString(DRAFT,target).putString(PREVIOUS,old).putString(ORIGIN,origin).remove(VERIFIED).putString("vehicle_setup_source",newSource); }
   return ed.putStringSet(IDS,new HashSet<>(known)).putString(ACTIVE,target).putLong(EPOCH,p.getLong(EPOCH,0)+1).putBoolean("onboarding_seen",true).commit();
  }
  /** Remove a profile and, if active, restore another in the same preference transaction. */
