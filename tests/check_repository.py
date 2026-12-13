@@ -452,3 +452,7 @@ profile_command=(java/'ProfileWidgetCommand.java').read_text()
 assert 'ProfileWidgetCommand.dispatch' in auth and 'SecureStorage.checkProfileAccess' in auth
 assert 'executeConfirmedCommand' in profile_command and 'VehicleProfiles.swap' not in profile_command
 assert 'online_identity' in auth and 'online_identity' in widgets
+
+profile_tecel=(java/'ProfileTecelCommand.java').read_text()
+assert 'explicitCommandGrant.getAsBoolean()' in (java/'TecelClient.java').read_text()
+assert 'VehicleSafety.observe' in profile_tecel and 'attempted.set(true)' in profile_tecel and 'VehicleProfiles.swap' not in profile_tecel

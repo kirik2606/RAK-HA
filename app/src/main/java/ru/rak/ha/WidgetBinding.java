@@ -84,7 +84,7 @@ final class WidgetBinding {
                 if (!OnlineSettings.canSwitch(a)) return;
                 if (!a.prefs.edit().putString(PREFIX+id,value).commit()) { a.notice("Не удалось сохранить привязку"); return; }
             }
-            VehicleWidgets.refresh(a); a.widgetsHelp();
+            VehicleWidgets.refresh(a);VehicleWidgets.refreshPinned(a,id); a.widgetsHelp();
         }).setNegativeButton("Отмена",null).show();
     }
 }

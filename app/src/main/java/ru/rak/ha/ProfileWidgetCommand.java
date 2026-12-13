@@ -11,7 +11,7 @@ import java.util.function.BooleanSupplier;
 final class ProfileWidgetCommand {
  private static final String BARRIER="profile_widget_command_until";
  private ProfileWidgetCommand(){}
- static boolean supported(ProfileWidgetRead.Route route){return route!=null&&("ha".equals(route.source)||OnlineSettings.external(route.source));}
+ static boolean supported(ProfileWidgetRead.Route route){return route!=null&&OnlineSettings.validSource(route.source);}
  static boolean busy(Context c){return SecureStorage.prefs(c).getLong(BARRIER,0)>System.currentTimeMillis();}
  static boolean bound(Context c,int id,ProfileWidgetRead.Route r){
   return supported(r)&&r.current(c)&&WidgetBinding.owns(c,id)&&r.id.equals(WidgetBinding.target(SecureStorage.prefs(c),id))&&!r.id.equals(VehicleProfiles.active(SecureStorage.prefs(c)));
@@ -51,6 +51,8 @@ final class ProfileWidgetCommand {
       if("unknown".equals(response.optString("status"))&&response.has("attempt_id")&&route.current(c)){try{message=RakApiVehicle.result(session.commandStatus(verb,response.getString("attempt_id")));}catch(Exception ignored){}}
       if(route.current(c))try{ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(RakApiVehicle.fields(session.state()),caps));}catch(Exception ignored){}
      }
+    }else if("tecel".equals(route.source)){
+     ProfileTecelCommand.Outcome result=ProfileTecelCommand.run(c,route,index,valid);message=result.message;confirmed=result.confirmed;
     }else{
      if(ExternalCloudSession.active.get()>0||TecelClient.inUse()||DirectCloudApi.cooldown(route.source)>0){message="Источник занят · повторите позже";return;}
      try(DirectCloudApi api=new DirectCloudApi(route.source,new JSONObject(route.credentials(c)))){
