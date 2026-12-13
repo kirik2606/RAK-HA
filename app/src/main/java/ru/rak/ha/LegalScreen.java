@@ -43,7 +43,7 @@ final class LegalScreen {
   if(required){
    a.root.addView(a.text("Ознакомьтесь с условиями и политикой конфиденциальности. Подтверждение сохраняется только на устройстве.",14,MainActivity.MUTED));
    Button accept=a.button("Принимаю условия",true);a.root.addView(accept);accept.setEnabled(!terms.isEmpty()&&!privacy.isEmpty());
-   accept.setOnClickListener(v->{if(!a.resumed||a.gate.locked||!a.prefs.edit().putInt("legal_revision",REVISION).putLong("legal_accepted_at",System.currentTimeMillis()).commit()){a.notice("Не удалось сохранить принятие условий");return;}a.restorePage=a.defaultPage();a.afterUnlock();VehicleWidgets.refresh(a);});
+   accept.setOnClickListener(v->{if(!a.resumed||a.gate.locked||!a.prefs.edit().putInt("legal_revision",REVISION).putLong("legal_accepted_at",System.currentTimeMillis()).putBoolean(DemoSession.FLAG,a.demo()||a.autoDemoFirstLaunch()).commit()){a.notice("Не удалось сохранить принятие условий");return;}a.restorePage=a.defaultPage();a.afterUnlock();VehicleWidgets.refresh(a);});
    Button decline=a.button("Не принимаю — выйти",false);a.root.addView(decline);decline.setOnClickListener(v->a.finish());
   }else if(accepted(a)){a.root.addView(a.text("Условия приняты · редакция "+REVISION,13,MainActivity.MUTED));}
  }
