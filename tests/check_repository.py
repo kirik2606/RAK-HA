@@ -74,7 +74,7 @@ demo = (java / "DemoSession.java").read_text()
 smswidget = (java / "SmsWidget.java").read_text()
 auth = (java / "WidgetActionActivity.java").read_text()
 assert "HOLD_MS=1000" in (java / "HoldButton.java").read_text()
-assert "DemoSession.online(key)" in cloud and "if(a.demo()||!ready" in cloud
+assert "DemoSession.online(key)" in cloud and "if(VehicleProfiles.drafting(p)||a.demo()||!ready" in cloud
 assert "if(demo()){String raw=DemoSession.sms(cmd)" in main
 assert "if(!haConfigured()&&!smsConfigured())settingsEntry(\"Демонстрационный режим\"" in main
 assert "Выйти из деморежима" in main
@@ -90,7 +90,7 @@ assert "HOLD_MS=1000" in hold and "pick.open(slot)" in hold
 assert "ACTION_CANCEL" in hold and "ACTION_POINTER_DOWN" in hold and "getScaledTouchSlop()" in hold
 assert "HERO_COUNT=6" in cloud and "CAR_DEFAULTS" in cloud
 assert "metric_slot:" in cloud and 'a.demo()?"demo"' in cloud
-assert "slotEntity(keys.get(k))!=null" in cloud and "По умолчанию" in cloud
+assert "slotEntity(key)!=null" in cloud and "По умолчанию" in cloud and "Поиск датчика" in cloud
 assert "heroCards.size()!=HERO_COUNT" in cloud and "renderCarMetrics();" in cloud
 assert "metricAt(float x,float y)" in diagram and "customMetrics(" in diagram
 assert "cancelMetricHolds();if(pausedAt" in cloud and "cancelMetricHolds();heroLayoutKey" in cloud
@@ -409,17 +409,27 @@ assert not (app / "src/release/assets/rak_provider_config.json").exists(), "Do n
 assert 'secrets.STARLINE_APP_SECRET' not in workflow and 'secrets.STARLINE_APP_ID' not in workflow and 'generate_provider_config.py' in workflow
 
 # Both source pickers must use the same validated catalog, and the real UI probe must exercise all new providers.
-assert 'OnlineSettings.connectionSources(true)' in vehicles and 'OnlineSettings.validSource(newSource)' in vehicles
-assert 'OnlineSettings.connectionLabels(sources)' in vehicles
+assert 'OnlineSettings.validSource(newSource)' in vehicles and 'SETUP_SOURCES={"ha","tecel","pandora","starline","zont","sms"}' in vehicles
+assert 'SETUP_LABELS' in vehicles and 'Только SMS' in vehicles
 assert 'ed.putString("direct_provider",newSource)' in vehicles
 online_ui = (java/'OnlineSettings.java').read_text()
 assert 'chooseSource(a,false)' in online_ui and 'chooseSource(a,true)' in online_ui
 assert 'connectionSources(includeHa)' in online_ui and 'connectionLabels(providers)' in online_ui
 assert 'VehicleProfiles.current(a.prefs,profile)' in online_ui
-assert 'if(navigation!=null)return;' in main and 'back.setContentDescription("Назад")' in main
+assert 'void settingsBack(Runnable action){}' in main and 'settingsTrail.removeLast()' in main
 assert 'retainDirect(c,e)' in snapshot and 'values.keySet().retainAll(next.keySet())' in snapshot
 assert 'oldSpeed(displayState(id),System.currentTimeMillis())' in cloud
 
 
 assert 'diagram.updateFields(doors,offline,doorOld,lock,lockOld,guard,guardOld' in cloud
 assert 'manualTecelGuard' in cloud and 'fieldAt(selected,"guard")<=action.started' in cloud
+
+# 5.4: UI changes must retain profile and refresh isolation.
+binding=(java/"WidgetBinding.java").read_text()
+assert "WidgetBinding.invalidate(p,ed,target)" in vehicles
+assert "WidgetBinding.permitted(prefs,widgetId)" in auth and "WidgetBinding.permitted(SecureStorage.prefs(c),id)" in widgets
+assert "VehicleProfiles.drafting(p)" in cloud and "VehicleProfiles.drafting(prefs)" in main
+assert "WidgetRead.markQueued(c)" in (java/"WidgetRefreshWork.java").read_text()
+assert "WidgetRead.clearQueued(c)" in (java/"WidgetRefreshWork.java").read_text()
+assert "widget_button_loading" in widgets and "widget_guard_loading" in widgets and "MotionUi.enabled()" in widgets
+assert "ConnectionHelp.attach(a,provider)" in external_settings
