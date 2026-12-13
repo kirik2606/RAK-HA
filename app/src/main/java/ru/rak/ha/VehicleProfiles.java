@@ -27,6 +27,12 @@ final class VehicleProfiles {
  static ArrayList<String> ids(SharedPreferences p){TreeSet<String> list=new TreeSet<>(p.getStringSet(IDS,Collections.emptySet()));if(!p.contains(IDS))list.add(PRIMARY);list.add(active(p));list.removeIf(id->!validId(id));ArrayList<String> result=new ArrayList<>(list);if(result.remove(PRIMARY))result.add(0,PRIMARY);return result;}
  static String key(SharedPreferences p,String id,String name){return active(p).equals(id)?name:prefix(id)+name;}
  static String source(SharedPreferences p,String id){return p.getString(key(p,id,"online_source"),"ha");}
+ static String summary(SharedPreferences p,String id){
+  String source=source(p,id);
+  boolean online=OnlineSettings.external(source)?p.contains(key(p,id,"external_cipher")):"tecel".equals(source)?p.contains(key(p,id,"tecel_cipher")):p.contains(key(p,id,"rak_pair_cipher"));
+  boolean sms=p.contains(key(p,id,"number"))&&p.contains(key(p,id,"cipher"));
+  return online?OnlineSettings.label(source)+(sms?" + SMS":""):sms?"SMS":"Не настроен · "+OnlineSettings.label(source);
+ }
  static String label(SharedPreferences p,String id){String name=p.getString(key(p,id,TITLE),"");if(name.isEmpty()){String source=source(p,id);name=p.getString(key(p,id,OnlineSettings.external(source)?"external_name":"tecel".equals(source)?"tecel_name":"cloud_name"),"");}return name.isEmpty()?(PRIMARY.equals(id)?"Автомобиль 1":"Автомобиль"):name;}
  static String scope(SharedPreferences p){String id=active(p);return PRIMARY.equals(id)?"":"profile:"+id+":";}
  static List<String> credentialPrefixes(SharedPreferences p){ArrayList<String> out=new ArrayList<>();out.add("");for(String id:ids(p))if(!id.equals(active(p)))out.add(prefix(id));return out;}
@@ -86,24 +92,24 @@ final class VehicleProfiles {
   final android.app.Dialog[] picker=new android.app.Dialog[1];
   for(String id:ids){
    LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setBaselineAligned(false);
-   android.widget.Button select=a.button((id.equals(active(a.prefs))?"✓  ":"")+label(a.prefs,id)+" · "+OnlineSettings.label(source(a.prefs,id)),false);
+   android.widget.Button select=a.button((id.equals(active(a.prefs))?"✓  ":"")+label(a.prefs,id)+" · "+summary(a.prefs,id),false);
    row.addView(select,new LinearLayout.LayoutParams(0,-2,1));
    select.setOnClickListener(v->{picker[0].dismiss();if(!allowed(a)||!current(a.prefs,before)||!ids(a.prefs).contains(id))return;if(!id.equals(active(a.prefs)))switchTo(a,id,null,null);});
-   // Deletion belongs to profile management, not quick selection.
+   row.addView(trashButton(a,id,()->{picker[0].dismiss();if(allowed(a)&&current(a.prefs,before)&&ids(a.prefs).contains(id))confirmRemove(a,id,true);}));
    list.addView(row,new LinearLayout.LayoutParams(-1,-2));
   }
   android.widget.Button add=a.button("Добавить автомобиль",false);list.addView(add,new LinearLayout.LayoutParams(-1,-2));add.setOnClickListener(v->{picker[0].dismiss();if(allowed(a)&&current(a.prefs,before))add(a);});
+  android.widget.Button manage=a.button("Управление автомобилями",false);list.addView(manage,new LinearLayout.LayoutParams(-1,-2));manage.setOnClickListener(v->{picker[0].dismiss();if(allowed(a)&&current(a.prefs,before))manage(a);});
   picker[0]=new UiDialog(a).setTitle("Выберите автомобиль").setView(list).setNegativeButton("Отмена",null).show();
  }
  static void manage(MainActivity a){if(a.gate==null||a.gate.locked||a.demo()||!LegalScreen.accepted(a.prefs))return;a.base("vehicle_profiles","Автомобили","Отдельные подключения и настройки");a.settingsBack(()->a.settings());
   for(String id:ids(a.prefs)){
-   a.settingsEntry(label(a.prefs,id),OnlineSettings.label(source(a.prefs,id))+(id.equals(active(a.prefs))?" · выбран":""),R.drawable.ic_nav_car,()->{if(id.equals(active(a.prefs)))OnlineSettings.show(a);else switchTo(a,id,null,null);});
+   a.settingsEntry(label(a.prefs,id),summary(a.prefs,id)+(id.equals(active(a.prefs))?" · выбран":""),R.drawable.ic_nav_car,()->{if(id.equals(active(a.prefs)))a.vehicleSettings();else profileActions(a,id);});
    LinearLayout row=(LinearLayout)a.root.getChildAt(a.root.getChildCount()-1);
    row.removeViewAt(row.getChildCount()-1);
    row.addView(trashButton(a,id,()->confirmRemove(a,id,false)));
   }
   a.settingsEntry("Добавить автомобиль","Новая учётная запись или сопряжение HA",R.drawable.ic_nav_car,()->add(a));
-  a.settingsEntry("Название текущего автомобиля",label(a.prefs,active(a.prefs)),R.drawable.ic_nav_settings,()->rename(a));
   a.root.addView(a.text("Активен один автомобиль. Виджеты следуют активному профилю; перед командой проверьте название автомобиля. PIN, оформление и ограничения Tecel общие.",13,MainActivity.MUTED));
  }
  static void confirmRemove(MainActivity a,String target,boolean picker){
@@ -135,7 +141,23 @@ final class VehicleProfiles {
   if(picker){if(selected)a.restoreScreen();else if("online_settings".equals(a.page))OnlineSettings.show(a);if(selected)a.startUnlocked();choose(a);}
   else{manage(a);if(selected)a.startUnlocked();}
  }
- static void rename(MainActivity a){if(!allowed(a))return;String before=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setText(label(a.prefs,active(a.prefs)));a.styleField(name);new UiDialog(a).setTitle("Название автомобиля").setView(name).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,k)->{if(!allowed(a)||!current(a.prefs,before))return;String n=name.getText().toString().trim();if(n.isEmpty()||n.length()>80){a.notice("Введите название до 80 символов");return;}if(a.prefs.edit().putString(TITLE,n).commit())manage(a);else a.notice("Не удалось сохранить название");}).show();}
+ static void profileActions(MainActivity a,String id){
+  if(!allowed(a)||!ids(a.prefs).contains(id))return;
+  String before=token(a.prefs);
+  new UiDialog(a).setTitle(label(a.prefs,id)).setItems(new String[]{"Переименовать","Сделать активным"},(d,i)->{
+   if(!allowed(a)||!current(a.prefs,before)||!ids(a.prefs).contains(id))return;
+   if(i==0)rename(a,id,()->manage(a));else switchTo(a,id,null,null);
+  }).setNegativeButton("Отмена",null).show();
+ }
+ static void rename(MainActivity a){rename(a,active(a.prefs),()->manage(a));}
+ static void rename(MainActivity a,String id,Runnable done){
+  if(!allowed(a)||!ids(a.prefs).contains(id))return;String before=token(a.prefs);
+  EditText name=new EditText(a);name.setSingleLine(true);name.setText(label(a.prefs,id));a.styleField(name);
+  new UiDialog(a).setTitle("Название автомобиля").setView(name).setNegativeButton("Отмена",null).setPositiveValidator(()->!name.getText().toString().trim().isEmpty()&&name.getText().toString().trim().length()<=80).setPositiveButton("Сохранить",(d,k)->{
+   if(!allowed(a)||!current(a.prefs,before)||!ids(a.prefs).contains(id))return;String n=name.getText().toString().trim();
+   if(a.prefs.edit().putString(key(a.prefs,id,TITLE),n).commit())done.run();else a.notice("Не удалось сохранить название");
+  }).show();
+ }
  static void add(MainActivity a){if(!allowed(a))return;if(ids(a.prefs).size()>=LIMIT){a.notice("Достигнут лимит автомобилей");return;}
   String before=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setHint("Название автомобиля");name.setText("Автомобиль "+(ids(a.prefs).size()+1));a.styleField(name);LinearLayout form=a.vertical();form.addView(name);
   new UiDialog(a).setTitle("Новый автомобиль").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Далее",(d,k)->{
@@ -155,7 +177,8 @@ final class VehicleProfiles {
    a.cloud=new CloudScreen(a);a.smsArrival.highest=-1;a.smsArrival.sender="";a.lastMainPage="";a.restorePage=a.defaultPage();VehicleWidgets.clear(a);
   }
   if(!ok){a.restoreScreen();a.startUnlocked();a.notice("Не удалось сменить автомобиль");return;}
-  if(name!=null||!a.haConfigured()){if(OnlineSettings.external(a.prefs))ExternalSettings.show(a,OnlineSettings.source(a.prefs));else if(OnlineSettings.direct(a.prefs))OnlineSettings.tecel(a);else a.cloud.settings();}
+  if(name==null&&a.smsConfigured()&&!a.haConfigured())a.controls();
+  else if(name!=null||!a.haConfigured()){if(OnlineSettings.external(a.prefs))ExternalSettings.show(a,OnlineSettings.source(a.prefs));else if(OnlineSettings.direct(a.prefs))OnlineSettings.tecel(a);else a.cloud.settings();}
   else a.cloud.show();a.startUnlocked();
  }
 }
