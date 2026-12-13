@@ -10,7 +10,7 @@ import android.widget.RemoteViews;
 public final class SmsWidget extends AppWidgetProvider {
  static final String STORE="sms_widget_commands",EXTRA="sms_widget_id";
  static int index(Context c,int id){String code=c.getSharedPreferences(STORE,0).getString("cmd_"+id,"");String model=SmsProfile.model(SecureStorage.prefs(c));String stored=c.getSharedPreferences(STORE,0).getString("model_"+id,SmsProtocol.TEC);return stored.equals(model)?SmsProtocol.index(model,code):-1;}
- static boolean configured(Context c){SharedPreferences p=c.getSharedPreferences("settings",0);return !DemoSession.enabled(c)&&LegalScreen.accepted(p)&&SmsProfile.configured(p);}
+ static boolean configured(Context c){SharedPreferences p=c.getSharedPreferences("settings",0);return !VehicleProfiles.drafting(p)&&!DemoSession.enabled(c)&&LegalScreen.accepted(p)&&SmsProfile.configured(p);}
  static boolean owns(Context c,int id){return id!=AppWidgetManager.INVALID_APPWIDGET_ID&&new ComponentName(c,SmsWidget.class).equals(AppWidgetManager.getInstance(c).getAppWidgetInfo(id)==null?null:AppWidgetManager.getInstance(c).getAppWidgetInfo(id).provider);}
  static void refresh(Context c){AppWidgetManager m=AppWidgetManager.getInstance(c);for(int id:m.getAppWidgetIds(new ComponentName(c,SmsWidget.class)))draw(c,m,id);}
  static void draw(Context c,AppWidgetManager m,int id){
