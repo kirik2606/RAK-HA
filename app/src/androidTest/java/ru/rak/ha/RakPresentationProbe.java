@@ -98,18 +98,43 @@ final class RakPresentationProbe {
         String[] providers={"pandora","starline","zont"};
         String[] names={"Pandora","StarLine","ZONT"};
         for(int i=0;i<providers.length;i++){
-            // Exercise the real two-dialog flow with no sign-in or cloud requests.
+            // Exercise the real provider-first draft and cancellation without sign-in or cloud requests.
+            a.cloud.pause();
             VehicleProfiles.add(a);
-            pressDialog(a,"Далее");
             View dialog=activeDialog(a).getWindow().getDecorView();
-            for(String label:new String[]{"Home Assistant","Tecel · экспериментально","Pandora · экспериментально","StarLine · экспериментально","ZONT · экспериментально"})
+            for(String label:VehicleProfiles.SETUP_LABELS)
                 require(findButton(dialog,label)!=null,"visible new-vehicle row "+label);
             pressDialog(a,names[i]+" · экспериментально");
             require("external_settings".equals(a.page),"provider settings opened: "+providers[i]);
-            require(providers[i].equals(OnlineSettings.source(p))&&providers[i].equals(OnlineSettings.directProvider(p)),"provider bound to new profile");
-            require(!OnlineSettings.saved(p)&&!RakApiProfiles.configured(p)&&!p.contains("external_cipher")&&!p.contains("tecel_cipher")&&!p.contains("rak_pair_cipher"),"new profile isolated");
-            require(!VehicleProfiles.current(p,before)&&VehicleProfiles.ids(p).size()==count+i+1,"distinct profile");
+            require(providers[i].equals(OnlineSettings.source(p))&&providers[i].equals(OnlineSettings.directProvider(p)),"provider bound to draft");
+            require(!OnlineSettings.saved(p)&&!RakApiProfiles.configured(p)&&!p.contains("external_cipher")&&!p.contains("tecel_cipher")&&!p.contains("rak_pair_cipher"),"draft credentials isolated");
+            require(VehicleProfiles.drafting(p)&&!VehicleProfiles.current(p,before)&&VehicleProfiles.ids(p).size()==count+1,"distinct draft");
+            require(!WidgetBinding.permitted(p,123456),"draft blocks widgets");
+            if("starline".equals(providers[i])){
+                View info=findDescription(a.getWindow().getDecorView(),"Инструкция: StarLine");
+                require(info!=null&&info.performClick(),"StarLine help opens");
+                require(findText(activeDialog(a).getWindow().getDecorView(),"Как подключить StarLine")!=null,"StarLine help title");
+                pressDialog(a,"Понятно");
+                require("external_settings".equals(a.page),"help preserves form");
+            }
+            require(a.handleInternalBack(),"draft back confirmation");
+            pressDialog(a,"Отменить добавление");
+            require(!VehicleProfiles.drafting(p)&&original.equals(VehicleProfiles.active(p))&&VehicleProfiles.ids(p).size()==count&&cipher.equals(p.getString("rak_pair_cipher","")),"draft cancel restores exact original");
         }
+        a.cloud.pause();
+        VehicleProfiles.add(a);
+        pressDialog(a,"Только SMS · без онлайн-подключения");
+        require("sms_settings".equals(a.page)&&VehicleProfiles.drafting(p)&&!a.haConfigured(),"SMS-only setup");
+        require(a.handleInternalBack(),"SMS-only cancel");
+        pressDialog(a,"Отменить добавление");
+        require(original.equals(VehicleProfiles.active(p))&&!VehicleProfiles.drafting(p)&&VehicleProfiles.ids(p).size()==count,"SMS draft cancelled");
+        // Seed independent local profiles to exercise deletion without real credentials.
+        for(String provider:providers){
+            a.cloud.pause();
+            require(VehicleProfiles.swap(p,java.util.UUID.randomUUID().toString(),"Synthetic "+provider,provider),"seed deletion fixture");
+        }
+        a.cloud=new CloudScreen(a);
+        a.restorePage="settings";a.settings();
         // Delete the active profile directly in the chooser, including the cancel path.
         String removed=VehicleProfiles.active(p),oldToken=VehicleProfiles.token(p);
         VehicleProfiles.choose(a);
