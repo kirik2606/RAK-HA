@@ -94,7 +94,7 @@ final class RakPresentationProbe {
         require(CloudScreen.oldSpeed(c.obj("last_updated","2020-01-01T00:00:00Z"),System.currentTimeMillis()),"old speed is not fresh");
         require(VehicleProfiles.remove(p,id)&&original.equals(VehicleProfiles.active(p)),"restore fixture profile");VehicleProfiles.clearProfileCaches(a,id);
     }
-    private static void newVehicleChoices(MainActivity a)throws Exception {
+    private static Check newVehicleChoices(MainActivity a)throws Exception {
         SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p),before=VehicleProfiles.token(p),cipher=p.getString("rak_pair_cipher","");
         int count=VehicleProfiles.ids(p).size();
         a.cloud.pause();a.dismissBanner();
@@ -161,6 +161,12 @@ final class RakPresentationProbe {
         require(a.handleInternalBack()&&"archived_online_settings".equals(a.page),"HA back to archived online settings");
         require(a.handleInternalBack()&&"archived_vehicle_settings".equals(a.page),"online back to archived profile");
         a.settings();
+        // Opening an existing HA form loads its encrypted addresses on a worker.
+        // Return to the instrumentation thread before continuing; the main-thread
+        // completion callback must clear the pairing busy guard naturally.
+        return ()->{
+        require(!a.cloud.pairing.busy.get(),"HA settings worker completed before removal");
+        require(OnlineSettings.canSwitch(a),"profile operation available before deletion");
         // Delete the active profile directly in the chooser, including the cancel path.
         String removed=VehicleProfiles.active(p),oldToken=VehicleProfiles.token(p);
         VehicleProfiles.choose(a);
@@ -190,6 +196,7 @@ final class RakPresentationProbe {
             require(!VehicleProfiles.ids(p).contains(id)&&original.equals(VehicleProfiles.active(p))&&cipher.equals(p.getString("rak_pair_cipher","")),"archived deletion isolated");
         }
         require(VehicleProfiles.ids(p).size()==count,"created profiles removed");
+        };
     }
     void run(boolean restricted)throws Exception {
         // Pairing and legal acceptance have already been established by the synthetic harness.
@@ -348,6 +355,7 @@ final class RakPresentationProbe {
                 }
             }
             // Exercise a live capability downgrade, including stale data included in a snapshot.
+            AtomicReference<Check> finishProfileChecks=new AtomicReference<>();
             ui(()->{
                 CloudScreen c=a.cloud;
                 // The new catalog is deliberately independent of the old server's
@@ -411,8 +419,14 @@ final class RakPresentationProbe {
                 SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);
                 require(cache.getString("cmd_autolaunch_on","").isEmpty(),"widget command cleared on downgrade");
                 require(cache.getString("speed","").isEmpty(),"widget telemetry cleared on downgrade");
-                if(!restricted){lastKnownDirect(a);newVehicleChoices(a);}
+                if(!restricted){lastKnownDirect(a);finishProfileChecks.set(newVehicleChoices(a));}
             });
+            if(!restricted){
+                long waitUntil=SystemClock.elapsedRealtime()+15000;
+                while(a.cloud.pairing.busy.get()&&SystemClock.elapsedRealtime()<waitUntil){instrumentation.waitForIdleSync();Thread.sleep(50);}
+                require(finishProfileChecks.get()!=null,"profile checks continuation");
+                ui(finishProfileChecks.get());
+            }
         }finally{
             instrumentation.runOnMainSync(a::finish);
             instrumentation.waitForIdleSync();
