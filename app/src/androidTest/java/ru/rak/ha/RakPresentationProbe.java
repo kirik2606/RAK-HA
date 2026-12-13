@@ -245,19 +245,19 @@ final class RakPresentationProbe {
                     WidgetRead.running.set(false);
                     View queued=VehicleWidgets.layout(a,9010,0,260,240).apply(a,new FrameLayout(a));
                     require(findText(queued,"Ожидание обновления")!=null,"queued widget state");
-                    require(queued.findViewById(R.id.widget_loading).getVisibility()==View.GONE,"queued is not network read");
+                    require(queued.findViewById(R.id.widget_refresh_overlay).getVisibility()==View.GONE,"queued is not network read");
                     WidgetRead.queuedUntil=0;WidgetRead.running.set(true);
                     for(int kind=0;kind<VehicleWidgets.PROVIDERS.length;kind++){
                         for(int size=0;size<2;size++){
                             View v=VehicleWidgets.layout(a,9011+kind,kind,size==0?260:70,size==0?240:65).apply(a,new FrameLayout(a));
-                            int loading=kind>=2?R.id.widget_button_loading:kind==1||size==0?R.id.widget_loading:R.id.widget_engine_loading;
-                            require(v.findViewById(loading)!=null,"loading view exists");
-                            require(v.findViewById(loading).getVisibility()==(MotionUi.enabled()?View.VISIBLE:View.GONE),"respect system animations");
+                            require(v.findViewById(R.id.widget_refresh_overlay).getVisibility()==View.VISIBLE,"whole widget dimmed during read");
+                            require(v.findViewById(R.id.widget_refresh_spinner).getVisibility()==(MotionUi.enabled()?View.VISIBLE:View.GONE),"respect system animations");
+                            require(v.findViewById(R.id.widget_refresh_static).getVisibility()==(MotionUi.enabled()?View.GONE:View.VISIBLE),"static refresh for reduced motion");
                         }
                     }
                     WidgetRead.running.set(false);
                     View idle=VehicleWidgets.layout(a,9020,0,260,240).apply(a,new FrameLayout(a));
-                    require(idle.findViewById(R.id.widget_loading).getVisibility()==View.GONE,"spinner removed after read");
+                    require(idle.findViewById(R.id.widget_refresh_overlay).getVisibility()==View.GONE,"overlay removed after read");
                     a.prefs.edit().putString(WidgetBinding.PREFIX+9021,WidgetBinding.DELETED).commit();
                     View deleted=VehicleWidgets.layout(a,9021,2,100,100).apply(a,new FrameLayout(a));
                     require(findText(deleted,"Выберите авто · Автомобиль удалён")!=null,"deleted binding label");
