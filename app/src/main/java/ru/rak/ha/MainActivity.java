@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
  Object systemBackCallback;
  TecelSetup tecelSetup;Dialog draftFinishDialog;
  final ConnectionFormState connectionForm=new ConnectionFormState();boolean discardingForm;
+ void leaveConnectionForm(Runnable next){if(!discardingForm&&!VehicleProfiles.drafting(prefs)&&("sms_settings".equals(page)||"external_settings".equals(page)||"tecel_settings".equals(page))&&connectionForm.dirty()){new UiDialog(this).setTitle("Не сохранять изменения?").setMessage("Введённые данные формы будут сброшены.").setNegativeButton("Продолжить настройку",null).setPositiveButton("Выйти",(d,k)->{connectionForm.clear();next.run();}).show();}else next.run();}
  int pendingOpenWidget;String pendingOpenTarget="";
  void beginConnectionForm(String screen,String id,String source){connectionForm.begin(screen+":"+id+":"+source+":"+VehicleProfiles.token(prefs));}
  void rememberWidgetOpen(Intent i){pendingOpenWidget=i.getIntExtra("open_widget_id",0);pendingOpenTarget=i.getStringExtra("open_widget_target");if(pendingOpenTarget==null)pendingOpenTarget="";}
@@ -211,7 +212,7 @@ public class MainActivity extends Activity {
   // A single Settings tab is not navigation. Skipping onboarding does not configure a source.
   boolean showNav=!VehicleProfiles.drafting(prefs)&&LegalScreen.accepted(prefs)&&(haConfigured()||smsConfigured())&&!"legal_accept".equals(id)&&!"onboarding".equals(id);
   navigation=null;
-  if(showNav){boolean rail=wide();NavIsland nav=new NavIsland(this,rail,navPosition(id),transition?navPosition(previous):-1,navSnapshot,k->{if(!LegalScreen.accepted(prefs))return;if(k==0)cloud.show();else if(k==1)controls();else if(k==2)showInbox();else settings();});navigation=nav;
+  if(showNav){boolean rail=wide();NavIsland nav=new NavIsland(this,rail,navPosition(id),transition?navPosition(previous):-1,navSnapshot,k->{if(!LegalScreen.accepted(prefs))return;leaveConnectionForm(()->{if(k==0)cloud.show();else if(k==1)controls();else if(k==2)showInbox();else settings();});});navigation=nav;
   if(rail){LinearLayout body=new LinearLayout(this);body.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);body.setGravity(Gravity.CENTER_VERTICAL);shell.removeView(contentHost);body.addView(contentHost,new LinearLayout.LayoutParams(0,-1,1));LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(dp(68),-2);np.leftMargin=dp(12);body.addView(nav,np);shell.addView(body,new LinearLayout.LayoutParams(-1,0,1));}
   else{LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,dp(68));np.topMargin=dp(8);shell.addView(nav,np);}
   }

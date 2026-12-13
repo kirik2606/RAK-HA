@@ -29,7 +29,7 @@ final class OnlineSettings {
  static JSONObject credentials(Context c)throws Exception{byte[] bytes=SecureStorage.read(c,SecureStorage.Kind.TECEL);try{return bytes.length==0?new JSONObject():new JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));}finally{java.util.Arrays.fill(bytes,(byte)0);}}
  static void store(MainActivity a,SharedPreferences.Editor ed,String login,String password)throws Exception{byte[] bytes=new JSONObject().put("login",login).put("password",password).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);SecureStorage.write(a,ed,SecureStorage.Kind.TECEL,bytes);}
  static boolean canSwitch(MainActivity a){
-  if(a.tecelSetup!=null||ExternalSettings.busy.get()||a.cloud.pairing.busy.get()){a.notice("Дождитесь завершения проверки подключения");return false;}
+  if(a.tecelSetup!=null||ExternalSettings.busy.get()||a.cloud.pairing.busy.get()||ProfileConnectionCheck.busy.get()){a.notice("Дождитесь завершения проверки подключения");return false;}
   if(a.cloud.pendingAction!=null||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||a.cloud.rakCommand!=null){a.notice("Дождитесь завершения команды");return false;}
   if(WidgetRead.running.get()||a.cloud.manualRefresh||a.cloud.external!=null&&a.cloud.external.busy){a.notice("Дождитесь завершения обновления данных");return false;}
   if(a.cloud.scenarios.busy()){a.notice("Дождитесь завершения операции со сценарием");return false;}
