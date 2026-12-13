@@ -287,7 +287,7 @@ final class RakPairingScreen {
                 try(RakApiSession s=RakApiSession.connect(a,p)){RakApiProfiles.promote(a,p,s,()->current(g));}
             },()->{
                 dialog.dismiss();code="";DashboardSnapshot.clearSource(a,false);c.resetSource();VehicleWidgets.clear(a);
-                c.show();a.banner("Телефон подключён","Доступ подтверждён в Home Assistant.",true);
+                if(VehicleProfiles.drafting(a.prefs))VehicleProfiles.finishDraft(a);else c.show();a.banner("Телефон подключён","Доступ подтверждён в Home Assistant.",true);
             },status,progress,()->{dialog.setCancelable(true);close.setEnabled(true);copy.setEnabled(true);});
         });
     }
