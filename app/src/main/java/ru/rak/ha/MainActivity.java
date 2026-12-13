@@ -129,6 +129,7 @@ public class MainActivity extends Activity {
    String detail="ha".equals(source)?"QR-код RAK HA Integration":"sms".equals(source)?"Номер SIM и GSM-код":"Вход в учётную запись производителя";
    settingsEntry(label,detail,icon,()->{if("sms".equals(source))smsSettings();else if("ha".equals(source))OnlineSettings.chooseSetup(this,false);else if("tecel".equals(source))OnlineSettings.startTecelSetup(this);else ExternalSettings.show(this,source);});
   }
+  settingsEntry("SMS для автомобиля","Дополнительный канал · номер SIM и GSM-код",R.drawable.ic_nav_sms,()->smsSettings());
   if(!haConfigured()&&!smsConfigured())settingsEntry("Демонстрационный режим","Попробовать без подключения к автомобилю",R.drawable.ic_nav_car,()->switchDemo(true));
   Button skip=button(demoSetupPending()?"Вернуться в деморежим":"Настроить позже",false);root.addView(skip);skip.setOnClickListener(v->{if(demoSetupPending())cancelDemoSetup();else settings();});
  }
@@ -273,7 +274,7 @@ public class MainActivity extends Activity {
   int from=root.getChildCount();
   settingsEntry("Название автомобиля",VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)),R.drawable.ic_nav_car,()->VehicleProfiles.rename(this,VehicleProfiles.active(prefs),()->vehicleSettings()));
   settingsEntry("Онлайн-подключение",OnlineSettings.name(prefs)+(haConfigured()?" · сохранено":" · не настроено"),R.drawable.ic_signal,()->OnlineSettings.show(this));
-  settingsEntry("SMS-управление",smsConfigured()?SmsProtocol.name(SmsProfile.model(prefs)):"Не настроено",R.drawable.ic_nav_sms,()->smsSettings());
+  settingsEntry("SMS-управление",smsConfigured()?SmsProtocol.name(SmsProfile.model(prefs))+" · настроено":"Дополнительный канал · не настроен",R.drawable.ic_nav_sms,()->smsSettings());
   settingsEntry("Управление командами","Подтверждение и удержание",R.drawable.ic_lock,()->commandSettings());groupSettings(from);
   if(haConfigured()){
    section("Отображение");from=root.getChildCount();
@@ -367,7 +368,7 @@ public class MainActivity extends Activity {
   }catch(Exception e){if(gate!=null&&!gate.locked)notice("Не удалось получить номер контакта. Введите номер вручную.");}
  }
  void smsSettings(){
-  base("sms_settings","Настройки SMS","Резервное управление сигнализацией");
+  base("sms_settings","SMS-управление",VehicleProfiles.label(prefs,VehicleProfiles.active(prefs))+" · дополнительный канал");
   settingsBack(()->settings());ConnectionHelp.attach(this,"sms");int from=root.getChildCount();
   final String settingsProfile=VehicleProfiles.token(prefs);final String[] model={prefs.contains("cipher")?SmsProfile.model(prefs):prefs.getString(SmsProfile.MODEL,"")};
   Button modelButton=button(model[0].isEmpty()?"Выбрать производителя и модель":SmsProtocol.name(model[0]),false);root.addView(modelButton);
