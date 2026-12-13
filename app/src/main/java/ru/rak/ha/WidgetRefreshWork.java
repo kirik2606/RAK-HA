@@ -27,10 +27,11 @@ public final class WidgetRefreshWork extends Worker {
   if(action!=null)return Result.success();
   if(!device.equals(SecureStorage.prefs(c).getString("cloud_device","")))return Result.success();
   synchronized(WidgetCommand.lock){if(!VehicleProfiles.current(SecureStorage.prefs(c),data.getString("vehicle_profile"))||!WidgetRead.running.compareAndSet(false,true))return Result.success();}
+  refresh(); // Publish the running state before the read-only request.
   try{
    if(isStopped())return Result.success();
    try(WidgetTransport t=new WidgetTransport(c,device)){active=t;if(isStopped())return Result.success();WidgetTransport.Snapshot snapshot=t.get(5000);if(!isStopped())t.publish(snapshot);}
-  }catch(Exception ignored){if(!isStopped()&&device.equals(SecureStorage.prefs(c).getString("cloud_device",""))&&!OnlineSettings.direct(c))cache.edit().putBoolean("read_failed",true).apply();}
+  }catch(Exception ignored){if(!isStopped()&&VehicleProfiles.current(SecureStorage.prefs(c),data.getString("vehicle_profile"))&&device.equals(SecureStorage.prefs(c).getString("cloud_device",""))&&!OnlineSettings.direct(c))cache.edit().putBoolean("read_failed",true).apply();}
   finally{active=null;WidgetRead.running.set(false);refresh();}
   return Result.success();
  }
