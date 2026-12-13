@@ -371,7 +371,7 @@ public class MainActivity extends Activity {
   if(!smsPickProfile.equals(smsSettingsProfile)||!VehicleProfiles.current(prefs,smsPickEpoch)){pickedSmsNumber="";pickedSmsName="";smsPickError="";return;}
   if(!smsPickError.isEmpty()){notice(smsPickError);smsPickError="";}if(pickedSmsNumber.isEmpty())return;
   String number=pickedSmsNumber,name=pickedSmsName;pickedSmsNumber="";pickedSmsName="";
-  smsPhoneField.setText(SmsPhoneInput.format(number));smsDraftNumber=number;smsDraftName=name;smsDraftFromPick=true;previewSmsSender();
+  smsPhoneField.setText(SmsPhoneInput.format(number));smsPhoneField.setSelection(smsPhoneField.length());smsDraftNumber=number;smsDraftName=name;smsDraftFromPick=true;previewSmsSender();
  }
  @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
   super.onActivityResult(requestCode,resultCode,data);
@@ -397,7 +397,7 @@ public class MainActivity extends Activity {
   final String settingsProfile=VehicleProfiles.token(prefs);final String[] model={connectionForm.value("model",prefs.contains(key.apply("cipher"))?prefs.getString(key.apply(SmsProfile.MODEL),SmsProtocol.TEC):prefs.getString(key.apply(SmsProfile.MODEL),""))};
   Button modelButton=button(model[0].isEmpty()?"Выбрать производителя и модель":SmsProtocol.name(model[0]),false);root.addView(modelButton);
   root.addView(text("Выберите именно свою модель по инструкции. Новые шаблоны SMS экспериментальные.",13,MUTED));
-  root.addView(text("Номер SIM-карты сигнализации",15,TEXT));EditText phone=new EditText(this);phone.setSingleLine(true);phone.setInputType(InputType.TYPE_CLASS_PHONE);phone.setHint("+7 (___) ___-__-__");String savedNumber=prefs.getString(key.apply("number"),"");phone.setText(savedNumber.isEmpty()?"+7":SmsPhoneInput.saved(savedNumber));connectionForm.attach("phone",phone);SmsPhoneInput.attach(phone);styleField(phone);root.addView(phone);
+  root.addView(text("Номер SIM-карты сигнализации",15,TEXT));EditText phone=new EditText(this);phone.setSingleLine(true);phone.setInputType(InputType.TYPE_CLASS_PHONE);phone.setHint("+7 (___) ___-__-__");String savedNumber=prefs.getString(key.apply("number"),"");phone.setText(savedNumber.isEmpty()?"+7":SmsPhoneInput.saved(savedNumber));connectionForm.attach("phone",phone);SmsPhoneInput.attach(phone);phone.setSelection(phone.length());styleField(phone);root.addView(phone);
   smsPhoneField=phone;smsDraftFromPick=false;smsDraftNumber=prefs.getString(key.apply("sms_contact_number"),"");smsDraftName=prefs.getString(key.apply("sms_contact_name"),"");
   if(!SmsSenderName.same(phone.getText().toString(),smsDraftNumber)){smsDraftNumber="";smsDraftName="";}
   Button contact=button("Выбрать из контактов",false);root.addView(contact);contact.setOnClickListener(v->pickSmsContact());

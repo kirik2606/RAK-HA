@@ -9,7 +9,7 @@ final class SmsContactPicker {
  static String value(Cursor c,String... names){for(String name:names){int col=c.getColumnIndex(name);if(col>=0){String v=c.getString(col);if(v!=null&&!v.trim().isEmpty())return v;}}return "";}
  static Result parse(Cursor c){
   if(c==null||!c.moveToFirst())throw new IllegalArgumentException("empty selection");
-  String number=SmsPhoneInput.contact(value(c,ContactsContract.CommonDataKinds.Phone.NUMBER,"number","phone_number",ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER));
+  String number="";for(String column:new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER,"number","phone_number",ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER}){number=SmsPhoneInput.contact(value(c,column));if(!number.isEmpty())break;}
   String name=SmsSenderName.clean(value(c,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,"display_name_alt","name"));
   if(number.isEmpty()||c.moveToNext())throw new IllegalArgumentException("select one valid phone number");
   return new Result(number,name);

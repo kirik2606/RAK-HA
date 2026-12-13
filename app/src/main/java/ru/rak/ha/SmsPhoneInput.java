@@ -40,12 +40,14 @@ final class SmsPhoneInput {
  static String contact(String raw){return canonical(prefix(raw));}
  static void attach(EditText field){
   field.addTextChangedListener(new TextWatcher(){
-   boolean editing;
-   public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+   boolean editing;String previous="";int added;
+   public void beforeTextChanged(CharSequence s,int start,int count,int after){if(!editing){previous=s.toString();added=after;}}
    public void onTextChanged(CharSequence s,int start,int before,int count){}
    public void afterTextChanged(Editable e){
-    if(editing)return;String old=e.toString(),next=format(old);if(old.equals(next)||!old.isEmpty()&&compact(old).isEmpty())return;
-    int selection=Math.max(0,field.getSelectionEnd()),right=0;
+    if(editing)return;String old=e.toString(),input=old;
+    if("+7".equals(previous)&&added>1&&old.startsWith("+7")){String pasted=old.substring(2),full=contact(pasted);if(!full.isEmpty())input=full;}
+    String next=format(input);if(old.equals(next)||!old.isEmpty()&&compact(input).isEmpty())return;
+    int selection=field.getSelectionEnd(),right=0;if(selection<0||!input.equals(old))selection=old.length();
     for(int i=Math.min(selection,old.length());i<old.length();i++)if(Character.isDigit(old.charAt(i)))right++;
     editing=true;try{field.setText(next);int pos=next.length();while(pos>0&&right>0){if(Character.isDigit(next.charAt(--pos)))right--;}field.setSelection(Math.min(pos,next.length()));}finally{editing=false;}
    }
