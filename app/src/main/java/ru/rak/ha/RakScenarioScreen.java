@@ -13,7 +13,7 @@ final class RakScenarioScreen {
     final CloudScreen c;
     final AtomicBoolean running=new AtomicBoolean();
     volatile int generation;
-    volatile RakApiSession session;
+    volatile RakApiSession session;ProfileWidgetRead.Route archivedRoute;String routeEpoch="";
     Dialog dialog;LinearLayout body;ScrollView scroll;TextView notice;String nextNotice="";
     JSONObject caps=new JSONObject();RakScenarioSchema catalog;
     final Map<String,String> names=new HashMap<>();
@@ -35,17 +35,24 @@ final class RakScenarioScreen {
     }
     boolean available(){return !VehicleProfiles.drafting(c.p)&&!c.a.demo()&&!OnlineSettings.direct(c.p)&&c.ready&&
             (RakApiVehicle.permitted(c.rakCaps,"scenario.read")||RakApiVehicle.available(c.rakCaps,"scenario_management_available"));}
-    boolean valid(int g){return generation==g&&c.active&&(c.attached||"vehicle_settings".equals(a().page))&&a().resumed&&!a().gate.locked&&!VehicleProfiles.drafting(c.p)&&!OnlineSettings.direct(c.p);}
+    boolean valid(int g){if(generation!=g||!a().resumed||a().gate.locked||VehicleProfiles.drafting(c.p))return false;if(archivedRoute!=null)return "archived_vehicle_settings".equals(a().page)&&archivedRoute.id.equals(a().editedProfile)&&VehicleProfiles.current(c.p,routeEpoch)&&archivedRoute.current(a());return c.active&&(c.attached||"vehicle_settings".equals(a().page))&&!OnlineSettings.direct(c.p); }
     void close(){
-        generation++;RakApiSession s=session;if(s!=null)s.close();Dialog old=dialog;dialog=null;body=null;scroll=null;notice=null;nextNotice="";catalog=null;
+        generation++;archivedRoute=null;routeEpoch="";RakApiSession s=session;if(s!=null)s.close();Dialog old=dialog;dialog=null;body=null;scroll=null;notice=null;nextNotice="";catalog=null;
         if(old!=null)old.dismiss();
     }
     void open(){
         if(!available()||!a().resumed||a().gate.locked)return;
-        close();MainActivity a=a();LinearLayout root=a.vertical();
+        close();openDialog();
+    }
+    void openFor(String id){
+        if(!ArchivedVehicleSettings.valid(a(),id)||!VehicleProfiles.allowed(a())||!OnlineSettings.canSwitch(a()))return;
+        ProfileWidgetRead.Route route=ProfileWidgetRead.Route.capture(c.p,id);if(route==null||!"ha".equals(route.source)){a().notice("Для автоматизаций требуется Home Assistant");return;}
+        close();archivedRoute=route;routeEpoch=VehicleProfiles.token(c.p);openDialog();
+    }
+    void openDialog(){MainActivity a=a();LinearLayout root=a.vertical();
         notice=a.text("",14,MainActivity.TEXT);notice.setVisibility(android.view.View.GONE);notice.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(notice,new LinearLayout.LayoutParams(-1,-2));
         scroll=new ScrollView(a);body=a.vertical();scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        Dialog owned=new UiDialog(a).setTitle("Сценарии Home Assistant").setFixedView(root).setNegativeButton("Закрыть",null).show();
+        Dialog owned=new UiDialog(a).setTitle(archivedRoute==null?"Сценарии Home Assistant":"Сценарии · "+VehicleProfiles.label(c.p,archivedRoute.id)).setFixedView(root).setNegativeButton("Закрыть",null).show();
         dialog=owned;
         owned.setOnDismissListener(d->{a.dialogs.remove(owned);if(dialog==owned)close();});
         load();
@@ -70,17 +77,17 @@ final class RakScenarioScreen {
     interface Completed{void result(JSONObject data);}
     void request(boolean mutation,String permission,Operation op,Completed done){
         int g=generation;if(!valid(g)||!running.compareAndSet(false,true)){feedback("Дождитесь завершения предыдущего запроса",true);return;}
-        RakApiVehicle.Access access;
-        try{access=new RakApiVehicle.Access(a(),c.selected);}catch(Exception e){running.set(false);feedback("Подключение изменилось",true);return;}
+        ProfileWidgetRead.Route route=archivedRoute;RakApiVehicle.Access access;
+        try{access=route==null?new RakApiVehicle.Access(a(),c.selected):null;}catch(Exception e){running.set(false);feedback("Подключение изменилось",true);return;}
         loading();
         new Thread(()->{
             JSONObject response=null,current=null;Exception error=null;boolean attempted=false;
-            try(RakApiSession s=access.connect()){
-                session=s;if(!valid(g)||!access.current())return;
+            try(RakApiSession s=route==null?access.connect():connectArchived(route)){
+                session=s;if(!valid(g)||!(route==null?access.current():route.current(a())))return;
                 current=s.capabilities();
                 if(permission!=null&&!RakApiVehicle.permitted(current,"scenario."+permission))throw new SecurityException();
                 if(mutation&&!RakApiVehicle.available(current,"scenario_management_available"))throw new SecurityException();
-                if(!valid(g)||!access.current()||SecureStorage.deviceLocked(a()))return;
+                if(!valid(g)||!(route==null?access.current():route.current(a()))||SecureStorage.deviceLocked(a())||mutation&&WidgetCommand.busy(a()))return;
                 attempted=mutation;response=op.run(s,current);
             }catch(Exception e){error=e;}
             finally{
@@ -95,6 +102,7 @@ final class RakScenarioScreen {
             }
         },"rak-scenario").start();
     }
+    RakApiSession connectArchived(ProfileWidgetRead.Route route)throws Exception{RakApiIdentity.Profile p=RakApiIdentity.Profile.parse(new JSONObject(route.credentials(a())));if(!route.current(a())||!route.device.equals(RakApiVehicle.device(p)))throw new SecurityException();return RakApiSession.connect(a(),p);}
     void load(){
         request(false,null,(s,current)->{
             if(RakApiVehicle.available(current,"scenario_management_available")&&RakApiVehicle.permitted(current,"scenario.read"))return s.scenarios();

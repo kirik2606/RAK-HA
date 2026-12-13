@@ -15,6 +15,10 @@ final class DashboardSnapshot {
   boolean direct=OnlineSettings.direct(c.p);String identity=c.metricScope()+":"+c.p.getString(OnlineSettings.external(c.p)?"external_cipher":direct?"tecel_cipher":"rak_pair_cipher","");
   try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(identity.getBytes(StandardCharsets.UTF_8));StringBuilder k=new StringBuilder();for(byte b:hash)k.append(String.format(Locale.ROOT,"%02x",b&255));return VehicleProfiles.scope(c.p)+(direct?"tecel:":"ha:")+k.toString();}catch(Exception e){return "";}
  }
+ static String keyForProfile(SharedPreferences p,String id){
+  ProfileWidgetRead.Route r=ProfileWidgetRead.Route.capture(p,id);if(r==null)return "";String pre=VehicleProfiles.PRIMARY.equals(id)?"":"profile:"+id+":";boolean direct=!"ha".equals(r.source);String identity=pre+r.source+":"+r.device+"::"+r.cipher;
+  try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(identity.getBytes(StandardCharsets.UTF_8));StringBuilder k=new StringBuilder();for(byte b:hash)k.append(String.format(Locale.ROOT,"%02x",b&255));return pre+(direct?"tecel:":"ha:")+k;}catch(Exception e){return "";}
+ }
  static void clearSource(MainActivity a,boolean direct){SharedPreferences p=a.getSharedPreferences("dashboard_snapshot",0);String prefix=VehicleProfiles.scope(SecureStorage.prefs(a))+(direct?"tecel:":"ha:");SharedPreferences.Editor ed=p.edit();for(String key:p.getAll().keySet())if(key.startsWith(prefix))ed.remove(key);ed.apply();}
  SharedPreferences prefs(CloudScreen c){return c.a.getSharedPreferences("dashboard_snapshot",0);}
  void load(CloudScreen c){

@@ -17,6 +17,8 @@ final class ArchivedVehicleSettings {
   a.settingsEntry("Управление командами","Подтверждения и удержание",R.drawable.ic_lock,()->commands(a,id));
   a.groupSettings(from);
   a.settingsEntry("Онлайн-подключение",VehicleProfiles.onlineConfigured(a.prefs,id)?OnlineSettings.label(VehicleProfiles.source(a.prefs,id))+" · сохранено":"Без онлайн-подключения",R.drawable.ic_signal,()->ProfileConnectionEdit.show(a,id));
+  if(VehicleProfiles.onlineConfigured(a.prefs,id)){a.settingsEntry("Датчики и главный экран","Сохранённые показатели и видимость",R.drawable.ic_gauge,()->ArchivedSensorSettings.show(a,id));if("ha".equals(VehicleProfiles.source(a.prefs,id)))a.settingsEntry("Автоматизации","Сценарии этого Home Assistant",R.drawable.ic_automation,()->a.cloud.scenarios.openFor(id));}
+  a.settingsEntry("Обслуживание","Напоминания этого автомобиля",R.drawable.ic_service,()->ServiceScreen.openFor(a.cloud,id));
   a.settingsEntry("Сделать активным","Открыть управление этим автомобилем",R.drawable.ic_nav_car,()->{if(valid(a,id)&&VehicleProfiles.current(a.prefs,before))VehicleProfiles.switchTo(a,id,null,null);});
   a.settingsEntry("Удалить автомобиль","Только с этого телефона",R.drawable.ic_delete_vehicle,()->VehicleProfiles.confirmRemove(a,id,false));
  }

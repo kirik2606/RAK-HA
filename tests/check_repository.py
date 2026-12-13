@@ -470,3 +470,5 @@ assert 'VehicleProfiles.draftId(prefs)' in main
 
 assert 'open_widget_target' in widgets and 'processWidgetOpen' in main
 assert 'connectionForm.save(out)' in main and 'connectionForm.secret(pin)' in main
+
+assert 'ArchivedSensorSettings.show' in main and 'ProfileWidgetRead.Route route=archivedRoute' in scenario_ui
