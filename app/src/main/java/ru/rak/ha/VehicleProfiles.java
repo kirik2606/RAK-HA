@@ -65,6 +65,7 @@ final class VehicleProfiles {
    ed.putString(ACTIVE,next).putLong(EPOCH,p.getLong(EPOCH,0)+1);
   }
   for(String k:all.keySet())if(k.startsWith(prefix(target))||metricKey(k,target))ed.remove(k);
+  WidgetBinding.invalidate(p,ed,target);
   if(target.equals(p.getString(DRAFT,"")))ed.remove(DRAFT).remove(PREVIOUS).remove("vehicle_setup_source");
   return ed.putStringSet(IDS,new HashSet<>(known)).commit();
  }
@@ -115,7 +116,7 @@ final class VehicleProfiles {
    row.addView(trashButton(a,id,()->confirmRemove(a,id,false)));
   }
   a.settingsEntry("Добавить автомобиль","Новая учётная запись или сопряжение HA",R.drawable.ic_nav_car,()->add(a));
-  a.root.addView(a.text("Активен один автомобиль. Виджеты следуют активному профилю; перед командой проверьте название автомобиля. PIN, оформление и ограничения Tecel общие.",13,MainActivity.MUTED));
+  a.root.addView(a.text("Активен один автомобиль. Привязка виджетов настраивается отдельно; перед командой проверьте название автомобиля. PIN, оформление и ограничения Tecel общие.",13,MainActivity.MUTED));
  }
  static void confirmRemove(MainActivity a,String target,boolean picker){
   if(!allowed(a)||!ids(a.prefs).contains(target))return;
@@ -143,6 +144,7 @@ final class VehicleProfiles {
    if(selected){a.cloud=new CloudScreen(a);a.smsArrival.highest=-1;a.smsArrival.sender="";a.lastMainPage="";a.restorePage=a.defaultPage();VehicleWidgets.clear(a);}
   }
   if(!ok){a.notice("Не удалось удалить автомобиль");if(selected){a.restoreScreen();a.startUnlocked();}return;}
+  VehicleWidgets.refresh(a);
   if(cancelledDraft){a.settingsTrail.clear();a.restoreScreen();a.startUnlocked();return;}
   if(picker){if(selected)a.restoreScreen();else if("online_settings".equals(a.page))OnlineSettings.show(a);if(selected)a.startUnlocked();choose(a);}
   else{manage(a);if(selected)a.startUnlocked();}
