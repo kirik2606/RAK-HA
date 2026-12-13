@@ -89,7 +89,7 @@ final class VehicleProfiles {
    android.widget.Button select=a.button((id.equals(active(a.prefs))?"✓  ":"")+label(a.prefs,id)+" · "+OnlineSettings.label(source(a.prefs,id)),false);
    row.addView(select,new LinearLayout.LayoutParams(0,-2,1));
    select.setOnClickListener(v->{picker[0].dismiss();if(!allowed(a)||!current(a.prefs,before)||!ids(a.prefs).contains(id))return;if(!id.equals(active(a.prefs)))switchTo(a,id,null,null);});
-   row.addView(trashButton(a,id,()->{picker[0].dismiss();if(allowed(a)&&current(a.prefs,before)&&ids(a.prefs).contains(id))confirmRemove(a,id,true);}));
+   // Deletion belongs to profile management, not quick selection.
    list.addView(row,new LinearLayout.LayoutParams(-1,-2));
   }
   android.widget.Button add=a.button("Добавить автомобиль",false);list.addView(add,new LinearLayout.LayoutParams(-1,-2));add.setOnClickListener(v->{picker[0].dismiss();if(allowed(a)&&current(a.prefs,before))add(a);});
