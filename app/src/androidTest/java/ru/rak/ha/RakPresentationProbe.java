@@ -232,6 +232,36 @@ final class RakPresentationProbe {
                             .apply(a,new FrameLayout(a));
                     require(view!=null,"widget layout "+kind);
                 }
+                // Rendering actual RemoteViews must distinguish queued, reading and idle
+                // without ever initiating a vehicle request.
+                boolean wasReading=WidgetRead.running.get();
+                String queuedProfile=WidgetRead.queuedProfile;long queuedUntil=WidgetRead.queuedUntil;
+                try {
+                    WidgetRead.queuedProfile=VehicleProfiles.token(a.prefs);
+                    WidgetRead.queuedUntil=SystemClock.elapsedRealtime()+90000;
+                    WidgetRead.running.set(false);
+                    View queued=VehicleWidgets.layout(a,9010,0,260,240).apply(a,new FrameLayout(a));
+                    require(findText(queued,"Ожидание обновления")!=null,"queued widget state");
+                    require(queued.findViewById(R.id.widget_loading).getVisibility()==View.GONE,"queued is not network read");
+                    WidgetRead.queuedUntil=0;WidgetRead.running.set(true);
+                    for(int kind=0;kind<VehicleWidgets.PROVIDERS.length;kind++){
+                        for(int size=0;size<2;size++){
+                            View v=VehicleWidgets.layout(a,9011+kind,kind,size==0?260:70,size==0?240:65).apply(a,new FrameLayout(a));
+                            int loading=kind>=2?R.id.widget_button_loading:kind==1||size==0?R.id.widget_loading:R.id.widget_engine_loading;
+                            require(v.findViewById(loading)!=null,"loading view exists");
+                            require(v.findViewById(loading).getVisibility()==(MotionUi.enabled()?View.VISIBLE:View.GONE),"respect system animations");
+                        }
+                    }
+                    WidgetRead.running.set(false);
+                    View idle=VehicleWidgets.layout(a,9020,0,260,240).apply(a,new FrameLayout(a));
+                    require(idle.findViewById(R.id.widget_loading).getVisibility()==View.GONE,"spinner removed after read");
+                    a.prefs.edit().putString(WidgetBinding.PREFIX+9021,WidgetBinding.DELETED).commit();
+                    View deleted=VehicleWidgets.layout(a,9021,2,100,100).apply(a,new FrameLayout(a));
+                    require(findText(deleted,"Выберите авто · Автомобиль удалён")!=null,"deleted binding label");
+                    a.prefs.edit().remove(WidgetBinding.PREFIX+9021).commit();
+                }finally{
+                    WidgetRead.running.set(wasReading);WidgetRead.queuedProfile=queuedProfile;WidgetRead.queuedUntil=queuedUntil;
+                }
                 if(!restricted){
                     // Exercise the real dashboard completion callback and buttons without starting a command worker.
                     String rpm=RakApiVehicle.id("rpm");
