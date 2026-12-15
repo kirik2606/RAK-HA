@@ -9,11 +9,11 @@ import java.util.*;
 /** One average per bucket; selected point reports min/max as well. */
 final class HistoryChart extends View {
  final MainActivity a;final List<HistoryLogic.Bucket> buckets;final long start,end;final Paint p=new Paint(3);final AppPalette palette;
- final TextView stats;final java.util.function.LongConsumer selection;final String unit;final int digits,days;
+ final TextView stats;final java.util.function.LongConsumer selection;final String unit;final int digits,days;final String key;
  double min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY;int picked=-1;float left,right,top,bottom;
  HistoryChart(MainActivity a,List<HistoryLogic.Point> data,long start,long end,long coveredEnd,int days,String key,String unit,TextView stats,long selectedTime,java.util.function.LongConsumer selection){
-  super(a);this.a=a;this.start=start;this.end=end;this.days=days;this.unit=unit;this.stats=stats;this.selection=selection;
-  digits="battery_voltage".equals(key)||"V".equalsIgnoreCase(unit)||"В".equals(unit)?1:Arrays.asList("latitude","longitude").contains(key)?5:0;
+  super(a);this.a=a;this.start=start;this.end=end;this.days=days;this.unit=unit;this.key=key;this.stats=stats;this.selection=selection;
+  digits=SensorValueFormatter.coordinates(key)?7:SensorValueFormatter.digits(key,unit);
   buckets=HistoryLogic.aggregate(data,start,coveredEnd,days,java.time.ZoneId.systemDefault());palette=AppPalette.read(a);
   for(HistoryLogic.Bucket b:buckets)if(b.count>0){min=Math.min(min,b.mean());max=Math.max(max,b.mean());}
   if(Double.isFinite(min)&&Double.isFinite(max)){double step=Math.pow(10,-digits);double high=max,low=min;double tick=Math.max(step,Math.ceil((high-low)/4/step)*step);min=Math.floor(low/tick)*tick;max=min+4*tick;if(max<high){tick=Math.max(tick+step,Math.ceil((high-low)/3/step)*step);min=Math.floor(low/tick)*tick;max=min+4*tick;}}
@@ -21,7 +21,7 @@ final class HistoryChart extends View {
  }
  float x(long time){return left+(right-left)*(float)((time-start)/(double)Math.max(1,end-start));}
  float y(double value){return bottom-(bottom-top)*(float)((value-min)/(max-min));}
- String format(double value){return String.format(new Locale("ru","RU"),"%."+digits+"f",value);}
+ String format(double value){return SensorValueFormatter.number(Double.toString(value),digits,SensorValueFormatter.fixed(key,unit));}
  String date(long t,String pattern){return new SimpleDateFormat(pattern,new Locale("ru","RU")).format(new Date(t));}
  long center(HistoryLogic.Bucket b){return b.from+(b.to-b.from)/2;}
  String label(HistoryLogic.Bucket b){return days==1?date(b.from,"HH:mm")+"–"+date(b.to,"HH:mm"):date(b.from,"dd.MM.yyyy");}

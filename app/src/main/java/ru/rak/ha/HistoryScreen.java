@@ -100,7 +100,7 @@ final class HistoryScreen {
  void appendHistory(List<HistoryLogic.Point> list,int from,String[] day,JSONObject e,String[] spec){
   String previous=null,previousUnit=null;for(int i=from;i>=0;i--){
    HistoryLogic.Point point=list.get(i);if(point.time<start||point.synthetic)continue;if(point.number()==null&&point.state.equals(previous)&&point.unit.equals(previousUnit))continue;previous=point.state;previousUnit=point.unit;String label=point.state;
-   if(point.number()!=null){String u=point.unit;label=point.number().stripTrailingZeros().toPlainString().replace('.',',')+(u.isEmpty()?"":" "+u);}
+   if(point.number()!=null){String u=point.unit;label=SensorValueFormatter.withUnit(point.state,spec==null?ids.get(0):spec[0],u);}
    else try{JSONObject s=new JSONObject().put("state",point.state).put("attributes",new JSONObject().put("unit_of_measurement",point.unit));if(e!=null)label=c.dashboardValue(e,s,spec);}catch(Exception ignored){}
    int icon=0,tint=MainActivity.MUTED;if(e!=null){icon=c.metricIcon(spec);if(spec!=null&&"guard".equals(spec[0])){icon="on".equals(point.state)?R.drawable.ic_guard_status:R.drawable.ic_guard_status_off;if("on".equals(point.state))label="Под охраной";else if("off".equals(point.state))label="Снят с охраны";tint="on".equals(point.state)?VehicleDiagram.SYMBOL_GOOD:"off".equals(point.state)?VehicleDiagram.SYMBOL_WARN:MainActivity.MUTED;}}
    entry(label,point.time,day,icon,tint);
