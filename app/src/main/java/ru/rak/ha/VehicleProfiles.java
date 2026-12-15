@@ -109,7 +109,7 @@ final class VehicleProfiles {
   return ed.putStringSet(IDS,new HashSet<>(known)).commit();
  }
  static boolean metricKey(String key,String id){
-  for(String prefix:new String[]{"sensor_visibility:","metric_slot:"})if(key.startsWith(prefix)&&scopeKey(key.substring(prefix.length()),id))return true;
+  for(String prefix:new String[]{"sensor_visibility:","metric_slot:","custom_sensors:","sensor_precision:"})if(key.startsWith(prefix)&&scopeKey(key.substring(prefix.length()),id))return true;
   return false;
  }
  static boolean scopeKey(String key,String id){
