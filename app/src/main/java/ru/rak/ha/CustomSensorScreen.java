@@ -51,7 +51,7 @@ final class CustomSensorScreen {
     void editor(CustomSensors.Definition old,String[] template){
         if(!current())return;String id=old==null?CustomSensors.newId():old.id;
         String[] t=template==null?TEMPLATES[0]:template;
-        LinearLayout body=a.vertical();if(!t[5].isEmpty())body.addView(a.text(t[5]+" Проверьте единицы источников; результат заправки приблизительный.",14,MainActivity.MUTED));
+        LinearLayout body=a.vertical();if(!t[5].isEmpty())body.addView(a.text(t[5]+" Проверьте единицы источников."+(t[0].startsWith("До полного")?" Результат заправки приблизительный.":""),14,MainActivity.MUTED));
         EditText name=field(body,"Название",old==null?(t==TEMPLATES[0]?"":t[0]):old.name,80);
         EditText shortName=field(body,"Короткое название (необязательно)",old==null?t[1]:old.shortName,24);
         EditText unit=field(body,"Единица измерения",old==null?t[2]:old.unit,24);

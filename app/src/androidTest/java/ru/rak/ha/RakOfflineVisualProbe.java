@@ -98,6 +98,20 @@ final class RakOfflineVisualProbe {
             });
             instrumentation.waitForIdleSync();
             ui(()->safeFrame(a));
+            ui("calculated-sensor-editor",()->{
+                a.cloud.sensorSettings();
+                require("sensor_settings".equals(a.page));
+                CustomSensorScreen.show(a.cloud);
+                require(!a.dialogs.isEmpty());android.app.Dialog list=a.dialogs.get(a.dialogs.size()-1);
+                require(click(list.getWindow().getDecorView(),"＋ Добавить датчик"));
+                android.app.Dialog templates=a.dialogs.get(a.dialogs.size()-1);
+                require(click(templates.getWindow().getDecorView(),"До полного бака (проценты)"));
+                android.app.Dialog editor=a.dialogs.get(a.dialogs.size()-1);
+                require(click(editor.getWindow().getDecorView(),"Рассчитать предпросмотр"));
+                editor.dismiss();SensorPrecisionSettings.show(a.cloud);require(!a.dialogs.isEmpty());
+                for(android.app.Dialog dialog:new java.util.ArrayList<>(a.dialogs))dialog.dismiss();
+                a.cloud.show();
+            });
             ui("non-secret-form-restore",()->{ConnectionFormState form=new ConnectionFormState();form.begin("synthetic:one");android.widget.EditText login=new android.widget.EditText(a),secret=new android.widget.EditText(a);form.attach("login",login);form.secret(secret);login.setText("synthetic-login");secret.setText("synthetic-secret");require(form.dirty());android.os.Bundle bundle=new android.os.Bundle();form.save(bundle);android.os.Bundle safe=bundle.getBundle("connection_form");require(safe!=null&&!safe.containsKey("password")&&!safe.toString().contains("synthetic-secret"));ConnectionFormState restored=new ConnectionFormState();restored.restore(bundle);restored.begin("synthetic:one");require("synthetic-login".equals(restored.value("login","")));restored.begin("synthetic:two");require("".equals(restored.value("login","")));});
             ui("sms-phone-and-contact",()->{require("+7 (900) 123-45-67".equals(SmsPhoneInput.format("89001234567")));require("+79001234567".equals(SmsPhoneInput.contact("900 123 45 67")));require("+442012345678".equals(SmsPhoneInput.contact("+44 20 1234 5678")));require(SmsPhoneInput.canonical("+7").isEmpty());require(SmsPhoneInput.canonical("+7 (900) 123-45-678").isEmpty());android.database.MatrixCursor row=new android.database.MatrixCursor(new String[]{"number","name"});row.addRow(new Object[]{"8\u00a0900 123-45-67","Synthetic"});SmsContactPicker.Result contact=SmsContactPicker.parse(row);require("+79001234567".equals(contact.number)&&"Synthetic".equals(contact.name));row.close();android.widget.EditText phone=new android.widget.EditText(a);phone.setText("+7");SmsPhoneInput.attach(phone);phone.setText("+79001234567");require("+7 (900) 123-45-67".equals(phone.getText().toString()));phone.setText("+7");phone.getText().append("89001234567");require("+7 (900) 123-45-67".equals(phone.getText().toString()));android.widget.ProgressBar progress=ConnectionProgress.add(a);require(progress.getVisibility()==android.view.View.GONE);ConnectionProgress.set(progress,true);require(progress.getVisibility()==android.view.View.VISIBLE);ConnectionProgress.set(progress,false);require(progress.getVisibility()==android.view.View.GONE);a.root.removeView(progress);});
             ui("cancel-detached-first-car",()->{require(VehicleProfiles.ids(a.prefs).isEmpty());a.openDemoSetup();require(!a.demo());VehicleProfiles.beginSetup(a,"sms");require(VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());require(VehicleProfiles.cancelDraft(a));require(a.demo()&&!VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());});

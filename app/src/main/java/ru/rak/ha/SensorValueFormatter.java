@@ -9,7 +9,7 @@ final class SensorValueFormatter {
     private SensorValueFormatter() {}
     static boolean coordinates(String key) {
         String k=key==null?"":key.toLowerCase(Locale.ROOT);
-        return k.equals("latitude")||k.equals("longitude")||k.endsWith("_latitude")||k.endsWith("_longitude");
+        return k.equals("latitude")||k.equals("longitude")||k.endsWith("_latitude")||k.endsWith("_longitude")||k.equals("lat")||k.equals("lon")||k.equals("lng")||k.endsWith("_gps_lat")||k.endsWith("_gps_lon")||k.endsWith("_gps_lng")||k.endsWith("_geo_lat")||k.endsWith("_geo_lon");
     }
     static int digits(String key,String unit) {
         if(coordinates(key))return -1;

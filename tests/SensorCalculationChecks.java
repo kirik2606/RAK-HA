@@ -23,6 +23,7 @@ public final class SensorCalculationChecks {
         eq("23,5",SensorValueFormatter.number("23.499999999","temperature","°C"));
         eq("52,367573123456",SensorValueFormatter.number("52.367573123456","latitude","°"));
         eq("4,904139123456",SensorValueFormatter.number("4.904139123456","sensor.rak_extra_longitude","°"));
+        eq("52,367573123456",SensorValueFormatter.number("52.367573123456","sensor.rak_extra_gps_lat","°"));
         eq("0",SensorValueFormatter.number("0.004",2,false));eq("-1,24",SensorValueFormatter.number("-1.235",2,false));
         eq("unknown",SensorValueFormatter.number("unknown","battery_voltage","V"));
         System.out.println("Sensor calculation and formatting checks passed");

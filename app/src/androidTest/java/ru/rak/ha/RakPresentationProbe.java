@@ -88,11 +88,37 @@ final class RakPresentationProbe {
         require(c.manualTecelGuard(0)&&c.manualTecelGuard(1)&&!c.usableCommand(1),"explicit choice allowed, automatic toggle not allowed");
         require(c.explicitUnknownGuard("guard_off",1,-1,false)&&!c.explicitUnknownGuard("guard_off",1,-1,true),"unknown guard requires confirmation");
         c.tecelState("binary_sensor","123","connection","off","",java.time.Instant.now().toString());require(!c.manualTecelGuard(1),"offline cannot send");
-        c.tecelState("binary_sensor","123","connection","on","",java.time.Instant.now().toString());c.active=false;
+        c.tecelState("binary_sensor","123","connection","on","",java.time.Instant.now().toString());
+        String stamp=java.time.Instant.now().toString();
+        times.put("fuel_level",at);times.put("battery_voltage",at);times.put("latitude",at);
+        c.tecelEntity("sensor","123","fuel_level");c.tecelState("sensor","123","fuel_level","25.25","л",stamp);
+        c.tecelEntity("sensor","123","battery_voltage");c.tecelState("sensor","123","battery_voltage","12.739999771118164","V",stamp);
+        c.tecelEntity("sensor","123","latitude");c.tecelState("sensor","123","latitude","52.367573123456","°",stamp);
+        String battery=c.tecelId("sensor","123","battery_voltage"),fuel=c.tecelId("sensor","123","fuel_level");
+        require("12,74 V".equals(c.slotValue("battery_voltage",true))&&"12.739999771118164".equals(c.states.get(battery).optString("state")),"round display only");
+        require("52,367573123456 °".equals(c.slotValue("latitude",false)),"exact GPS presentation");
+        String precision=SensorPrecisionSettings.pref(c.metricScope(),"battery_voltage");
+        p.edit().putString(precision,"3:1").commit();require("12,740 V".equals(c.slotValue("battery_voltage",false)),"profile precision override");
+        CustomSensors.Binding[] bindings=new CustomSensors.Binding[SensorExpression.MAX_VARS];
+        bindings[0]=CustomSensors.Binding.number("60");bindings[1]=CustomSensors.Binding.sensor(fuel,"л");bindings[2]=CustomSensors.Binding.number("2");
+        CustomSensors.Definition d=new CustomSensors.Definition(CustomSensors.newId(),"До полного","Бак","л","max(0,A-B-C)","fuel",2,false,bindings);
+        String customPref=c.customSensors.key();
+        require(c.customSensors.save(d),"save computed sensor");
+        require(c.slotOptions().contains(d.id)&&"32,75 л".equals(c.slotValue(d.id,false)),"computed sensor in normal slots");
+        require(!c.entities.containsKey(d.id)&&!c.states.containsKey(d.id),"computed sensor never enters live or command registry");
+        CustomSensors.Binding[] loop=bindings.clone();loop[0]=CustomSensors.Binding.sensor(d.id,"л");
+        boolean rejected=false;try{c.customSensors.validate(new CustomSensors.Definition(d.id,d.name,d.shortName,d.unit,"A","fuel",2,false,loop));}catch(IllegalArgumentException expected){rejected=true;}
+        require(rejected,"cyclic dependency rejected");
+        c.tecelState("sensor","123","fuel_level","unknown","л",stamp);
+        require("—".equals(c.slotValue(d.id,false)),"unknown input never becomes zero");
+        c.tecelState("sensor","123","fuel_level","25.25","л",stamp);
+        c.selected="other";require(c.customSensors.all().isEmpty()&&SensorPrecisionSettings.override(p,c.metricScope(),"battery_voltage")==null,"vehicle-specific formulas and precision");
+        c.selected="123";require(c.customSensors.get(d.id)!=null&&"32,75 л".equals(c.slotValue(d.id,false)),"restore vehicle-specific formula");
+        require(p.contains(customPref)&&p.contains(precision),"profile settings persisted");c.active=false;
         c.entities.clear();c.states.clear();c.syncDisplay();require("on".equals(c.displayValue("binary_sensor","guard")),"missing guard retained");
         c.tecelEntity("binary_sensor","123","guard");c.tecelState("binary_sensor","123","guard","off","",java.time.Instant.now().toString());c.syncDisplay();require("off".equals(c.displayValue("binary_sensor","guard")),"new guard replaces cache");
         require(CloudScreen.oldSpeed(c.obj("last_updated","2020-01-01T00:00:00Z"),System.currentTimeMillis()),"old speed is not fresh");
-        require(VehicleProfiles.remove(p,id)&&original.equals(VehicleProfiles.active(p)),"restore fixture profile");VehicleProfiles.clearProfileCaches(a,id);
+        require(VehicleProfiles.remove(p,id)&&original.equals(VehicleProfiles.active(p)),"restore fixture profile");require(!p.contains(customPref)&&!p.contains(precision),"calculated sensor and precision removed with profile");VehicleProfiles.clearProfileCaches(a,id);
     }
     private static Check newVehicleChoices(MainActivity a)throws Exception {
         SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p),before=VehicleProfiles.token(p),cipher=p.getString("rak_pair_cipher","");
