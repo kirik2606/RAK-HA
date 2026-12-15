@@ -57,7 +57,7 @@ final class CustomSensorScreen {
         EditText unit=field(body,"Единица измерения",old==null?t[2]:old.unit,24);
         EditText formula=field(body,"Формула (A–P, точка в дробях)",old==null?t[3]:old.formula,SensorExpression.MAX_LENGTH);
         formula.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        body.addView(a.text("Операции + − * /, скобки, min, max, abs, clamp, round, if; сравнения > < >= <= == !=.",12,MainActivity.MUTED));
+        body.addView(a.text("Операции + - * /, скобки, min, max, abs, clamp, round, if; сравнения > < >= <= == !=.",12,MainActivity.MUTED));
         EditText digits=field(body,"Знаков после запятой (0–8)",old==null?"2":String.valueOf(old.digits),1);digits.setInputType(InputType.TYPE_CLASS_NUMBER);
         StyledToggle fixed=new StyledToggle(a);fixed.setText("Показывать конечные нули");fixed.setChecked(old!=null&&old.fixed);body.addView(fixed);
         final String[] icon={old==null?t[4]:old.icon};String[] icons={"gauge","fuel","battery","temperature"},iconLabels={"Показатель","Топливо","Аккумулятор","Температура"};

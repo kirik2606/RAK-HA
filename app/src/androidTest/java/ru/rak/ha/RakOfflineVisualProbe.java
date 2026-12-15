@@ -35,6 +35,7 @@ final class RakOfflineVisualProbe {
         if(error.get()!=null)throw new AssertionError("Offline UI: "+stage,error.get());
     }
     static boolean click(View v,String label){if(v instanceof android.widget.Button&&label.contentEquals(((android.widget.Button)v).getText()))return v.performClick();if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(click(g.getChildAt(i),label))return true;}return false;}
+    static boolean clickDialog(MainActivity a,String label){for(android.app.Dialog d:new java.util.ArrayList<>(a.dialogs))if(d.isShowing()&&click(d.getWindow().getDecorView(),label))return true;return false;}
     void safeFrame(MainActivity a){
         if(android.os.Build.VERSION.SDK_INT<35)return;
         require(a.bannerHost!=null&&a.bannerHost.getWidth()>0&&a.bannerHost.getHeight()>0);
@@ -102,13 +103,11 @@ final class RakOfflineVisualProbe {
                 a.cloud.sensorSettings();
                 require("sensor_settings".equals(a.page));
                 CustomSensorScreen.show(a.cloud);
-                require(!a.dialogs.isEmpty());android.app.Dialog list=a.dialogs.get(a.dialogs.size()-1);
-                require(click(list.getWindow().getDecorView(),"＋ Добавить датчик"));
-                android.app.Dialog templates=a.dialogs.get(a.dialogs.size()-1);
-                require(click(templates.getWindow().getDecorView(),"До полного бака (проценты)"));
-                android.app.Dialog editor=a.dialogs.get(a.dialogs.size()-1);
-                require(click(editor.getWindow().getDecorView(),"Рассчитать предпросмотр"));
-                editor.dismiss();SensorPrecisionSettings.show(a.cloud);require(!a.dialogs.isEmpty());
+                require(clickDialog(a,"＋ Добавить датчик"));
+                require(clickDialog(a,"До полного бака (проценты)"));
+                require(clickDialog(a,"Рассчитать предпросмотр"));
+                for(android.app.Dialog dialog:new java.util.ArrayList<>(a.dialogs))dialog.dismiss();
+                SensorPrecisionSettings.show(a.cloud);require(!a.dialogs.isEmpty());
                 for(android.app.Dialog dialog:new java.util.ArrayList<>(a.dialogs))dialog.dismiss();
                 a.cloud.show();
             });

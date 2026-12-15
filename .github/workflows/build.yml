@@ -615,3 +615,29 @@ jobs:
           script: |
             bash tests/check_emulator_ready.sh "${{ matrix.api }}"
             bash tests/test_visual_smoke.sh
+
+  sync-main-5-4-1:
+    # One-time owner-approved fast-forward after exact stable publication. No force and no overwrite of a moved main.
+    needs: [build]
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/rc/5.4.1' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Fast-forward main to verified stable 5.4.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/5.4.1" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.1" --jq .sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.1" --jq 'select((.prerelease | not) and (.draft | not)) | .tag_name' | grep -Fxq v5.4.1
+          old="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [ "$old" = "$GITHUB_SHA" ]; then exit 0; fi
+          if [ "$old" != '05271cd98ef681aaa7fbd6f9bc9476a7a848e98d' ]; then
+            echo '::error::main moved independently; no update performed. Reconcile main with the verified stable release manually.'
+            exit 1
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/compare/$old...$GITHUB_SHA" --jq .status)" = ahead
+          test "$(gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha)" = "$GITHUB_SHA"

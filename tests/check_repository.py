@@ -481,3 +481,16 @@ assert 'connectionForm.save(out)' in main and 'connectionForm.secret(pin)' in ma
 assert 'ArchivedSensorSettings.show' in main and 'ProfileWidgetRead.Route route=archivedRoute' in scenario_ui
 
 assert "ConnectionProgress.set(progress,true)" in tecel_setup and "ConnectionProgress.set(progress,false)" in tecel_setup
+
+
+# 5.4.1: calculated sensors remain a presentation-only projection; no computed
+# values can enter the trusted live registry or server history/command paths.
+custom = (java/"CustomSensors.java").read_text()
+assert "customSensors.append(shown)" in cloud and "rawDisplayEntities()" in cloud
+assert "c.entities.get(b.id)" in custom and "c.states.get(b.id)" in custom
+assert "c.entities.put(" not in custom and "c.states.put(" not in custom
+assert "Циклическая зависимость" in custom and "Нет числового значения" in custom
+assert '"custom_sensors:"' in vehicles and '"sensor_precision:"' in vehicles
+assert "SensorPrecisionSettings" in cloud and "SensorPrecisionSettings" in widgets and "SensorPrecisionSettings" in history
+assert "SensorCalculationChecks" in workflow
+assert "sync-main-5-4-1:" in workflow and "needs: [build]" in workflow and "-F force=false" in workflow
