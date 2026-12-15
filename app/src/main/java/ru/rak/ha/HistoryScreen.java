@@ -93,14 +93,14 @@ final class HistoryScreen {
   boolean numeric=false,nonNumeric=false;Set<String> units=new HashSet<>();for(HistoryLogic.Point point:list)if(point.known()){if(point.number()!=null){numeric=true;units.add(point.unit);}else nonNumeric=true;}
   if(numeric&&!nonNumeric&&units.size()==1&&ids.get(0).startsWith("sensor.")&&(spec==null||!RakApiVehicle.textField(spec[0]))){
    String unit=units.iterator().next();TextView stats=a.text("",12,MainActivity.TEXT);stats.setGravity(Gravity.CENTER);stats.setSingleLine(true);stats.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);stats.setBackground(a.panel(DesignTokens.tint(MainActivity.PANEL,MainActivity.ACCENT,8),DesignTokens.CARD));body.addView(stats,new LinearLayout.LayoutParams(-1,a.dp(32)));
-   body.addView(new HistoryChart(a,list,start,end,batch==null?end:batch.cursor,days,spec==null?"":spec[0],unit,stats,selectedBucket,t->selectedBucket=t),new LinearLayout.LayoutParams(-1,a.dp(Math.max(72,Math.min(220,a.getResources().getConfiguration().screenHeightDp/4)))));
+   body.addView(new HistoryChart(a,list,start,end,batch==null?end:batch.cursor,days,spec==null?ids.get(0):spec[0],unit,stats,selectedBucket,t->selectedBucket=t),new LinearLayout.LayoutParams(-1,a.dp(Math.max(72,Math.min(220,a.getResources().getConfiguration().screenHeightDp/4)))));
   }else if(numeric&&units.size()>1)body.addView(a.text("Единица измерения менялась · показан список значений",12,MainActivity.MUTED));
   body.addView(a.text(!direct&&!demo?"История наблюдений HA · не физическое время измерения":"История показаний",16,MainActivity.TEXT));appendHistory(list,list.size()-1,day,entity,spec);finishRows();
  }
  void appendHistory(List<HistoryLogic.Point> list,int from,String[] day,JSONObject e,String[] spec){
   String previous=null,previousUnit=null;for(int i=from;i>=0;i--){
    HistoryLogic.Point point=list.get(i);if(point.time<start||point.synthetic)continue;if(point.number()==null&&point.state.equals(previous)&&point.unit.equals(previousUnit))continue;previous=point.state;previousUnit=point.unit;String label=point.state;
-   if(point.number()!=null){String u=point.unit;label=SensorValueFormatter.withUnit(point.state,spec==null?ids.get(0):spec[0],u);}
+   if(point.number()!=null){String u=point.unit;label=SensorPrecisionSettings.withUnit(c.p,c.metricScope(),spec==null?ids.get(0):spec[0],point.state,u);}
    else try{JSONObject s=new JSONObject().put("state",point.state).put("attributes",new JSONObject().put("unit_of_measurement",point.unit));if(e!=null)label=c.dashboardValue(e,s,spec);}catch(Exception ignored){}
    int icon=0,tint=MainActivity.MUTED;if(e!=null){icon=c.metricIcon(spec);if(spec!=null&&"guard".equals(spec[0])){icon="on".equals(point.state)?R.drawable.ic_guard_status:R.drawable.ic_guard_status_off;if("on".equals(point.state))label="Под охраной";else if("off".equals(point.state))label="Снят с охраны";tint="on".equals(point.state)?VehicleDiagram.SYMBOL_GOOD:"off".equals(point.state)?VehicleDiagram.SYMBOL_WARN:MainActivity.MUTED;}}
    entry(label,point.time,day,icon,tint);
