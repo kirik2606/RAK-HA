@@ -84,7 +84,7 @@ final class RakPresentationProbe {
         c.tecelEntity("sensor","123","rpm");c.tecelState("sensor","123","rpm","1200","RPM",java.time.Instant.now().toString());
         for(String action:new String[]{"guard_on","guard_off","autolaunch_off"}){c.tecelEntity("button","123",action);c.tecelState("button","123",action,"unknown","",java.time.Instant.now().toString());}
         require(c.engineCommand()==3&&c.guardCommand()==-1,"running engine independent of unknown guard");
-        require(!c.diagramFieldOld("sensor","rpm","1200")&&c.diagramFieldOld("binary_sensor","guard","on"),"only missing guard muted");
+        require(c.diagramFieldOld("sensor","rpm","1200")&&c.diagramFieldOld("binary_sensor","guard","on"),"unconfirmed cloud marks readings last-known");
         // Fixture has observed state, but no real subscription. Confirm that
         // live commands stay disabled until a simulated subscription ACK.
         require(!c.manualTecelGuard(0)&&!c.manualTecelGuard(1),"no commands before subscription ACK");
@@ -95,9 +95,19 @@ final class RakPresentationProbe {
             public void failure(String reason,boolean credentials){}
         });
         c.tecel.watchConfirmed=true;
-        require(c.manualTecelGuard(0)&&c.manualTecelGuard(1)&&!c.usableCommand(1),"explicit choice allowed, automatic toggle not allowed");
-        require(c.explicitUnknownGuard("guard_off",1,-1,false)&&!c.explicitUnknownGuard("guard_off",1,-1,true),"unknown guard requires confirmation");
-        c.tecelState("binary_sensor","123","connection","off","",java.time.Instant.now().toString());require(!c.manualTecelGuard(1),"offline cannot send");
+        require(c.sourceReady()&&!c.diagramFieldOld("sensor","rpm","1200")&&c.diagramFieldOld("binary_sensor","guard","on"),"subscription ACK separates fresh RPM from missing guard");
+        // Synthetic ACK exercises presentation only: no connected Hub exists.
+        require(!c.manualDirectAction(0)&&!c.manualTecelGuard(0)&&!c.usableCommand(3),"no command without actual cloud transport");
+        require(!c.explicitUnknownGuard("guard_off",1,-1,true),"unknown guard never sends on hold");
+        c.tecelState("binary_sensor","123","connection","off","",java.time.Instant.now().toString());
+        require(c.sourceReady()&&!c.metricStale()&&!c.diagramFieldOld("sensor","rpm","1200"),"closed vehicle session does not stale recent RPM");
+        require(!c.manualDirectAction(0)&&!c.manualTecelGuard(1),"synthetic ACK never authorizes command");
+        times.put("rpm",at-120001L);
+        require(c.diagramFieldOld("sensor","rpm","1200"),"RPM observation ages independently");
+        times.put("rpm",at);
+        c.tecel.watchConfirmed=false;
+        require(!c.sourceReady()&&c.diagramFieldOld("sensor","rpm","1200"),"lost subscription marks last-known readings");
+        c.tecel.watchConfirmed=true;
         c.tecelState("binary_sensor","123","connection","on","",java.time.Instant.now().toString());
         String stamp=java.time.Instant.now().toString();
         times.put("fuel_level",at);times.put("battery_voltage",at);times.put("latitude",at);
