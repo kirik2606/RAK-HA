@@ -369,7 +369,7 @@ else:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
 assert "previous-stable.apk" in workflow and "previous-current.apk" in workflow
-assert ("--prerelease" in workflow and "--latest=true" not in workflow) if is_candidate else ("--latest=true" in workflow and "--prerelease" not in workflow)
+assert ("--prerelease" in workflow and "--latest=true" in workflow) if is_candidate else ("--latest=true" in workflow and "gh release create v" + version in workflow)
 assert "for(JSONObject e:displayEntities())if(slotSensor(e))" in cloud and "slotAllowed(" not in cloud
 assert "slotOptionKey(e)" in cloud and "dashboardValue(e,s,m)" in cloud
 assert "github.event_name != 'pull_request'" in workflow
