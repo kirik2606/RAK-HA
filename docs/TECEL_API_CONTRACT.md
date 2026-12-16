@@ -27,3 +27,7 @@ RAK HA Integration (gateway) has no direct Tecel connection. No code change or c
 ## Android implementation plan
 
 Base: v5.4.1. First review candidate: 5.4.2-rc.1, with independent stable upgrade check. `TecelClient.java`: replace addresses and numeric identity; reuse existing persisted installation ID in `tecel_transport`; use actual package version and Android release. Migrated to Microsoft's official Java SignalR client 11.0.1 with WebSockets-only transport, strict HTTPS host/path checks, redirects disabled, 30-second keepalive and 90-second server timeout. The Passport login/token exchange remains the existing observed implementation pending provider clarification. Check setup, dashboard, history, profile commands, widgets, pause/resume and network changes. Update dependency licenses/SBOM, test API29/35/36/37 and signed upgrade from current APK. Do not change HA compatibility pins without owner approval. Direct mode only; keep HA and other cloud routes independent.
+
+## 2026-12-16 route clarification
+
+The DAS base needs the `/Control` hub suffix. Owner browser comparison shows Connection ID required and GET negotiate HTTP 405 at the complete path, matching the old Monitoring hub. The Android official SignalR client uses https://services.tecel.ru/prod/das/Control. Authenticated owner validation remains necessary.

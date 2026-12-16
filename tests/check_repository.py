@@ -364,7 +364,7 @@ if is_candidate:
     assert "refs/heads/dev/5.4.2-rc.4-startup" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
-    assert current["rak_car"][0]["version"] == "2.0.1-rc.3"
+    assert current["rak_car"][0]["version"] == "2.0.1-rc.6"
 else:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
@@ -526,3 +526,6 @@ assert 'initialTecelAcknowledged(session)' in cloud and 'clearInitialTecel();clo
 assert 'observation.consumeRetry(SystemClock.elapsedRealtime(),eligible)' in cloud
 assert 'client.startupRefreshEligible(device)' in cloud and 'directStartupPending()' in cloud
 assert 'listener.subscriptionConfirmed()' in tecel and 'watchRequest<0&&commands.isEmpty()&&!historyBusy()' in tecel
+
+assert 'HUB=BASE+"/prod/das/Control"' in tecel
+assert '"/prod/das/Control".equals(path)||"/prod/das/Control/negotiate".equals(path)' in tecel

@@ -659,11 +659,11 @@
         "37.0"
       ],
       "previous_apk": "5.4.2-rc.3",
-      "backward_compatibility": "Android-only startup fix from published RC3: distinguish catalog, confirmed subscription and selected vehicle connection observation. One bounded foreground WatchDevice re-subscription after successful initial acknowledgement only when status is absent or initially Disconnected; no periodic polling or command retry. Exact server and RAK Car pins unchanged. Signed upgrade from RC3 and earlier versions; live Tecel not tested.",
+      "backward_compatibility": "RC4 corrects the Tecel Control hub URL and bounded foreground initial observation; pins Car RC6 and the unchanged gateway. Offline tests and signed upgrades required; live connection not yet verified.",
       "rak_car": [
         {
-          "version": "2.0.1-rc.3",
-          "revision": "d07a40594b297d8cd94b7a0e0a41535a77e5f47b",
+          "version": "2.0.1-rc.6",
+          "revision": "0691df58a3a25c427b0438c2ab96b1dc4accea75",
           "verification": "Exact candidate with low-energy HA watch mode and independent manual adapter; no live account validation."
         }
       ]

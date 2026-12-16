@@ -85,6 +85,16 @@ final class RakPresentationProbe {
         for(String action:new String[]{"guard_on","guard_off","autolaunch_off"}){c.tecelEntity("button","123",action);c.tecelState("button","123",action,"unknown","",java.time.Instant.now().toString());}
         require(c.engineCommand()==3&&c.guardCommand()==-1,"running engine independent of unknown guard");
         require(!c.diagramFieldOld("sensor","rpm","1200")&&c.diagramFieldOld("binary_sensor","guard","on"),"only missing guard muted");
+        // Fixture has observed state, but no real subscription. Confirm that
+        // live commands stay disabled until a simulated subscription ACK.
+        require(!c.manualTecelGuard(0)&&!c.manualTecelGuard(1),"no commands before subscription ACK");
+        c.tecel=new TecelClient(a,new TecelClient.AuthCache(),new TecelClient.Listener(){
+            public void devices(org.json.JSONArray list){}
+            public void event(String device,JSONObject state){}
+            public void completion(int request,boolean ok){}
+            public void failure(String reason,boolean credentials){}
+        });
+        c.tecel.watchConfirmed=true;
         require(c.manualTecelGuard(0)&&c.manualTecelGuard(1)&&!c.usableCommand(1),"explicit choice allowed, automatic toggle not allowed");
         require(c.explicitUnknownGuard("guard_off",1,-1,false)&&!c.explicitUnknownGuard("guard_off",1,-1,true),"unknown guard requires confirmation");
         c.tecelState("binary_sensor","123","connection","off","",java.time.Instant.now().toString());require(!c.manualTecelGuard(1),"offline cannot send");
@@ -114,7 +124,7 @@ final class RakPresentationProbe {
         c.tecelState("sensor","123","fuel_level","25.25","л",stamp);
         c.selected="other";require(c.customSensors.all().isEmpty()&&SensorPrecisionSettings.override(p,c.metricScope(),"battery_voltage")==null,"vehicle-specific formulas and precision");
         c.selected="123";require(c.customSensors.get(d.id)!=null&&"32,75 л".equals(c.slotValue(d.id,false)),"restore vehicle-specific formula");
-        require(p.contains(customPref)&&p.contains(precision),"profile settings persisted");c.active=false;
+        require(p.contains(customPref)&&p.contains(precision),"profile settings persisted");c.active=false;c.tecel.close();c.tecel=null;
         c.entities.clear();c.states.clear();c.syncDisplay();require("on".equals(c.displayValue("binary_sensor","guard")),"missing guard retained");
         c.tecelEntity("binary_sensor","123","guard");c.tecelState("binary_sensor","123","guard","off","",java.time.Instant.now().toString());c.syncDisplay();require("off".equals(c.displayValue("binary_sensor","guard")),"new guard replaces cache");
         require(CloudScreen.oldSpeed(c.obj("last_updated","2020-01-01T00:00:00Z"),System.currentTimeMillis()),"old speed is not fresh");

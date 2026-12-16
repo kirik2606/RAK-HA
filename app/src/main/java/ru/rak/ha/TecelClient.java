@@ -20,7 +20,7 @@ import org.json.*;
 
 /** Tecel client. Passport uses HTTPS; the resource hub uses Microsoft's official SignalR Java client. */
 final class TecelClient {
- static final String BASE="https://services.tecel.ru",PASSPORT=BASE+"/prod/passport",HUB=BASE+"/prod/das";
+ static final String BASE="https://services.tecel.ru",PASSPORT=BASE+"/prod/passport",HUB=BASE+"/prod/das/Control";
  static final long CLIENT_TYPE=2695318341L;
  static final MediaType JSON=MediaType.parse("application/json");
  static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
@@ -199,7 +199,7 @@ final class TecelClient {
         .addInterceptor(chain->{
          HttpUrl url=chain.request().url();
          String path=url.encodedPath();
-         if(!"services.tecel.ru".equals(url.host())||!"https".equals(url.scheme())||!("/prod/das".equals(path)||"/prod/das/negotiate".equals(path)))
+         if(!"services.tecel.ru".equals(url.host())||!"https".equals(url.scheme())||!("/prod/das/Control".equals(path)||"/prod/das/Control/negotiate".equals(path)))
           throw new java.io.IOException("Tecel SignalR endpoint rejected by client policy");
          return chain.proceed(chain.request());
         });
