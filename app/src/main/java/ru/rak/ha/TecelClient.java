@@ -13,7 +13,8 @@ import org.json.*;
 
 /** Experimental SignalR client. Protocol adapted from dsultanr/prizrak-ha-integration (MIT). */
 final class TecelClient {
- static final String BASE="https://monitoring.tecel.ru",SEP="\u001e";
+ static final String BASE="https://services.tecel.ru",PASSPORT=BASE+"/prod/passport",HUB=BASE+"/prod/das",SEP="\u001e";
+ static final long CLIENT_TYPE=2695318341L;
  static final MediaType JSON=MediaType.parse("application/json");
  static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
  static final OkHttpClient SOCKET=HTTP.newBuilder().callTimeout(0,TimeUnit.SECONDS).readTimeout(0,TimeUnit.SECONDS).pingInterval(20,TimeUnit.SECONDS).build();
@@ -24,7 +25,7 @@ final class TecelClient {
  static synchronized boolean inUse(){return owner!=null;}
  private static synchronized boolean acquire(TecelClient client){if(owner!=null)return false;owner=client;return true;}
  private static synchronized void release(TecelClient client){if(owner==client)owner=null;}
- final Handler ui=new Handler(Looper.getMainLooper());final Listener listener;final AuthCache auth;final String selectedOnly;final Context context;final String userAgent,signalRAgent;
+ final Handler ui=new Handler(Looper.getMainLooper());final Listener listener;final AuthCache auth;final String selectedOnly;final Context context;final String userAgent,signalRAgent,appVersion,osVersion;
  volatile boolean closed;volatile Call currentCall;volatile WebSocket ws;
  final boolean validationOnly,explicitReadOnly,explicitCredentials;final java.util.function.BooleanSupplier explicitCommandGrant;volatile String candidateLogin,candidatePassword;
  boolean handshake,listed;int seq,devicesRequest,watchRequest=-1;long started,lastMessage,lastEvent,watchStarted;JSONArray watched=new JSONArray();final HashSet<Integer> commands=new HashSet<>();
@@ -61,6 +62,7 @@ final class TecelClient {
   context=c.getApplicationContext();auth=cache;listener=l;selectedOnly=device;
   explicitCredentials=login!=null&&password!=null;explicitCommandGrant=grant;explicitReadOnly=explicitCredentials&&grant==null;validationOnly=explicitCredentials&&!observe;candidateLogin=login;candidatePassword=password;
   String version="unknown";try{version=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName;}catch(Exception ignored){}
+  appVersion=version;osVersion="Android "+Build.VERSION.RELEASE;
   String app="RAK-HA/"+headerPart(version),android="Android "+headerPart(Build.VERSION.RELEASE);
   userAgent=app+" ("+android+"; OkHttp/4.12.0)";
   signalRAgent=app+" (SignalR JSON protocol/1; "+android+")";
@@ -103,9 +105,9 @@ final class TecelClient {
  static final class HttpError extends Exception{final int code;HttpError(int c){code=c;}}
  static final class Reply{final JSONObject body;final String token;Reply(JSONObject b,String t){body=b;token=t;}}
  Reply request(Request r)throws Exception{if(closed)throw new java.io.IOException();Call call=HTTP.newCall(r);currentCall=call;if(closed){call.cancel();throw new java.io.IOException();}try(Response response=call.execute()){if(!response.isSuccessful()){rememberRestriction(context,response.code(),response.header("Retry-After"));throw new HttpError(response.code());}ResponseBody body=response.body();if(body==null)throw new java.io.IOException();return new Reply(new JSONObject(body.string()),response.header("x-atoken",""));}finally{if(currentCall==call)currentCall=null;}}
- Request rpc(String method,JSONObject params,String vtoken)throws Exception{return new Request.Builder().url(BASE+"/passport/api").header("User-Agent",userAgent).header("x-vtoken",vtoken).post(RequestBody.create(json("jsonrpc","2.0","id",System.currentTimeMillis(),"method",method,"params",params).toString(),JSON)).build();}
+ Request rpc(String method,JSONObject params,String vtoken)throws Exception{return new Request.Builder().url(PASSPORT+"/api").header("User-Agent",userAgent).header("x-vtoken",vtoken).post(RequestBody.create(json("jsonrpc","2.0","id",System.currentTimeMillis(),"method",method,"params",params).toString(),JSON)).build();}
  String login(String login,String password)throws Exception{
-  String version="296.0.0.0";try{version=request(new Request.Builder().url(BASE+"/passport/version_data").header("User-Agent",userAgent).get().build()).body.optString("app_version",version);}catch(HttpError e){if(e.code==401||e.code==403||e.code==429)throw e;if(closed)throw new java.io.IOException();}catch(Exception ignored){if(closed)throw new java.io.IOException();}
+  String version="296.0.0.0";try{version=request(new Request.Builder().url(PASSPORT+"/version_data").header("User-Agent",userAgent).get().build()).body.optString("app_version",version);}catch(HttpError e){if(e.code==401||e.code==403||e.code==429)throw e;if(closed)throw new java.io.IOException();}catch(Exception ignored){if(closed)throw new java.io.IOException();}
   String vtoken=Base64.encodeToString(json("VTokenKey","x-vtoken","FingerPrint",fingerprint(context),"UniqId","mit9hov5mit9hov6mit9hov7mit9hov8","AppVersion",version,"Service","").toString().getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP);
   Reply check=request(rpc("CheckLogin",json("login",login,"language_code","EN"),vtoken));if(!check.body.isNull("error"))throw new Rejected();
   Reply reply=request(rpc("Authorization",json("login",login,"password",password,"forever",true,"language_code","EN"),vtoken));if(!reply.body.isNull("error"))throw new Rejected();String token=reply.token;JSONObject result=reply.body.optJSONObject("result");
@@ -115,10 +117,10 @@ final class TecelClient {
   if(closed)return;String token;if(explicitCredentials){String user=candidateLogin,password=candidatePassword;candidateLogin=null;candidatePassword=null;if(user==null||password==null||closed)throw new java.io.IOException();token=login(user,password);}else{SharedPreferences settings=SecureStorage.prefs(context);String profile=VehicleProfiles.token(settings);String identity=settings.getString("tecel_cipher","")+":"+settings.getString("tecel_iv","");SecureStorage.checkAccess(context,SecureStorage.Kind.TECEL);
   token=auth.get(identity);long authGeneration=auth.generation();if(token.isEmpty()){JSONObject credentials=OnlineSettings.credentials(context);String user=credentials.optString("login",""),password=credentials.optString("password","");try{if(closed||!VehicleProfiles.current(settings,profile)||!identity.equals(settings.getString("tecel_cipher","")+":"+settings.getString("tecel_iv","")))throw new java.io.IOException();if(user.isEmpty()||password.isEmpty())throw new Rejected();token=login(user,password);}finally{credentials.remove("login");credentials.remove("password");user=null;password=null;}if(closed)return;if(!identity.equals(settings.getString("tecel_cipher","")+":"+settings.getString("tecel_iv",""))||authGeneration!=auth.generation())throw new java.io.IOException();auth.set(token,identity,authGeneration);}}
   if(closed)return;
-  JSONObject payload=json("Type",2154785295L,"Atoken",token,"ClientData",json("AppHost","monitoring.tecel.ru","UniqueId",fingerprint(context)),"Lang","ru");
-  String connection=request(new Request.Builder().url(BASE+"/api/Control/negotiate?negotiateVersion=1").header("Authorization","Bearer "+payload.toString()).header("User-Agent",userAgent).header("X-SignalR-User-Agent",signalRAgent).post(RequestBody.create(new byte[0],null)).build()).body.optString("connectionToken","");
+  JSONObject payload=json("Type",CLIENT_TYPE,"Atoken",token,"ClientData",json("AppName","RAK HA","AppVersion",appVersion,"UniqueId",fingerprint(context),"OsVersion",osVersion),"Lang","ru");
+  String connection=request(new Request.Builder().url(HUB+"/negotiate?negotiateVersion=1").header("Authorization","Bearer "+payload.toString()).header("User-Agent",userAgent).header("X-SignalR-User-Agent",signalRAgent).post(RequestBody.create(new byte[0],null)).build()).body.optString("connectionToken","");
   if(connection.isEmpty())throw new java.io.IOException();if(closed)return;
-  HttpUrl url=HttpUrl.parse(BASE+"/api/Control").newBuilder().addQueryParameter("id",connection).addQueryParameter("access_token",payload.toString()).build();
+  HttpUrl url=HttpUrl.parse(HUB).newBuilder().addQueryParameter("id",connection).addQueryParameter("access_token",payload.toString()).build();
   WebSocket socket=SOCKET.newWebSocket(new Request.Builder().url(url).header("User-Agent",userAgent).header("Origin",BASE).build(),new WebSocketListener(){
    @Override public void onOpen(WebSocket socket,Response response){ui.post(()->{if(closed){socket.cancel();return;}try{ws=socket;send(json("protocol","json","version",1));}catch(Exception e){fail("Не удалось начать SignalR",false);}});}
    @Override public void onMessage(WebSocket socket,String message){ui.post(()->receive(message));}
