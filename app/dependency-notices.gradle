@@ -102,6 +102,11 @@ def licenseTask = tasks.register('generateDependencyNotices') {
                 String name = l.name.text().trim(), url = l.url.text().trim()
                 if (name || url) licenses.add([name: name ?: url, url: url])
             }
+            // SLF4J 1.7.25 publishes MIT terms on its official licensing page,
+            // although this legacy POM omits the license declaration.
+            if (licenses.isEmpty() && id.group == 'org.slf4j' && id.module == 'slf4j-api') {
+                licenses.add([name: 'MIT License (upstream project)', url: 'https://www.slf4j.org/license.html'])
+            }
             def fallback = upstream(id)
             boolean binary = artifacts.containsKey(coordinate)
             if (licenses.isEmpty() && fallback != null) licenses.add([name: 'Apache License 2.0 (upstream project)', url: fallback])
