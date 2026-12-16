@@ -14,8 +14,17 @@ assert (root / "THIRD_PARTY_NOTICES.md").read_text().split("MIT License", 1)[1].
 gradle = (app / "build.gradle").read_text()
 version = re.search(r"versionName '([^']+)'", gradle).group(1)
 workflow = (root / ".github/workflows/build.yml").read_text()
+# Stable release publication remains pinned to the existing stable train;
+# the separate owner-approved Tecel RC has its own immutable prerelease tag.
+assert "v5.4.1 " in workflow and "RAK-HA-v5.4.1.apk" in workflow
 assert "v" + version + " " in workflow
 assert "RAK-HA-v" + version + ".apk" in workflow
+assert "com.microsoft.signalr:signalr:11.0.1" in gradle
+tecel = (java / "TecelClient.java").read_text()
+assert "HubConnectionBuilder.create(HUB)" in tecel
+assert "TransportEnum.WEBSOCKETS" in tecel
+assert "followRedirects(false)" in tecel and "retryOnConnectionFailure(false)" in tecel
+assert 'CLIENT_TYPE=2695318341L' in tecel
 assert "applicationId 'ru.rak.ha'" in gradle
 assert "--ks-key-alias prizrak" in workflow and "PRIZRAK_SIGNING" in workflow
 for f in (root / ".github/workflows").glob("*.yml"):
