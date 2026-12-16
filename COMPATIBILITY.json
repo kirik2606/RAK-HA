@@ -692,6 +692,31 @@
           "verification": "Independent command and observation age policy for Tecel. External provider policy retained."
         }
       ]
+    },
+    "5.4.2-rc.6": {
+      "version_code": 125,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.4rc5",
+          "revision": "61dc3b3919b4a66e596c098a8570b95f680ac3f7"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2-rc.5",
+      "backward_compatibility": "Presentation-only change: suppress custom calculated sensor age warnings while preserving internal quality and missing values; simplify Tecel status. Existing gateway and Car pins unchanged.",
+      "rak_car": [
+        {
+          "version": "2.0.1-rc.10",
+          "revision": "43ec5e575f29a828fdb715c1790acffe2a749694",
+          "verification": "Independent command and observation age policy for Tecel. External provider policy retained."
+        }
+      ]
     }
   }
 }

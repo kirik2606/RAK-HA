@@ -362,7 +362,7 @@ assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expe
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 if is_candidate:
-    assert "refs/heads/dev/5.4.2-rc.5-command-policy" in workflow
+    assert "refs/heads/dev/5.4.2-rc.6-status" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
     assert current["rak_car"][0]["version"] == "2.0.1-rc.10"
@@ -546,3 +546,7 @@ assert "tecel_session_independent" in cloud and "LinkStatus.cloudColor" in cloud
 
 assert "independent&&(!archived||ProfileWidgetCommand.supported(route))" in widgets
 assert "LinkStatus.sessionLabel(v)" in cloud
+
+assert 'return value==null||!valid(value.optString("state",""));' in cloud
+assert '+" · "+LinkStatus.sessionLabel(connection)' not in cloud
+assert ' · экспериментально' not in cloud
