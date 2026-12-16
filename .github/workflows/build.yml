@@ -328,7 +328,7 @@ jobs:
           curl --fail --location --silent --show-error --output "$upgrade/previous-current.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.1/RAK-HA-v5.4.1.apk'
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.1" --jq .sha)" = 'ad5a12eb658ab24cf6ef34b1e6db37bb56b7fd79'
           current_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.1" | jq -er 'select((.prerelease | not) and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.1.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
-          printf '%s  previous-current.apk\\n' "${current_digest#sha256:}" > "$upgrade/previous-current.sha256"
+          printf '%s  previous-current.apk\n' "${current_digest#sha256:}" > "$upgrade/previous-current.sha256"
           (cd "$upgrade"; sha256sum --check previous-current.sha256)
           curl --fail --location --silent --show-error --output "$upgrade/previous-stable.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.3.0/RAK-HA-v5.3.0.apk'
           echo "e5af6dd6e0a1ea2aa53a9aefe0e28ce142b5d756d40a0817234afbf50b95f694  $upgrade/previous-stable.apk" | sha256sum --check
