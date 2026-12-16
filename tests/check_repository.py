@@ -361,7 +361,7 @@ assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expe
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 if is_candidate:
-    assert "refs/heads/dev/5.4.2-rc.3-connection" in workflow
+    assert "refs/heads/dev/5.4.2-rc.4-startup" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
     assert current["rak_car"][0]["version"] == "2.0.1-rc.3"
@@ -520,3 +520,9 @@ assert 'json("device_ids",watched)' in tecel and 'keep_offline' not in tecel
 cloud_identity = (java / "CloudScreen.java").read_text()
 assert 'String id=String.valueOf(n)' in cloud_identity and 'devices.put(id,obj("id",id' in cloud_identity
 assert 'Math.min(60000,5000L<<Math.min(attempt++,4))' in cloud_identity
+
+# Initial Tecel observation is selected-device/session scoped; only one bounded recovery.
+assert 'initialTecelAcknowledged(session)' in cloud and 'clearInitialTecel();closeHistory()' in cloud
+assert 'observation.consumeRetry(SystemClock.elapsedRealtime(),eligible)' in cloud
+assert 'client.startupRefreshEligible(device)' in cloud and 'directStartupPending()' in cloud
+assert 'listener.subscriptionConfirmed()' in tecel and 'watchRequest<0&&commands.isEmpty()&&!historyBusy()' in tecel

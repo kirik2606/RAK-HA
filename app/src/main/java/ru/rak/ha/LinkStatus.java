@@ -8,5 +8,25 @@ final class LinkStatus {
   return OFFLINE;
  }
  static boolean recentClosedSession(long observed,long now){return observed>0&&now>=observed&&now-observed<120000L;}
+ /** One initial observation window per foreground subscription, not periodic polling. */
+ static final class InitialObservation {
+  static final long RETRY_DELAY_MS=6000L,WINDOW_MS=15000L;
+  long acknowledgedAt=-1;boolean consumed,connectedSeen;String state="";
+  void acknowledge(long now){if(acknowledgedAt<0)acknowledgedAt=now;}
+  void observe(String raw){
+   if("Connected".equals(raw))connectedSeen=true;
+   state=raw==null?"":raw;
+  }
+  boolean pending(long now){
+   if(acknowledgedAt<0)return true;
+   return !connectedSeen&&!"ConnectFailed".equals(state)&&now>=acknowledgedAt&&now-acknowledgedAt<WINDOW_MS;
+  }
+  boolean consumeRetry(long now,boolean eligible){
+   if(consumed||acknowledgedAt<0||now<acknowledgedAt||now-acknowledgedAt<RETRY_DELAY_MS)return false;
+   consumed=true;
+   return eligible&&!connectedSeen&&now-acknowledgedAt<WINDOW_MS&&(state.isEmpty()||"Disconnected".equals(state));
+  }
+  void manualRefresh(){consumed=true;}
+ }
  static String label(int color){return color==ONLINE?"На связи":color==CONNECTING?"Подключение":"Нет подтверждённой связи";}
 }

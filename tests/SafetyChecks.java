@@ -87,6 +87,26 @@ public final class SafetyChecks {
   expect(LinkStatus.recentClosedSession(1000,120999),"closed session grace");
   expect(!LinkStatus.recentClosedSession(1000,121000),"closed session grace expires at 120 seconds");
   expect(!LinkStatus.recentClosedSession(1000,999)&&!LinkStatus.recentClosedSession(0,1000),"unknown or future observation");
+  LinkStatus.InitialObservation initial=new LinkStatus.InitialObservation();
+  expect(initial.pending(1000)&&!initial.consumeRetry(9000,true),"no retry before subscription acknowledgment");
+  initial.acknowledge(1000);initial.acknowledge(3000);
+  expect(initial.pending(6999)&&!initial.consumeRetry(6999,true),"initial delay");
+  expect(initial.consumeRetry(7000,true)&&!initial.consumeRetry(8000,true),"one retry for missing status only");
+  expect(initial.pending(15999)&&!initial.pending(16000),"bounded initial status window");
+  LinkStatus.InitialObservation closed=new LinkStatus.InitialObservation();closed.acknowledge(1000);closed.observe("Disconnected");
+  expect(closed.consumeRetry(7000,true),"initial disconnected status may recover once");
+  LinkStatus.InitialObservation online=new LinkStatus.InitialObservation();online.observe("Connected");online.acknowledge(1000);online.observe("Disconnected");
+  expect(!online.pending(7000)&&!online.consumeRetry(7000,true),"later disconnect is not a startup retry");
+  for(String state:new String[]{"ConnectFailed","WaitingForConnect","unknown"}){
+   LinkStatus.InitialObservation denied=new LinkStatus.InitialObservation();denied.acknowledge(1000);denied.observe(state);
+   expect(!denied.consumeRetry(7000,true),"no retry on other explicit state");
+  }
+  LinkStatus.InitialObservation busy=new LinkStatus.InitialObservation();busy.acknowledge(1000);
+  expect(!busy.consumeRetry(7000,false)&&!busy.consumeRetry(8000,true),"no delayed retry after busy or restricted");
+  LinkStatus.InitialObservation manual=new LinkStatus.InitialObservation();manual.acknowledge(1000);manual.manualRefresh();
+  expect(!manual.consumeRetry(7000,true),"manual refresh replaces automatic recovery");
+  LinkStatus.InitialObservation resumed=new LinkStatus.InitialObservation();resumed.acknowledge(2000);
+  expect(resumed.consumeRetry(8000,true),"new foreground session has independent one-shot recovery");
   System.out.println("RAK safety checks passed: "+checked);
  }
 }

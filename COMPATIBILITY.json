@@ -642,6 +642,31 @@
           "verification": "Exact candidate with low-energy HA watch mode and independent manual adapter; no live account validation."
         }
       ]
+    },
+    "5.4.2-rc.4": {
+      "version_code": 123,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.4rc1",
+          "revision": "80b777289af3fb16963f670967b15dc65edd58e1"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2-rc.3",
+      "backward_compatibility": "Android-only startup fix from published RC3: distinguish catalog, confirmed subscription and selected vehicle connection observation. One bounded foreground WatchDevice re-subscription after successful initial acknowledgement only when status is absent or initially Disconnected; no periodic polling or command retry. Exact server and RAK Car pins unchanged. Signed upgrade from RC3 and earlier versions; live Tecel not tested.",
+      "rak_car": [
+        {
+          "version": "2.0.1-rc.3",
+          "revision": "d07a40594b297d8cd94b7a0e0a41535a77e5f47b",
+          "verification": "Exact candidate with low-energy HA watch mode and independent manual adapter; no live account validation."
+        }
+      ]
     }
   }
 }
