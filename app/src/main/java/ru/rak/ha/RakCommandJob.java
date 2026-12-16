@@ -9,6 +9,7 @@ final class RakCommandJob implements AutoCloseable {
     final RakApiVehicle.Access access;
     final String key,action;
     final int expected;
+    final boolean manualSession;
     final long expires=SystemClock.elapsedRealtime()+30000;
     volatile boolean cancelled;
     private volatile RakApiSession session;
@@ -17,7 +18,10 @@ final class RakCommandJob implements AutoCloseable {
     boolean mayHaveExecuted;
     String status="not_sent";
     RakCommandJob(CloudScreen c,String key,int expected){
-        this.c=c;this.key=key;this.expected=expected;action=RakApiVehicle.action(key);
+        this(c,key,expected,false);
+    }
+    RakCommandJob(CloudScreen c,String key,int expected,boolean manualSession){
+        this.c=c;this.key=key;this.expected=expected;this.manualSession=manualSession;action=RakApiVehicle.action(key);
         access=new RakApiVehicle.Access(c.a,c.selected);
     }
     boolean valid(){return !cancelled&&access.current()&&SystemClock.elapsedRealtime()<expires&&!SecureStorage.deviceLocked(c.a);}
@@ -32,7 +36,11 @@ final class RakCommandJob implements AutoCloseable {
             String guard=RakApiVehicle.value("guard",fields.optJSONObject("guard"));
             int rpm=VehicleSafety.rpm(RakApiVehicle.value("rpm",fields.optJSONObject("rpm")));
             int actual=expected<2?("on".equals(guard)?1:"off".equals(guard)?0:-1):rpm<0?-1:rpm>0?3:2;
-            if(!"on".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection")))||actual!=expected){
+            String connection=RakApiVehicle.value("connection",fields.optJSONObject("connection"));
+            // Explicit dialog action only; no inferred toggle, no widget or automatic retry.
+            boolean eligible=manualSession?("off".equals(connection)&&RakApiVehicle.manualSessionAction(caps,action)):
+                    ("on".equals(connection)&&actual==expected);
+            if(!eligible){
                 message="Состояние HA изменилось · выберите действие заново";return;
             }
             if(!Boolean.TRUE.equals(s.commandCheck(action).opt("available"))){message="Сервер не разрешает команду";return;}

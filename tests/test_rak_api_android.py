@@ -145,7 +145,7 @@ def await_ha_ready(admin):
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server == "2.0.1"
+    assert server == "2.0.4rc1"
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
     # await_startup explicitly refuses an already-onboarded HA.

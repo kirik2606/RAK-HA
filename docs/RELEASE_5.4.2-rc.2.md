@@ -1,0 +1,3 @@
+# RAK HA 5.4.2-rc.2 (121)
+
+Review candidate based on the published RC1. Preserves its provider endpoint, identity and official SignalR transport changes. HA mode distinguishes a closed Tecel session from an unavailable HA connection; recent observations have a 120-second amber display interval, not a confirmed online state. A closed session can offer explicitly selected and confirmed foreground actions only when the bound gateway advertises that exact permission; command.prepare/execute is retained, no automatic retry or widget/automation policy changes. Exact gateway 2.0.4rc1 and RAK Car 2.0.1-rc.2 candidate pins. No live account or vehicle commands tested; semantics provisional. Full CI, signed upgrades and exact artifacts required before publication.

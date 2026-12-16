@@ -361,10 +361,10 @@ assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expe
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 if is_candidate:
-    assert "refs/heads/dev/tecel-contract-2026-12-16" in workflow
+    assert "refs/heads/dev/5.4.2-rc.2-connection" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
-    assert current["rak_car"][0]["version"] == "2.0.1-rc.1"
+    assert current["rak_car"][0]["version"] == "2.0.1-rc.2"
 else:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()

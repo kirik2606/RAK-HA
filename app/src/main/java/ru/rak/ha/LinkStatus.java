@@ -7,5 +7,6 @@ final class LinkStatus {
   if((!ready&&connecting)||(ready&&initialData&&!"off".equals(connection)))return CONNECTING;
   return OFFLINE;
  }
+ static boolean recentClosedSession(long observed,long now){return observed>0&&now>=observed&&now-observed<120000L;}
  static String label(int color){return color==ONLINE?"На связи":color==CONNECTING?"Подключение":"Нет подтверждённой связи";}
 }

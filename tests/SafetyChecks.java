@@ -84,6 +84,9 @@ public final class SafetyChecks {
   expect(LinkStatus.color(true,true,false,true,"off")==LinkStatus.OFFLINE,"vehicle offline");
   expect(LinkStatus.color(true,true,false,true,"unknown")==LinkStatus.OFFLINE,"unconfirmed link");
   expect(LinkStatus.color(true,true,false,true,"on")==LinkStatus.ONLINE,"confirmed link");
+  expect(LinkStatus.recentClosedSession(1000,120999),"closed session grace");
+  expect(!LinkStatus.recentClosedSession(1000,121000),"closed session grace expires at 120 seconds");
+  expect(!LinkStatus.recentClosedSession(1000,999)&&!LinkStatus.recentClosedSession(0,1000),"unknown or future observation");
   System.out.println("RAK safety checks passed: "+checked);
  }
 }

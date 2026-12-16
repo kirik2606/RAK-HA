@@ -592,6 +592,31 @@
           "verification": "Exact Home Assistant Core 2026.12.0 import, config-entry/registry lifecycle and synthetic provider-flow tests passed; no live Tecel account or vehicle validation."
         }
       ]
+    },
+    "5.4.2-rc.2": {
+      "version_code": 121,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.4rc1",
+          "revision": "80b777289af3fb16963f670967b15dc65edd58e1"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2-rc.1",
+      "backward_compatibility": "Candidate based on published RC1; exact gateway candidate pin. Optional capability fails closed when absent. Full CI and signed upgrades from published RC1 and previous stable releases required; live provider not tested.",
+      "rak_car": [
+        {
+          "version": "2.0.1-rc.2",
+          "revision": "2e284e7362e68e1cf6b8aefd9164da033bdf2bcd",
+          "verification": "Candidate source, exact revision. CI and provider validation required."
+        }
+      ]
     }
   }
 }
