@@ -262,7 +262,7 @@ jobs:
           assert bom["metadata"]["component"]["version"] == version
           assert "REVIEW REQUIRED" not in report.read_text()
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
-              if "${{ needs.release-needed.outputs.publish }}" == "true":
+              if "${{ needs.release-needed.outputs.publish }}" == "true" or "${{ github.ref }}" == "refs/heads/dev/tecel-contract-2026-12-16":
                   identity = json.loads(apk.read("assets/rak_provider_config.json"))
                   assert set(identity) == {"ZONT_CLIENT_EMAIL"} and all(identity.values())
               assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
