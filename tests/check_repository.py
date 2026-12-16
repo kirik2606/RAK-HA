@@ -30,8 +30,9 @@ assert 'selectedOnly.equals(String.valueOf(device.optLong("device_id")))' in tec
 assert 'long id=d==null?-1:d.optLong("device_id",-1)' in tecel_setup
 assert 'edit.commitDirect("tecel",device,name' in tecel_setup
 assert 'json("device_ids",watched)' in tecel and 'keep_offline' not in tecel
-assert 'String id=String.valueOf(n)' in cloud and 'devices.put(id,obj("id",id' in cloud
-assert 'Math.min(60000,5000L<<Math.min(attempt++,4))' in cloud
+cloud_identity = (java / "CloudScreen.java").read_text()
+assert 'String id=String.valueOf(n)' in cloud_identity and 'devices.put(id,obj("id",id' in cloud_identity
+assert 'Math.min(60000,5000L<<Math.min(attempt++,4))' in cloud_identity
 assert "applicationId 'ru.rak.ha'" in gradle
 assert "--ks-key-alias prizrak" in workflow and "PRIZRAK_SIGNING" in workflow
 for f in (root / ".github/workflows").glob("*.yml"):
