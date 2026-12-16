@@ -361,10 +361,10 @@ assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expe
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 if is_candidate:
-    assert "refs/heads/dev/5.4.2-rc.2-connection" in workflow
+    assert "refs/heads/dev/5.4.2-rc.3-connection" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
-    assert current["rak_car"][0]["version"] == "2.0.1-rc.2"
+    assert current["rak_car"][0]["version"] == "2.0.1-rc.3"
 else:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
@@ -510,3 +510,13 @@ assert '"custom_sensors:"' in vehicles and '"sensor_precision:"' in vehicles
 assert "SensorPrecisionSettings" in cloud and "SensorPrecisionSettings" in widgets and "SensorPrecisionSettings" in history
 assert "SensorCalculationChecks" in workflow
 assert "sync-main-5-4-1:" in workflow and "needs: [build]" in workflow and "-F force=false" in workflow
+
+# Tested Tecel maintainer guidance: ordinary mobile subscription and stable IDs.
+tecel_setup = (java / "TecelSetup.java").read_text()
+assert 'selectedOnly.equals(String.valueOf(device.optLong("device_id")))' in tecel
+assert 'long id=d==null?-1:d.optLong("device_id",-1)' in tecel_setup
+assert 'edit.commitDirect("tecel",device,name' in tecel_setup
+assert 'json("device_ids",watched)' in tecel and 'keep_offline' not in tecel
+cloud_identity = (java / "CloudScreen.java").read_text()
+assert 'String id=String.valueOf(n)' in cloud_identity and 'devices.put(id,obj("id",id' in cloud_identity
+assert 'Math.min(60000,5000L<<Math.min(attempt++,4))' in cloud_identity

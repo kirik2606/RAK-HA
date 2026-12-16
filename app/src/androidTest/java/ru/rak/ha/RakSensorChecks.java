@@ -49,6 +49,12 @@ final class RakSensorChecks {
         return field(value,"unverified",unit).put("id",key).put("name","Synthetic "+key).put("kind",kind).put("category","other");
     }
     static void catalogChecks()throws Exception{
+        require(TecelModel.manualCapability(new org.json.JSONArray().put("GuardOn"),"GuardOn"));
+        require(!TecelModel.manualCapability(new org.json.JSONArray().put("GuardOn"),"GuardOff"));
+        require(!TecelModel.manualCapability(new JSONObject().put("GuardOn",false),"GuardOn"));
+        require(!TecelModel.manualCapability(new JSONObject().put("GuardOn",new JSONObject().put("allowed",true).put("enabled",false)),"GuardOn"));
+        require(!TecelModel.manualCapability(null,"GuardOn")&&!TecelModel.manualCapability(new JSONObject(),"Other"));
+        require(TecelModel.manualCapability(new JSONObject(),"GuardOn"));
         JSONObject manualCaps=new JSONObject().put("commands_available",true).put("tecel_session_closed",true).put("permissions",new org.json.JSONArray().put("command.guard_on")).put("manual_session_actions",new org.json.JSONArray().put("guard_on").put("guard_off"));
         require(RakApiVehicle.manualSessionAction(manualCaps,"guard_on"));
         require(!RakApiVehicle.manualSessionAction(manualCaps,"guard_off"));

@@ -36,6 +36,16 @@ final class TecelModel {
    case "gps":return "Actual".equals(value)?"on":"NotActual".equals(value)||"Invalid".equals(value)?"off":"unknown";
    default:return "Open".equals(value)?"on":"Closed".equals(value)||"Close".equals(value)?"off":"unknown";
   }}
+ static boolean manualCapability(Object capabilities,String command){
+  if(!Arrays.asList("GuardOn","GuardOff","AutolaunchOn","AutolaunchOff").contains(command))return false;
+  if(capabilities instanceof JSONArray){JSONArray rows=(JSONArray)capabilities;boolean found=false;for(int i=0;i<rows.length();i++){Object row=rows.opt(i);if(!(row instanceof String))return false;if(command.equals(row))found=true;}return found;}
+  if(!(capabilities instanceof JSONObject))return false;
+  Object entry=((JSONObject)capabilities).opt(command);
+  if(Boolean.FALSE.equals(entry))return false;
+  if(entry instanceof JSONObject){JSONObject row=(JSONObject)entry;for(String flag:new String[]{"enabled","allowed","available","supported"})if(Boolean.FALSE.equals(row.opt(flag)))return false;}
+  // Opaque object: the ordinary provider RPC decides authorization, never bypass a denial.
+  return true;
+ }
  // A completion acknowledgement is not proof of physical execution.
  static boolean commandRejected(JSONObject reply){
   Object error=reply.opt("error"),result=reply.opt("result");

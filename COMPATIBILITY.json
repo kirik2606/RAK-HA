@@ -617,6 +617,31 @@
           "verification": "Candidate source, exact revision. CI and provider validation required."
         }
       ]
+    },
+    "5.4.2-rc.3": {
+      "version_code": 122,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.4rc1",
+          "revision": "80b777289af3fb16963f670967b15dc65edd58e1"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2-rc.2",
+      "backward_compatibility": "Merged tested maintainer guidance and explicit foreground direct Tecel closed-session path; exact gateway candidate pin. Signed upgrade from published RC2 plus earlier RC and stable versions. No live provider validation.",
+      "rak_car": [
+        {
+          "version": "2.0.1-rc.3",
+          "revision": "d07a40594b297d8cd94b7a0e0a41535a77e5f47b",
+          "verification": "Exact candidate with low-energy HA watch mode and independent manual adapter; no live account validation."
+        }
+      ]
     }
   }
 }

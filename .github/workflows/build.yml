@@ -8,7 +8,7 @@ on:
         required: true
         default: false
   push:
-    branches: [main, rc/5.4.1, dev/5.4.1, dev/5.4.2-rc.2-connection]
+    branches: [main, rc/5.4.1, dev/5.4.1, dev/5.4.2-rc.3-connection, dev/tecel-maintainer-guidance-2026-12-16]
   pull_request:
 permissions:
   contents: read
@@ -54,7 +54,7 @@ jobs:
         id: scope
         env:
           RAK_PUBLISH: ${{ steps.release.outputs.publish }}
-          RAK_UPGRADE_PR: ${{ github.ref == 'refs/heads/dev/5.4.2-rc.2-connection' && 'true' || 'false' }}
+          RAK_UPGRADE_PR: ${{ github.ref == 'refs/heads/dev/5.4.2-rc.3-connection' && 'true' || 'false' }}
         run: python3 tests/ci_scope.py
   build:
     # Owner authorized stable 5.4.1; all existing full release gates are mandatory.
@@ -113,7 +113,7 @@ jobs:
   tecel-candidate:
     name: Publish signed Tecel review prerelease
     needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/dev/5.4.2-rc.2-connection' && github.event_name == 'push' && needs.release-needed.outputs.scope == 'full'
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/dev/5.4.2-rc.3-connection' && github.event_name == 'push' && needs.release-needed.outputs.scope == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -147,25 +147,25 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-candidate-aligned.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.2-rc.2.apk "$RUNNER_TEMP/rak-candidate-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.2-rc.3.apk "$RUNNER_TEMP/rak-candidate-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2-rc.2.apk | tee "$RUNNER_TEMP/rak-candidate-cert.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2-rc.3.apk | tee "$RUNNER_TEMP/rak-candidate-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-candidate-cert.txt"
-          cp docs/RELEASE_5.4.2-rc.2.md RAK-HA-v5.4.2-rc.2.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.2-licenses.md" RAK-HA-v5.4.2-rc.2-licenses.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.2-sbom.json" RAK-HA-v5.4.2-rc.2-sbom.json
-          sha256sum RAK-HA-v5.4.2-rc.2.apk RAK-HA-v5.4.2-rc.2.md RAK-HA-v5.4.2-rc.2-licenses.md RAK-HA-v5.4.2-rc.2-sbom.json > RAK-HA-v5.4.2-rc.2-SHA256SUMS
+          cp docs/RELEASE_5.4.2-rc.3.md RAK-HA-v5.4.2-rc.3.md
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.3-licenses.md" RAK-HA-v5.4.2-rc.3-licenses.md
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.3-sbom.json" RAK-HA-v5.4.2-rc.3-sbom.json
+          sha256sum RAK-HA-v5.4.2-rc.3.apk RAK-HA-v5.4.2-rc.3.md RAK-HA-v5.4.2-rc.3-licenses.md RAK-HA-v5.4.2-rc.3-sbom.json > RAK-HA-v5.4.2-rc.3-SHA256SUMS
       - name: Publish immutable GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-rc.2-connection" --jq .object.sha)" = "$GITHUB_SHA"
-          if gh release view v5.4.2-rc.2 >/dev/null 2>&1; then
-            echo '::error::v5.4.2-rc.2 already exists. Publish corrections as a new RC version; do not overwrite assets.'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-rc.3-connection" --jq .object.sha)" = "$GITHUB_SHA"
+          if gh release view v5.4.2-rc.3 >/dev/null 2>&1; then
+            echo '::error::v5.4.2-rc.3 already exists. Publish corrections as a new RC version; do not overwrite assets.'
             exit 1
           fi
-          gh release create v5.4.2-rc.2 RAK-HA-v5.4.2-rc.2.apk RAK-HA-v5.4.2-rc.2.md RAK-HA-v5.4.2-rc.2-licenses.md RAK-HA-v5.4.2-rc.2-sbom.json RAK-HA-v5.4.2-rc.2-SHA256SUMS --title 'RAK HA v5.4.2-rc.2' --notes-file docs/RELEASE_5.4.2-rc.2.md --target "$GITHUB_SHA" --prerelease
+          gh release create v5.4.2-rc.3 RAK-HA-v5.4.2-rc.3.apk RAK-HA-v5.4.2-rc.3.md RAK-HA-v5.4.2-rc.3-licenses.md RAK-HA-v5.4.2-rc.3-sbom.json RAK-HA-v5.4.2-rc.3-SHA256SUMS --title 'RAK HA v5.4.2-rc.3' --notes-file docs/RELEASE_5.4.2-rc.3.md --target "$GITHUB_SHA" --prerelease
 
   safety-and-lint:
     needs: release-needed
@@ -206,7 +206,7 @@ jobs:
         if: needs.release-needed.outputs.scope != 'docs'
         run: bash tests/prepare_android_route_fixture.sh
       - name: Generate distribution configuration for trusted stable or Tecel candidate
-        if: github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.1' && needs.release-needed.outputs.publish == 'true' || github.ref == 'refs/heads/dev/5.4.2-rc.2-connection')
+        if: github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.1' && needs.release-needed.outputs.publish == 'true' || github.ref == 'refs/heads/dev/5.4.2-rc.3-connection')
         env:
           ZONT_CLIENT_EMAIL: ${{ secrets.ZONT_CLIENT_EMAIL }}
         run: python3 tests/generate_provider_config.py app/src/release/assets/rak_provider_config.json
@@ -262,7 +262,7 @@ jobs:
           assert bom["metadata"]["component"]["version"] == version
           assert "REVIEW REQUIRED" not in report.read_text()
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
-              if "${{ needs.release-needed.outputs.publish }}" == "true" or "${{ github.ref }}" == "refs/heads/dev/5.4.2-rc.2-connection":
+              if "${{ needs.release-needed.outputs.publish }}" == "true" or "${{ github.ref }}" == "refs/heads/dev/5.4.2-rc.3-connection":
                   identity = json.loads(apk.read("assets/rak_provider_config.json"))
                   assert set(identity) == {"ZONT_CLIENT_EMAIL"} and all(identity.values())
               assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
@@ -337,8 +337,13 @@ jobs:
           rc_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.2-rc.1" | jq -er 'select(.prerelease and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.2-rc.1.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
           printf '%s  previous-rc.apk\n' "${rc_digest#sha256:}" > "$upgrade/previous-rc.sha256"
           (cd "$upgrade"; sha256sum --check previous-rc.sha256)
+          curl --fail --location --silent --show-error --output "$upgrade/previous-rc2.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.2-rc.2/RAK-HA-v5.4.2-rc.2.apk'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.2-rc.2" --jq .sha)" = 'dec60726728676ef5f59903d5af631eaca655e72'
+          rc2_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.2-rc.2" | jq -er 'select(.prerelease and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.2-rc.2.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
+          printf '%s  previous-rc2.apk\n' "${rc2_digest#sha256:}" > "$upgrade/previous-rc2.sha256"
+          (cd "$upgrade"; sha256sum --check previous-rc2.sha256)
           printf '%s\n' "$GITHUB_SHA" > "$upgrade/source-sha"
-          (cd "$upgrade"; sha256sum probe-unsigned.apk previous.apk previous.sha256 previous-current.apk previous-current.sha256 previous-stable.apk previous-rc.apk previous-rc.sha256 source-sha > SHA256SUMS)
+          (cd "$upgrade"; sha256sum probe-unsigned.apk previous.apk previous.sha256 previous-current.apk previous-current.sha256 previous-stable.apk previous-rc.apk previous-rc.sha256 previous-rc2.apk previous-rc2.sha256 source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: needs.release-needed.outputs.scope != 'docs'
         with:
@@ -408,7 +413,7 @@ jobs:
             exit 1
           fi
   dependency-review:
-    if: github.event_name == 'pull_request' || (github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.1' || github.ref == 'refs/heads/dev/5.4.2-rc.2-connection'))
+    if: github.event_name == 'pull_request' || (github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.1' || github.ref == 'refs/heads/dev/5.4.2-rc.3-connection'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -417,7 +422,7 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
-          base-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.ref == 'refs/heads/dev/5.4.2-rc.2-connection' && 'v5.4.1' || '2b3de1048d6e99d8ec8583bad8ac39d4c75c376e') }}
+          base-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.ref == 'refs/heads/dev/5.4.2-rc.3-connection' && 'v5.4.1' || '2b3de1048d6e99d8ec8583bad8ac39d4c75c376e') }}
           head-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
   dependency-graph:
     if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -552,14 +557,14 @@ jobs:
       github.repository == 'kirik2606/RAK-HA' &&
       github.event_name != 'pull_request' &&
       ((github.ref == 'refs/heads/rc/5.4.1' && needs.release-needed.outputs.publish == 'true') ||
-       (github.ref == 'refs/heads/dev/5.4.2-rc.2-connection' && needs.release-needed.outputs.upgrade == 'true'))
+       (github.ref == 'refs/heads/dev/5.4.2-rc.3-connection' && needs.release-needed.outputs.upgrade == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         api: [29, 35, 36, '37.0']
-        previous: ['5.4.2-rc.1', '5.4.1', '5.4.0', '5.3.0']
+        previous: ['5.4.2-rc.2', '5.4.2-rc.1', '5.4.1', '5.4.0', '5.3.0']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -578,7 +583,10 @@ jobs:
           for kind in release upgrade; do
             (cd "$RUNNER_TEMP/rak-build/$kind"; sha256sum --check SHA256SUMS; test "$(cat source-sha)" = "$GITHUB_SHA")
           done
-          if [ "${{ matrix.previous }}" = '5.4.2-rc.1' ]; then
+          if [ "${{ matrix.previous }}" = '5.4.2-rc.2' ]; then
+            (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous-rc2.sha256)
+            cp "$RUNNER_TEMP/rak-build/upgrade/previous-rc2.apk" "$RUNNER_TEMP/rak-previous.apk"
+          elif [ "${{ matrix.previous }}" = '5.4.2-rc.1' ]; then
             (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous-rc.sha256)
             cp "$RUNNER_TEMP/rak-build/upgrade/previous-rc.apk" "$RUNNER_TEMP/rak-previous.apk"
           elif [ "${{ matrix.previous }}" = '5.3.0' ]; then

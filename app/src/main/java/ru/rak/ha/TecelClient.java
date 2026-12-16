@@ -40,7 +40,8 @@ final class TecelClient {
  final boolean validationOnly,explicitReadOnly,explicitCredentials;
  final java.util.function.BooleanSupplier explicitCommandGrant;
  volatile String candidateLogin,candidatePassword;
- boolean handshake,listed;int seq,devicesRequest,watchRequest=-1;
+ boolean handshake,listed,watchConfirmed;int seq,devicesRequest,watchRequest=-1;
+ final Map<Long,Object> manualCapabilities=new HashMap<>();final Map<Long,String> manualSessionStates=new HashMap<>();
  JSONArray watched=new JSONArray();final HashSet<Integer> commands=new HashSet<>();
 
  interface HistoryReply{void done(List<VehicleJournal.Event> events,String error);}
@@ -254,6 +255,8 @@ final class TecelClient {
    JSONObject data=result.optJSONObject("data");JSONArray list=data==null?null:data.optJSONArray("devices");
    if(list==null){fail("Tecel не вернул список автомобилей",false);return;}
    listed=true;
+   manualCapabilities.clear();manualSessionStates.clear();
+   for(int i=0;i<list.length();i++){JSONObject row=list.optJSONObject(i);if(row==null)continue;long id=row.optLong("device_id",-1);if(id>0)manualCapabilities.put(id,row.opt("possible_commands"));}
    if(validationOnly){close();listener.devices(list);return;}
    listener.devices(list);watched=new JSONArray();
    for(int i=0;i<list.length();i++){JSONObject device=list.optJSONObject(i);if(device!=null&&device.optLong("device_id",-1)>0&&(selectedOnly==null||selectedOnly.equals(String.valueOf(device.optLong("device_id")))))watched.put(device.optLong("device_id"));}
@@ -264,7 +267,7 @@ final class TecelClient {
  void eventObject(JSONObject event){
   if(closed)return;
   JSONObject state=event.optJSONObject("device_state");long id=event.optLong("device_id",-1);
-  if(state!=null&&id>0&&watchedDevice(id))listener.event(String.valueOf(id),state);
+  if(state!=null&&id>0&&watchedDevice(id)){if(state.has("connection_state"))manualSessionStates.put(id,TecelModel.value(state,"connection_state"));listener.event(String.valueOf(id),state);}
  }
 
  void refresh()throws Exception{
@@ -275,11 +278,22 @@ final class TecelClient {
   ui.postDelayed(()->{if(!closed&&watchRequest==request){watchRequest=-1;fail("Tecel не подтвердил подписку на автомобиль",false);}},15000);
   invokeAsync("WatchDevice",json("device_ids",watched),result->{
    if(watchRequest!=request)return;watchRequest=-1;
-   if(Boolean.FALSE.equals(result.opt("success")))fail("Tecel отклонил подписку на автомобиль",false);
+   if(Boolean.FALSE.equals(result.opt("success"))){watchConfirmed=false;fail("Tecel отклонил подписку на автомобиль",false);}
+   else watchConfirmed=true;
   },error->{if(watchRequest==request){watchRequest=-1;fail("Tecel отклонил подписку на автомобиль",false);}});
  }
 
  boolean watchedDevice(long id){for(int i=0;i<watched.length();i++)if(watched.optLong(i,-1)==id)return true;return false;}
+
+ static String manualTarget(String key){switch(key){case "guard_on":return "GuardOn";case "guard_off":return "GuardOff";case "autolaunch_on":return "AutolaunchOn";case "autolaunch_off":return "AutolaunchOff";default:return "";}}
+ boolean manualSessionAvailable(String device,String key){
+  HubConnection connection=hub;long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
+  return !explicitCredentials&&!explicitReadOnly&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&connection!=null&&connection.getConnectionState()==HubConnectionState.CONNECTED&&restriction(context).isEmpty()&&id>0&&watchedDevice(id)&&"Disconnected".equals(manualSessionStates.get(id))&&TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key));
+ }
+ int manualSessionCommand(String device,String key)throws Exception{
+  if(!manualSessionAvailable(device,key))throw new IllegalStateException("Manual command unavailable");
+  return command(device,key);
+ }
 
  int command(String device,String key)throws Exception{
   HubConnection connection=hub;
@@ -300,7 +314,7 @@ final class TecelClient {
 
  synchronized void close(){
   if(closed)return;
-  closed=true;candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
+  closed=true;watchConfirmed=false;manualCapabilities.clear();manualSessionStates.clear();candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
   Call call=currentCall;if(call!=null)call.cancel();
   Subscription subscription=eventSubscription;eventSubscription=null;if(subscription!=null)subscription.unsubscribe();
   HubConnection connection=hub;hub=null;
