@@ -567,6 +567,31 @@
           "verification": "provider-contract reference; no live end-to-end claim"
         }
       ]
+    },
+    "5.4.2-rc.1": {
+      "version_code": 120,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.1",
+          "revision": "a37a468e91040d02d48f2a2a76bb7d8b20018e88"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.1",
+      "backward_compatibility": "Tecel pilot prerelease based on 5.4.1. Changes are limited to the direct Tecel client and official SignalR transport; RAK HA Integration 2.0.1 remains pinned. Candidate is tested for signed upgrade from 5.4.1, 5.4.0 and 5.3.0. No live Tecel account or vehicle validation is claimed.",
+      "rak_car": [
+        {
+          "version": "2.0.1-rc.1",
+          "revision": "3f05dfeb019c6d9bf2d3656cacca17150edef318",
+          "verification": "Exact Home Assistant Core 2026.12.0 import, config-entry/registry lifecycle and synthetic provider-flow tests passed; no live Tecel account or vehicle validation."
+        }
+      ]
     }
   }
 }
