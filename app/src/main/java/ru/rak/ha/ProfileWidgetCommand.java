@@ -41,8 +41,9 @@ final class ProfileWidgetCommand {
       if(!RakApiVehicle.available(caps,"vehicle_data_available")){ProfileWidgetRead.invalidateTelemetry(c,route);message="Доступ к данным отозван";return;}if(!RakApiVehicle.permittedCommand(caps,verb)){ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(RakApiVehicle.fields(session.state()),caps));message="Команда недоступна";return;}
       JSONObject fields=RakApiVehicle.fields(session.state());ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(fields,caps));
       String field=index<2?"guard":"rpm",value=RakApiVehicle.value(field,fields.optJSONObject(field));
-      if(!"on".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection")))||!WidgetCommand.known(index,value)){message="Нет подтверждённого состояния HA";return;}
-      if(WidgetCommand.target(index,value)){message="По данным HA уже в нужном состоянии";confirmed=true;return;}
+      boolean explicit=RakApiVehicle.explicitManualAction(caps,verb);
+      if(!explicit&&(!"on".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection")))||!WidgetCommand.known(index,value))){message="Нет подтверждённого состояния HA";return;}
+      if(!explicit&&WidgetCommand.target(index,value)){message="По данным HA уже в нужном состоянии";confirmed=true;return;}
       if(!valid.getAsBoolean()||!Boolean.TRUE.equals(session.commandCheck(verb).opt("available"))){message="Команда отменена или недоступна";return;}
       RakApiSession.Offer offer=session.prepareConfirmedCommand(verb,true);
       if(!valid.getAsBoolean())return;

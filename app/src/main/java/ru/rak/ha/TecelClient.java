@@ -290,9 +290,10 @@ final class TecelClient {
  boolean watchedDevice(long id){for(int i=0;i<watched.length();i++)if(watched.optLong(i,-1)==id)return true;return false;}
 
  static String manualTarget(String key){switch(key){case "guard_on":return "GuardOn";case "guard_off":return "GuardOff";case "autolaunch_on":return "AutolaunchOn";case "autolaunch_off":return "AutolaunchOff";default:return "";}}
- boolean manualSessionAvailable(String device,String key){
+ boolean manualSessionAvailable(String device,String key){return !explicitCredentials&&confirmedCommandAvailable(device,key);}
+ boolean confirmedCommandAvailable(String device,String key){
   HubConnection connection=hub;long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
-  return !explicitCredentials&&!explicitReadOnly&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&connection!=null&&connection.getConnectionState()==HubConnectionState.CONNECTED&&restriction(context).isEmpty()&&id>0&&watchedDevice(id)&&!controlDenied.contains(id)&&TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key));
+  return !explicitReadOnly&&(!explicitCredentials||explicitCommandGrant!=null&&explicitCommandGrant.getAsBoolean()&&device.equals(selectedOnly))&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&connection!=null&&connection.getConnectionState()==HubConnectionState.CONNECTED&&restriction(context).isEmpty()&&id>0&&watchedDevice(id)&&!controlDenied.contains(id)&&TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key));
  }
  int manualSessionCommand(String device,String key)throws Exception{
   if(!manualSessionAvailable(device,key))throw new IllegalStateException("Manual command unavailable");
@@ -300,8 +301,7 @@ final class TecelClient {
  }
 
  int command(String device,String key)throws Exception{
-  HubConnection connection=hub;
-  if(explicitReadOnly||closed||!listed||!handshake||connection==null||connection.getConnectionState()!=HubConnectionState.CONNECTED||explicitCredentials&&(explicitCommandGrant==null||!explicitCommandGrant.getAsBoolean()||!device.equals(selectedOnly)))throw new IllegalStateException();
+  if(!confirmedCommandAvailable(device,key))throw new IllegalStateException("Command unavailable");
   String target;switch(key){case "guard_on":target="GuardOn";break;case "guard_off":target="GuardOff";break;case "autolaunch_on":target="AutolaunchOn";break;case "autolaunch_off":target="AutolaunchOff";break;default:throw new IllegalArgumentException();}
   long id=Long.parseLong(device);boolean found=false;for(int i=0;i<watched.length();i++)if(watched.optLong(i)==id)found=true;if(!found||id<=0||controlDenied.contains(id))throw new IllegalArgumentException();
   int request=++seq;commands.add(request);

@@ -106,33 +106,35 @@ final class WidgetTecel implements TecelClient.Listener {
    if("off".equals(connection)||"on".equals(connection)&&WidgetCommand.known(0,value("guard"))&&WidgetCommand.known(2,value("rpm")))finish(null,true);
    return;
   }
-  int i=WidgetCommand.index(grant.action);
-  String sensor=i<2?"guard":"rpm",state=value(sensor);
-  if(attempted){
-   if(SystemClock.elapsedRealtime()>=elapsedDeadline){finish(null,false);return;}
-   // Confirm a new event containing the target field, not a cached merged value.
-   if(patch.has(sensor)&&"on".equals(connection)&&WidgetCommand.known(i,state)&&WidgetCommand.target(i,state)
-     &&WidgetCommand.known(i,baseline)&&!WidgetCommand.target(i,baseline))finish("Выполнено",true);
-   return;
-  }
-  if("off".equals(connection)){finish("Автомобиль не на связи",false);return;}
-  if(!"on".equals(connection)||!WidgetCommand.known(i,state))return;
+  if(attempted){checkObservation();return;}
+  trySend();
+ }
+ @Override public void subscriptionConfirmed(){if(grant!=null)trySend();}
+ boolean acknowledged;long sentAt;
+ void checkObservation(){
+  if(!acknowledged||finished||!attempted)return;
+  int i=WidgetCommand.index(grant.action);String sensor=i<2?"guard":"rpm";
+  if(fieldAt(sensor)>sentAt&&WidgetCommand.target(i,value(sensor)))
+   finish("Состояние получено · по данным Tecel",true);
+ }
+ void trySend(){
+  if(finished||attempted||grant==null||client==null||!client.watchConfirmed)return;
   if(!authorized()){finish("Команда отменена до отправки",false);return;}
-  if(WidgetCommand.target(i,state)){finish("Уже в нужном состоянии",true);return;}
+  int i=WidgetCommand.index(grant.action);if(i<0){finish("Команда недоступна",false);return;}
+  String key=WidgetCommand.KEYS[i];
+  if(!client.confirmedCommandAvailable(device,key)){finish("Tecel не разрешает команду",false);return;}
   synchronized(WidgetCommand.lock){
    if(ticket!=WidgetCommand.generation||!authorized()){finish("Команда отменена до отправки",false);return;}
-   baseline=state;long started=System.currentTimeMillis();deadline=started+20000;elapsedDeadline=SystemClock.elapsedRealtime()+20000;
+   sentAt=SystemClock.elapsedRealtime();long started=System.currentTimeMillis();deadline=started+20000;elapsedDeadline=sentAt+20000;
    cache.edit().putLong("command_until",deadline).putLong("command_started",started).putString("command_action",grant.action)
-    .putString("command_device",device).putString("command_baseline",state).putBoolean("command_sent",true).apply();
+    .putString("command_device",device).putString("command_baseline",value(i<2?"guard":"rpm")).putBoolean("command_sent",true).apply();
    attempted=true;
   }
   ui.removeCallbacks(timeout);ui.postDelayed(timeout,20000);
   VehicleWidgets.refresh(c);
-  // One invocation only. A missing reply or disconnect must not trigger resend or fallback.
-  try{request=client.command(device,WidgetCommand.KEYS[i]);ui.postDelayed(poll,3000);}
-  catch(Exception e){uncertain();}
+  try{request=client.command(device,key);}catch(Exception e){uncertain();}
  }
- @Override public void completion(int id,boolean ok){if(!finished&&attempted&&id==request&&!ok)finish("Tecel отклонил команду",false);}
+ @Override public void completion(int id,boolean ok){if(!finished&&attempted&&id==request){if(ok){acknowledged=true;checkObservation();}else finish("Результат неизвестен · не повторяйте команду",false);}}
  @Override public void failure(String reason,boolean credentials){if(finished)return;if(attempted)uncertain();else finish(reason,false);}
  void uncertain(){
   ui.removeCallbacks(poll);
@@ -150,7 +152,7 @@ final class WidgetTecel implements TecelClient.Listener {
    }
   }
   if(message!=null)WidgetCommand.result(c,grant.action,message,success);
-  else if(!attempted)WidgetCommand.result(c,grant.action,"Нет свежего состояния Tecel",false);
+  else WidgetCommand.result(c,grant.action,attempted?"Результат неизвестен · не повторяйте команду":"Tecel не подтвердил подписку",false);
   VehicleWidgets.refresh(c);done.run();
  }
 }

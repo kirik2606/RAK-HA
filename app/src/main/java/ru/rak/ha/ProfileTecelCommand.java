@@ -35,7 +35,7 @@ final class ProfileTecelCommand implements TecelClient.Listener {
   WidgetCommand.ui.postDelayed(beforeTimeout,15000);
   client.start();
  }
- final Runnable beforeTimeout=()->{if(!attempted.get())finish("Нет свежего состояния Tecel",false);};
+ final Runnable beforeTimeout=()->{if(!attempted.get())finish("Tecel не подтвердил подписку",false);};
  final Runnable afterTimeout=()->finish("Результат неизвестен · не повторяйте команду",false);
  final Runnable poll=new Runnable(){@Override public void run(){
   if(cancelled.get()||outcome.get()!=null)return;
@@ -69,27 +69,30 @@ final class ProfileTecelCommand implements TecelClient.Listener {
    for(String[] m:TecelModel.SENSORS)if(TecelModel.touched(patch,m[1]))observed.put(m[0],now);
    for(String[] m:TecelModel.BINARY)if(TecelModel.touched(patch,m[1]))observed.put(m[0],now);
    publish();
-   String sensor=index<2?"guard":"rpm",state=value(sensor),connection=value("connection");
-   if(attempted.get()){
-    if(SystemClock.elapsedRealtime()>=deadline){finish("Результат неизвестен · не повторяйте команду",false);return;}
-    if(patch.has(sensor)&&"on".equals(connection)&&WidgetCommand.known(index,state)&&WidgetCommand.target(index,state)&&WidgetCommand.known(index,baseline)&&!WidgetCommand.target(index,baseline))finish("Выполнено",true);
-    return;
-   }
-   if("off".equals(connection)){finish("Автомобиль не на связи",false);return;}
-   if(!"on".equals(connection)||!WidgetCommand.known(index,state))return;
-   if(!authorized()){finish("Команда отменена до отправки",false);return;}
-   if(WidgetCommand.target(index,state)){finish("Уже в нужном состоянии",true);return;}
-   synchronized(WidgetCommand.lock){
-    if(!authorized()){finish("Команда отменена до отправки",false);return;}
-    baseline=state;deadline=SystemClock.elapsedRealtime()+20000;attempted.set(true);
-    WidgetCommand.ui.removeCallbacks(beforeTimeout);WidgetCommand.ui.postDelayed(afterTimeout,20000);
-    // Single invocation, while the route and foreground grant are still valid.
-    request=client.command(route.device,WidgetCommand.KEYS[index]);
-   }
-   WidgetCommand.ui.postDelayed(poll,3000);
+   if(attempted.get()){checkObservation();return;}
+   trySend();
   }catch(Exception e){finish(attempted.get()?"Результат неизвестен · не повторяйте команду":"Команда не отправлена · проверьте подключение",false);}
  }
- @Override public void completion(int id,boolean ok){if(attempted.get()&&id==request&&!ok)finish("Tecel отклонил команду",false);}
+ boolean acknowledged;long sentAt;
+ @Override public void subscriptionConfirmed(){trySend();}
+ void checkObservation(){
+  String sensor=index<2?"guard":"rpm";
+  if(acknowledged&&attempted.get()&&observed.getOrDefault(sensor,0L)>sentAt&&WidgetCommand.target(index,value(sensor)))
+   finish("Состояние получено · по данным Tecel",true);
+ }
+ void trySend(){
+  if(cancelled.get()||outcome.get()!=null||attempted.get()||client==null||!client.watchConfirmed)return;
+  if(!authorized()){finish("Команда отменена до отправки",false);return;}
+  String key=WidgetCommand.KEYS[index];
+  if(!client.confirmedCommandAvailable(route.device,key)){finish("Tecel не разрешает команду",false);return;}
+  synchronized(WidgetCommand.lock){
+   if(!authorized()){finish("Команда отменена до отправки",false);return;}
+   sentAt=SystemClock.elapsedRealtime();deadline=sentAt+20000;attempted.set(true);
+   WidgetCommand.ui.removeCallbacks(beforeTimeout);WidgetCommand.ui.postDelayed(afterTimeout,20000);
+   try{request=client.command(route.device,key);}catch(Exception e){finish("Результат неизвестен · не повторяйте команду",false);}
+  }
+ }
+ @Override public void completion(int id,boolean ok){if(attempted.get()&&id==request){if(ok){acknowledged=true;checkObservation();}else finish("Результат неизвестен · не повторяйте команду",false);}}
  @Override public void failure(String reason,boolean credentials){finish(attempted.get()?"Результат неизвестен · не повторяйте команду":reason,false);}
  void finish(String message,boolean confirmed){if(outcome.compareAndSet(null,new Outcome(message,confirmed))){close();done.countDown();}}
  void close(){WidgetCommand.ui.removeCallbacks(beforeTimeout);WidgetCommand.ui.removeCallbacks(afterTimeout);WidgetCommand.ui.removeCallbacks(poll);if(client!=null){client.close();client=null;}}

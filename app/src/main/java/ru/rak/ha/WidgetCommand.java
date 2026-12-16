@@ -44,10 +44,11 @@ public final class WidgetCommand extends BroadcastReceiver {
      WidgetTransport.Snapshot before=new WidgetTransport.Snapshot(RakApiVehicle.fields(session.state()),caps);
      transport.publish(before);
      String value=RakApiVehicle.value(i<2?"guard":"rpm",before.fields.optJSONObject(i<2?"guard":"rpm"));
-     if(!"on".equals(RakApiVehicle.value("connection",before.fields.optJSONObject("connection")))||!known(i,value)){
+     boolean explicit=RakApiVehicle.explicitManualAction(caps,action);
+     if(!explicit&&(!"on".equals(RakApiVehicle.value("connection",before.fields.optJSONObject("connection")))||!known(i,value))){
       message="Нет подтверждённого состояния HA";return;
      }
-     if(target(i,value)){message="По данным HA уже в нужном состоянии";return;}
+     if(!explicit&&target(i,value)){message="По данным HA уже в нужном состоянии";return;}
      if(!Boolean.TRUE.equals(session.commandCheck(action).opt("available"))){message="Сервер не разрешает команду";return;}
      if(!valid.getAsBoolean())return;
      RakApiSession.Offer offer=session.prepareConfirmedCommand(action,true);
