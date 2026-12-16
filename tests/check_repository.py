@@ -211,6 +211,9 @@ assert "void pause(){resetWaitingVisual();" in cloud
 link_status = (java / "LinkStatus.java").read_text()
 assert "OFFLINE=0xffe34d4d, CONNECTING=0xffe5b728, ONLINE=0xff27b765" in link_status
 assert "LinkStatus.color(ready,connecting,initialData,!direct||tecelFresh(),connection)" in cloud
+assert "LinkStatus.cloudLabel(sourceName,dotColor)" in cloud
+assert "boolean showAgeWarning(String id){return !CustomSensors.custom(id)&&displayStale(id);}" in cloud
+assert "if(CustomSensors.custom(id))return name;" in cloud
 assert "dot.setBounds(0,0,a.dp(8),a.dp(8))" in cloud and "status.setCompoundDrawables(dot,null,null,null)" in cloud
 assert 'worker.getId().toString().equals(id)' in updates and 'dailyBusy||liveManual?worker.visibleProgress' in updates
 assert 'progress("Скачивание "+v+"…",0,declared,0)' in updates
@@ -362,7 +365,7 @@ assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expe
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 if is_candidate:
-    assert "refs/heads/dev/5.4.2-rc.5-command-policy" in workflow
+    assert "refs/heads/dev/5.4.2-rc.6-clean-status" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
     assert current["rak_car"][0]["version"] == "2.0.1-rc.10"

@@ -444,6 +444,8 @@ final class CloudScreen {
  JSONObject displayState(String id){if(CustomSensors.custom(id))return customSensors.state(id);JSONObject s=states.get(id);if(ready&&!a.demo()&&!OnlineSettings.direct(p))return RakApiVehicle.displayProjection(s);if(a.demo())return s;if(ready&&OnlineSettings.direct(p)&&!devices.containsKey(selected))return s;snapshot.load(this);JSONObject saved=snapshot.values.get(id);if(ready&&s!=null&&valid(s.optString("state",""))){if(pandoraSpeed(id)&&saved!=null)return saved;return s;}return saved!=null?saved:s;}
  boolean pandoraSpeed(String id){return !a.demo()&&"pandora".equals(OnlineSettings.source(p))&&id.equals(tecelId("sensor",selected,"speed"));}
  static boolean oldSpeed(JSONObject s,long now){if(s==null)return false;try{return now-java.time.Instant.parse(s.optString("last_updated")).toEpochMilli()>120000;}catch(Exception invalid){return false;}}
+ // Display warnings are optional presentation, never a change to formula input quality.
+ boolean showAgeWarning(String id){return !CustomSensors.custom(id)&&displayStale(id);}
  boolean displayStale(String id){if(CustomSensors.custom(id)){JSONObject value=customSensors.state(id);return value==null||!"valid".equals(value.optString("quality"));}JSONObject s=states.get(id);if(!a.demo()&&(pandoraSpeed(id)||!OnlineSettings.direct(p)&&id.equals(RakApiVehicle.id("speed")))&&oldSpeed(displayState(id),System.currentTimeMillis()))return true;if(metricStale()||s==null||"stale".equals(s.optString("quality"))||!valid(s.optString("state","")))return true;if(!a.demo()&&OnlineSettings.direct(p)){JSONObject e=entities.get(id);String[] m=e==null?null:metric(e);if(e!=null&&RakSensorCatalog.extra(id))return independentTecel()?!LinkStatus.observationRecent(fieldAt(selected,e.optString("catalog_key")),SystemClock.elapsedRealtime()):!fieldFresh(e.optString("catalog_key"));if(m!=null)return independentTecel()?!LinkStatus.observationRecent(fieldAt(selected,m[0]),SystemClock.elapsedRealtime()):!fieldFresh(m[0]);}return false;}
  String displayValue(String domain,String key){String found=null;for(JSONObject e:displayEntities()){String[] m=metric(e);if(belongs(e)&&m!=null&&domain.equals(m[3])&&key.equals(m[0])){if(found!=null)return "";JSONObject s=displayState(e.optString("entity_id"));if(s!=null)found=s.optString("state","");}}return found==null?"":found;}
  String metricScope(){return (a.demo()?"":VehicleProfiles.scope(p))+(a.demo()?"demo":OnlineSettings.source(p))+":"+selected+":";}
@@ -470,7 +472,7 @@ final class CloudScreen {
   for(int group=0;group<2;group++){final boolean car=group==0;int count=car?CAR_DEFAULTS.length:HERO_COUNT;
    a.section(car?"Схема автомобиля":"Карточки показателей");int from=a.root.getChildCount();
    for(int i=0;i<count;i++){final int index=i;String key=slotKey(car,i);JSONObject e=slotEntity(key);
-    String value=slotValue(key,false),hint=value+(e==null||displayStale(e.optString("entity_id"))?" · неактуально":"");
+    String value=slotValue(key,false),hint=value+(e!=null&&showAgeWarning(e.optString("entity_id"))?" · неактуально":"");
     a.settingsEntry((i+1)+". "+slotLabel(key,false),hint,slotIcon(key),()->pickSlot(car,index));
    }a.groupSettings(from);
   }
@@ -544,7 +546,7 @@ final class CloudScreen {
    results.removeAllViews();String query=search.getText().toString().trim().toLowerCase(Locale.ROOT);
    Button reset=a.button("По умолчанию",false);results.addView(reset);reset.setOnClickListener(v->choose.accept(null));int visible=0;
    for(String key:keys){String label=slotLabel(key,false);if(!query.isEmpty()&&!label.toLowerCase(Locale.ROOT).contains(query)&&!key.toLowerCase(Locale.ROOT).contains(query))continue;
-    JSONObject entity=slotEntity(key);String value=slotValue(key,false);Button item=a.button((key.equals(current)?"✓  ":"")+label+" · "+value+(entity==null||displayStale(entity.optString("entity_id"))?" · неактуально":""),false);
+    JSONObject entity=slotEntity(key);String value=slotValue(key,false);Button item=a.button((key.equals(current)?"✓  ":"")+label+" · "+value+(entity!=null&&showAgeWarning(entity.optString("entity_id"))?" · неактуально":""),false);
     results.addView(item);item.setOnClickListener(v->choose.accept(key));visible++;
    }if(visible==0)results.addView(a.text("Нет подходящих датчиков",14,MainActivity.MUTED));
   };
@@ -552,7 +554,7 @@ final class CloudScreen {
   filter.run();dialog[0]=new UiDialog(a).setTitle("Выберите датчик").setView(body).setNegativeButton("Отмена",null).show();
  }
  void pickCarSlot(){String[] names=new String[4];for(int i=0;i<4;i++)names[i]=slotLabel(slotKey(true,i),false);new UiDialog(a).setTitle("Показатель автомобиля").setItems(names,(d,i)->pickSlot(true,i)).setNegativeButton("Отмена",null).show();}
- void renderCarMetrics(){String[] values=new String[4],labels=new String[4];int[] icons=new int[4];boolean[] muted=new boolean[4];for(int i=0;i<4;i++){String key=slotKey(true,i);values[i]=slotValue(key,true);labels[i]=slotLabel(key,true);icons[i]=slotIcon(key);JSONObject e=slotEntity(key);muted[i]="—".equals(values[i])||e==null||displayStale(e.optString("entity_id"));}diagram.customMetrics(values,labels,icons,muted);}
+ void renderCarMetrics(){String[] values=new String[4],labels=new String[4];int[] icons=new int[4];boolean[] muted=new boolean[4];for(int i=0;i<4;i++){String key=slotKey(true,i);values[i]=slotValue(key,true);labels[i]=slotLabel(key,true);icons[i]=slotIcon(key);JSONObject e=slotEntity(key);muted[i]="—".equals(values[i])||e==null||showAgeWarning(e.optString("entity_id"));}diagram.customMetrics(values,labels,icons,muted);}
  void cancelMetricHolds(){if(carMetricHold!=null)carMetricHold.cancel();if(heroMetricHold!=null)heroMetricHold.cancel();}
 
  String stateOf(String domain,String key){
@@ -584,7 +586,7 @@ final class CloudScreen {
   if(engineState<0){if("on".equals(ignition)){engineState=2;engine="Зажигание вкл.";}else if("off".equals(ignition)){engineState=3;engine="Зажигание выкл.";}engineOld=diagramFieldOld("binary_sensor","ignition",ignition);}
   diagram.updateFields(doors,offline,doorOld,lock,lockOld,guard,guardOld,engineState,engineOld,engine);renderCarMetrics();
   ArrayList<String> cached=new ArrayList<>();if(valid(guard)&&guardOld)cached.add("охрана");if(valid(lock)&&lockOld)cached.add("замок");if(engineState>=0&&engineOld)cached.add("двигатель");if(doorsCached)cached.add("двери");
-  for(int i=0;i<CAR_DEFAULTS.length;i++){JSONObject e=slotEntity(slotKey(true,i));if(e!=null&&displayStale(e.optString("entity_id"))&&!"—".equals(slotValue(slotKey(true,i),true)))cached.add(slotLabel(slotKey(true,i),true));}
+  for(int i=0;i<CAR_DEFAULTS.length;i++){JSONObject e=slotEntity(slotKey(true,i));if(e!=null&&showAgeWarning(e.optString("entity_id"))&&!"—".equals(slotValue(slotKey(true,i),true)))cached.add(slotLabel(slotKey(true,i),true));}
   String summary=open.isEmpty()?(known==6?"Все двери, капот и багажник закрыты":known==0?"":"Открытых среди известных нет · "+known+"/6"):"Открыто: "+android.text.TextUtils.join(", ",open)+(known<6?" · данные неполные":"");
   if(doorsCached)summary="";String note=offline?"Последние показания":cached.isEmpty()?"":"Последние показания: "+android.text.TextUtils.join(", ",new LinkedHashSet<>(cached));
   String shown=summary.isEmpty()?note:note.isEmpty()?summary:summary+" · "+note;doorSummary.setText(shown);doorSummary.setVisibility(shown.isEmpty()?View.GONE:View.VISIBLE);doorSummary.setTextColor(!note.isEmpty()?neutral:open.isEmpty()?(known==6?good:neutral):amber);
@@ -592,16 +594,21 @@ final class CloudScreen {
  Button draftFinish;
  void render(){
   if(!attached||data==null||actions==null)return;if(draftFinish!=null)draftFinish.setEnabled(VehicleProfiles.drafting(p)&&ready&&!selected.isEmpty()&&devices.containsKey(selected));syncDisplay();serviceOdometer();if(history!=null&&!history.valid())closeHistory();if(serviceScreen!=null&&!serviceScreen.valid()){serviceScreen.close();serviceScreen=null;}String alias=a.demo()?"":p.getString(VehicleProfiles.TITLE,p.getString(OnlineSettings.external(p)?"external_name":OnlineSettings.direct(p)?"tecel_name":"cloud_name",""));name.setText(alias.isEmpty()?display(selected):alias);if(!a.demo())name.setContentDescription(name.getText()+" · выбрать автомобиль");
-  String connection=stateOf("binary_sensor","connection");String carLink="on".equals(connection)?"Автомобиль на связи":"off".equals(connection)?"Автомобиль не на связи":"";
-  long shownTime=last>0?last:snapshot.time;String time=shownTime>0?new java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date(shownTime)):"";String link=ready?((OnlineSettings.direct(p)&&(!tecelFresh()||cars().isEmpty()))?message:"on".equals(connection)?"На связи":"off".equals(connection)?"Авто офлайн":"Связь не подтверждена"):message;
-  if(haSessionClosed())link=haRecentSession()?"HA на связи · недавнее закрытие сессии":"HA на связи · сессия авто закрыта";
-  if(directSessionClosed())link=directRecentSession()?"Tecel на связи · недавнее закрытие сессии":"Tecel на связи · сессия авто закрыта";
-  if(directStartupPending())link="Tecel · ожидание статуса автомобиля";
-  if(independentTecel())link=sourceReady()?(OnlineSettings.direct(p)?"Tecel подключён":"HA подключён")+" · "+LinkStatus.sessionLabel(connection):message;
-  if(ready&&!a.demo()&&!OnlineSettings.direct(p)&&!RakApiVehicle.available(rakCaps,"vehicle_data_available"))link="HA подключён · чтение автомобиля недоступно";
-  status.setText(a.demo()?"Деморежим · имитация данных":link+(time.isEmpty()?"":" · "+(OnlineSettings.direct(p)?OnlineSettings.label(OnlineSettings.source(p))+" ":"HA · получено ")+time)+(ready?(OnlineSettings.direct(p)?" · экспериментально":backupRoute?" · внешний":" · локальный"):"")+(ready&&backupRoute&&!OnlineSettings.direct(p)&&RakLanPermission.missing(a)?" · LAN не разрешена":"")+(SystemClock.elapsedRealtime()<burstUntil?" · ↻":""));int statusTone=ready&&(independentTecel()?sourceReady():"on".equals(connection)&&(!OnlineSettings.direct(p)||tecelFresh()))?MainActivity.ACCENT:MainActivity.MUTED;if(!a.demo()&&!OnlineSettings.direct(p)&&RakLanPermission.missing(a)&&(!ready||backupRoute))statusTone=MainActivity.WARN;status.setTextColor(statusTone);status.setBackground(a.panel(AppPalette.statusSurface(MainActivity.BG,statusTone),DesignTokens.CARD));status.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
-  boolean direct=OnlineSettings.direct(p)&&!a.demo();boolean connecting=active&&!blocked&&(rakLive!=null||tecel!=null||external!=null);boolean initialData=direct&&!selected.isEmpty()&&("tecel".equals(OnlineSettings.source(p))?directStartupPending():!tecelSeen.containsKey(selected));if(connectionProgress!=null)connectionProgress.setVisibility(!a.demo()&&connecting&&!ready?View.VISIBLE:View.GONE);int dotColor=LinkStatus.color(ready,connecting,initialData,!direct||tecelFresh(),connection);if(haRecentSession()||directRecentSession()||directStartupPending())dotColor=LinkStatus.CONNECTING;if(independentTecel())dotColor=LinkStatus.cloudColor(sourceReady(),connecting);
-  GradientDrawable dot=new GradientDrawable();dot.setShape(GradientDrawable.OVAL);dot.setColor(dotColor);dot.setBounds(0,0,a.dp(8),a.dp(8));status.setCompoundDrawables(dot,null,null,null);status.setCompoundDrawablePadding(a.dp(6));status.setContentDescription((independentTecel()?LinkStatus.label(dotColor):directStartupPending()?"Tecel · ожидание статуса автомобиля":haSessionClosed()?"HA на связи · сессия автомобиля закрыта":directSessionClosed()?"Tecel на связи · сессия автомобиля закрыта":LinkStatus.label(dotColor))+" · "+status.getText());
+  String connection=stateOf("binary_sensor","connection");
+  boolean direct=OnlineSettings.direct(p)&&!a.demo();boolean connecting=active&&!blocked&&(rakLive!=null||tecel!=null||external!=null);
+  boolean cloudHeader=!a.demo()&&(!direct||"tecel".equals(OnlineSettings.source(p)));
+  boolean initialData=direct&&!selected.isEmpty()&&("tecel".equals(OnlineSettings.source(p))?directStartupPending():!tecelSeen.containsKey(selected));
+  int dotColor=cloudHeader?LinkStatus.cloudColor(sourceReady(),connecting):LinkStatus.color(ready,connecting,initialData,!direct||tecelFresh(),connection);
+  String sourceName=direct?OnlineSettings.label(OnlineSettings.source(p)):"HA";
+  String link=cloudHeader?LinkStatus.cloudLabel(sourceName,dotColor):ready?("on".equals(connection)?"На связи":"off".equals(connection)?"Авто офлайн":"Связь не подтверждена"):message;
+  if(cloudHeader&&dotColor==LinkStatus.OFFLINE&&!message.isEmpty())status.setTooltipText(message);else status.setTooltipText(null);
+  if(ready&&!a.demo()&&!direct&&!RakApiVehicle.available(rakCaps,"vehicle_data_available"))link="HA подключён · чтение автомобиля недоступно";
+  long shownTime=last>0?last:snapshot.time;String time=shownTime>0?new java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date(shownTime)):"";
+  status.setText(a.demo()?"Деморежим · имитация данных":link+(time.isEmpty()?"":" · "+time)+(ready&&!direct?(backupRoute?" · внешний":" · локальный"):"")+(ready&&backupRoute&&!direct&&RakLanPermission.missing(a)?" · LAN не разрешена":"")+(SystemClock.elapsedRealtime()<burstUntil?" · ↻":""));
+  int statusTone=ready&&dotColor==LinkStatus.ONLINE?MainActivity.ACCENT:MainActivity.MUTED;if(!a.demo()&&!direct&&RakLanPermission.missing(a)&&(!ready||backupRoute))statusTone=MainActivity.WARN;status.setTextColor(statusTone);status.setBackground(a.panel(AppPalette.statusSurface(MainActivity.BG,statusTone),DesignTokens.CARD));status.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
+  if(connectionProgress!=null)connectionProgress.setVisibility(!a.demo()&&dotColor==LinkStatus.CONNECTING?View.VISIBLE:View.GONE);
+  GradientDrawable dot=new GradientDrawable();dot.setShape(GradientDrawable.OVAL);dot.setColor(dotColor);dot.setBounds(0,0,a.dp(8),a.dp(8));status.setCompoundDrawables(dot,null,null,null);status.setCompoundDrawablePadding(a.dp(6));status.setContentDescription(status.getText());
+
 
   renderVehicleStatus();
   String waiting=waitingKey();int waitingGroup=waiting.isEmpty()?-1:commandGroup(waiting);
@@ -653,7 +660,7 @@ final class CloudScreen {
    if(HERO_COUNT%columns!=0)for(int i=HERO_COUNT%columns;i<columns;i++){LinearLayout.LayoutParams filler=new LinearLayout.LayoutParams(0,1,1);int margin=a.dp(DesignTokens.CARD_MARGIN);filler.setMargins(margin,0,margin,0);row.addView(new View(a),filler);}
    heroAge=a.text("Последние показания",12,MainActivity.MUTED);heroMetrics.addView(heroAge);
   }
-  boolean stale=metricStale(),anyStale=stale;for(int i=0;i<HERO_COUNT;i++){String key=slotKey(false,i),value=slotValue(key,false),label=slotLabel(key,false);JSONObject source=slotEntity(key);boolean muted=stale||"—".equals(value)||source==null||displayStale(source.optString("entity_id"));if(source!=null&&displayStale(source.optString("entity_id"))&&!"—".equals(value))anyStale=true;ImageView im=heroIcons.get(i);int icon=slotIcon(key);if(!Integer.valueOf(icon).equals(im.getTag())){im.setImageResource(icon);im.setTag(icon);}im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);
+  boolean anyStale=false;for(int i=0;i<HERO_COUNT;i++){String key=slotKey(false,i),value=slotValue(key,false),label=slotLabel(key,false);JSONObject source=slotEntity(key);boolean muted="—".equals(value)||source==null||showAgeWarning(source.optString("entity_id"));if(source!=null&&showAgeWarning(source.optString("entity_id"))&&!"—".equals(value))anyStale=true;ImageView im=heroIcons.get(i);int icon=slotIcon(key);if(!Integer.valueOf(icon).equals(im.getTag())){im.setImageResource(icon);im.setTag(icon);}im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);
    TextView val=heroValues.get(i);if(!value.contentEquals(val.getText()))val.setText(value);val.setTextColor(muted?MainActivity.MUTED:MainActivity.TEXT);animateMetric(val,"hero:"+i+":"+key,muted);TextView title=heroLabels.get(i);if(!label.contentEquals(title.getText()))title.setText(label);heroCards.get(i).setContentDescription(label+", "+value+". Удерживайте для выбора датчика");
   }heroAge.setVisibility(anyStale?View.VISIBLE:View.GONE);
  }
@@ -668,7 +675,8 @@ final class CloudScreen {
  int sensorGroup(JSONObject e){if(CustomSensors.custom(e.optString("entity_id")))return 9;return "tecel_extra".equals(e.optString("platform"))?e.optInt("catalog_group",7):dashboardGroup(metric(e));}
  String dashboardLabel(JSONObject e,JSONObject s,String[] m){
   String name=m==null?label(e,s):m[1];String id=e.optString("entity_id");
-  if(s!=null&&"unverified".equals(s.optString("quality"))&&(CustomSensors.custom(id)||RakSensorCatalog.extra(id)))return name+" · не подтверждено";
+  if(CustomSensors.custom(id))return name;
+  if(s!=null&&"unverified".equals(s.optString("quality"))&&RakSensorCatalog.extra(id))return name+" · не подтверждено";
   if(s!=null&&valid(s.optString("state",""))&&displayStale(id))return name+" · последние данные";
   if(RakSensorCatalog.extra(id)&&s!=null&&"unverified".equals(s.optString("quality")))return name+" · не подтверждено";
   return name;
@@ -716,8 +724,8 @@ final class CloudScreen {
  void renderDashboard(){
   ArrayList<JSONObject> ss=new ArrayList<>();for(JSONObject e:displayEntities())if(dashboardSensor(e)&&!hiddenRakSensor(e))ss.add(e);
   Collections.sort(ss,(x,y)->{String[] mx=metric(x),my=metric(y);int ix=mx==null?999:Arrays.asList(METRICS).indexOf(mx),iy=my==null?999:Arrays.asList(METRICS).indexOf(my);int order=Integer.compare(ix,iy);return order!=0?order:x.optString("entity_id").compareTo(y.optString("entity_id"));});
-  boolean stale=metricStale();for(JSONObject e:ss){String id=e.optString("entity_id");if(displayStale(id)&&displayState(id)!=null&&valid(displayState(id).optString("state",""))){stale=true;break;}}int columns=metricColumns(data);StringBuilder layout=new StringBuilder(metricScope()).append(columns).append("|").append(mapCoordinates()!=null).append("|").append(HistoryScreen.sensorAllowed(this));for(JSONObject e:ss)layout.append("|").append(e.optString("entity_id"));
-  if(layout.toString().equals(dashboardLayout)&&!ss.isEmpty()&&dashboardAge!=null){dashboardAge.setVisibility(stale?View.VISIBLE:View.GONE);for(JSONObject e:ss){String id=e.optString("entity_id");TextView val=dashboardRows.get(id);if(val==null)continue;String[] m=metric(e);JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=displayStale(id)||"—".equals(value);if(!value.contentEquals(val.getText()))val.setText(value);val.setTextColor(muted?MainActivity.MUTED:MainActivity.TEXT);dashboardIcons.get(id).setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);TextView title=dashboardLabels.get(id);String label=dashboardLabel(e,s,m);if(!label.contentEquals(title.getText()))title.setText(label);animateMetric(val,"all:"+id,muted);}return;}
+  boolean stale=false;for(JSONObject e:ss){String id=e.optString("entity_id");if(showAgeWarning(id)&&displayState(id)!=null&&valid(displayState(id).optString("state",""))){stale=true;break;}}int columns=metricColumns(data);StringBuilder layout=new StringBuilder(metricScope()).append(columns).append("|").append(mapCoordinates()!=null).append("|").append(HistoryScreen.sensorAllowed(this));for(JSONObject e:ss)layout.append("|").append(e.optString("entity_id"));
+  if(layout.toString().equals(dashboardLayout)&&!ss.isEmpty()&&dashboardAge!=null){dashboardAge.setVisibility(stale?View.VISIBLE:View.GONE);for(JSONObject e:ss){String id=e.optString("entity_id");TextView val=dashboardRows.get(id);if(val==null)continue;String[] m=metric(e);JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=showAgeWarning(id)||"—".equals(value);if(!value.contentEquals(val.getText()))val.setText(value);val.setTextColor(muted?MainActivity.MUTED:MainActivity.TEXT);dashboardIcons.get(id).setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);TextView title=dashboardLabels.get(id);String label=dashboardLabel(e,s,m);if(!label.contentEquals(title.getText()))title.setText(label);animateMetric(val,"all:"+id,muted);}return;}
   dashboardLayout=layout.toString();android.transition.TransitionManager.endTransitions(data);data.removeAllViews();dashboardRows.clear();dashboardLabels.clear();dashboardIcons.clear();dashboardHeaders.clear();dashboardGroups.clear();dashboardAge=a.text("Последние показания · актуальность не подтверждена",13,MainActivity.MUTED);data.addView(dashboardAge);dashboardAge.setVisibility(stale&&!ss.isEmpty()?View.VISIBLE:View.GONE);
   if(sensorInventoryPresentation()){Button visibility=a.button("Настроить датчики",false);LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(-1,-2);vp.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP));data.addView(visibility,vp);visibility.setOnClickListener(v->sensorVisibility());}
   if(!selected.isEmpty()&&!VehicleProfiles.drafting(p)){Button custom=a.button("Пользовательские датчики",false);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP));data.addView(custom,cp);custom.setOnClickListener(v->CustomSensorScreen.show(this));}
@@ -725,7 +733,7 @@ final class CloudScreen {
    int count=0;for(JSONObject e:ss)if(sensorGroup(e)==group)count++;
    if(count==0)continue;
    for(JSONObject e:ss){String[] m=metric(e);if(sensorGroup(e)!=group)continue;
-    String id=e.optString("entity_id");JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=displayStale(id)||"—".equals(value);
+    String id=e.optString("entity_id");JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=showAgeWarning(id)||"—".equals(value);
     if(n==0)body=addDashboardGroup(group,count,cardMargin);
     if(n%columns==0){row=new LinearLayout(a);row.setBaselineAligned(false);body.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(DesignTokens.CARD));card.setBackground(bg);card.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));card.setMinimumHeight(a.dp(70));
     ImageView im=new ImageView(a);im.setImageResource(CustomSensors.custom(id)?slotIcon(id):metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);TextView title=a.text(dashboardLabel(e,s,m),12,MainActivity.MUTED);card.addView(title);dashboardRows.put(id,val);dashboardLabels.put(id,title);dashboardIcons.put(id,im);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);if(CustomSensors.custom(id))card.setOnClickListener(v->CustomSensorScreen.edit(this,id));else if(HistoryScreen.sensorAllowed(this)&&!RakSensorCatalog.extra(id))card.setOnClickListener(v->HistoryScreen.sensor(this,id));n++;

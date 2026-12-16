@@ -125,6 +125,12 @@ final class RakPresentationProbe {
         String customPref=c.customSensors.key();
         require(c.customSensors.save(d),"save computed sensor");
         require(c.slotOptions().contains(d.id)&&"32,75 л".equals(c.slotValue(d.id,false)),"computed sensor in normal slots");
+        times.put("fuel_level",at-120001L);
+        require("stale".equals(c.customSensors.evaluate(d).quality)&&c.displayStale(d.id)&&!c.showAgeWarning(d.id),"formula retains stale quality without UI warning");
+        require(c.showAgeWarning(fuel),"ordinary stale source still warns");
+        JSONObject computed=c.slotEntity(d.id);
+        require(computed!=null&&d.name.equals(c.dashboardLabel(computed,c.customSensors.state(d.id),null)),"computed label contains no age warning");
+        times.put("fuel_level",at);
         require(!c.entities.containsKey(d.id)&&!c.states.containsKey(d.id),"computed sensor never enters live or command registry");
         CustomSensors.Binding[] loop=bindings.clone();loop[0]=CustomSensors.Binding.sensor(d.id,"л");
         boolean rejected=false;try{c.customSensors.validate(new CustomSensors.Definition(d.id,d.name,d.shortName,d.unit,"A","fuel",2,false,loop));}catch(IllegalArgumentException expected){rejected=true;}

@@ -20,7 +20,7 @@ final class CustomSensorScreen {
         body.addView(a.text("Формулы работают локально с показаниями этого автомобиля. Не используются для команд и автоматизаций.",14,MainActivity.MUTED));
         for(CustomSensors.Definition d:store.all()){
             CustomSensors.Result result=store.evaluate(d);String value=result.value==null?"—":store.format(d,result.value.toPlainString());
-            Button b=a.button(d.name+" · "+value+(result.value!=null&&!"valid".equals(result.quality)?" · неактуально":""),false);
+            Button b=a.button(d.name+" · "+value,false);
             add(body,b);b.setOnClickListener(v->{if(!current())return;dialog[0].dismiss();editor(d,null);});
         }
         Button create=a.button("＋ Добавить датчик",true);add(body,create);create.setEnabled(store.all().size()<CustomSensors.LIMIT);
@@ -79,7 +79,7 @@ final class CustomSensorScreen {
         java.util.function.BooleanSupplier validate=()->{
             if(!current())return false;
             try{int places=Integer.parseInt(digits.getText().toString());candidate[0]=new CustomSensors.Definition(id,name.getText().toString(),shortName.getText().toString(),unit.getText().toString(),formula.getText().toString(),icon[0],places,fixed.isChecked(),bindings);
-                store.validate(candidate[0]);CustomSensors.Result value=store.evaluate(candidate[0]);status.setText(value.value==null?"Предпросмотр: — · "+value.error:"Предпросмотр: "+store.format(candidate[0],value.value.toPlainString())+("valid".equals(value.quality)?"":" · неактуально"));status.setTextColor(value.value==null?MainActivity.WARN:MainActivity.TEXT);return true;
+                store.validate(candidate[0]);CustomSensors.Result value=store.evaluate(candidate[0]);status.setText(value.value==null?"Предпросмотр: — · "+value.error:"Предпросмотр: "+store.format(candidate[0],value.value.toPlainString()));status.setTextColor(value.value==null?MainActivity.WARN:MainActivity.TEXT);return true;
             }catch(RuntimeException e){candidate[0]=null;status.setText(e.getMessage()==null?"Проверьте формулу":e.getMessage());status.setTextColor(MainActivity.WARN);return false;}
         };
         Button preview=a.button("Рассчитать предпросмотр",false);add(body,preview);preview.setOnClickListener(v->validate.getAsBoolean());
