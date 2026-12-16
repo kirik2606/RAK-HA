@@ -688,7 +688,7 @@
       "rak_car": [
         {
           "version": "2.0.1-rc.10",
-          "revision": "6ffd6d160dfdc940372012149b081d08b589f782",
+          "revision": "43ec5e575f29a828fdb715c1790acffe2a749694",
           "verification": "Independent command and observation age policy for Tecel. External provider policy retained."
         }
       ]

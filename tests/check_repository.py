@@ -537,3 +537,6 @@ assert '&&"Disconnected".equals(manualSessionStates.get(id))' not in tecel
 assert "confirmedCommandAvailable" in (java/"WidgetTecel.java").read_text() and "confirmedCommandAvailable" in profile_tecel
 assert "choose_guard" in widgets and "showChoice()" in auth
 assert "tecel_session_independent" in cloud and "LinkStatus.cloudColor" in cloud
+
+assert "independent&&(!archived||ProfileWidgetCommand.supported(route))" in widgets
+assert "LinkStatus.sessionLabel(v)" in cloud
