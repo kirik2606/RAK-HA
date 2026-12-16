@@ -348,6 +348,7 @@ for obsolete in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5", "1.0.6"):
 import json
 compatibility = json.loads((root / "COMPATIBILITY.json").read_text())
 assert compatibility["schema_version"] == 1
+is_candidate = "-rc." in version
 current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
@@ -359,10 +360,16 @@ actual_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            ser
 assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
-assert "refs/heads/rc/" + version in workflow
+if is_candidate:
+    assert "refs/heads/dev/tecel-contract-2026-12-16" in workflow
+    assert "v" + version + " " in workflow and "--prerelease" in workflow
+    assert current["channel"] == "prerelease"
+    assert current["rak_car"][0]["version"] == "2.0.1-rc.1"
+else:
+    assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
-assert "previous-stable.apk" in workflow
-assert ("--prerelease --latest=false" in workflow and "--latest=true" not in workflow) if "-rc." in version else ("--latest=true" in workflow and "--prerelease --latest=false" not in workflow)
+assert "previous-stable.apk" in workflow and "previous-current.apk" in workflow
+assert ("--prerelease" in workflow and "--latest=true" not in workflow) if is_candidate else ("--latest=true" in workflow and "--prerelease" not in workflow)
 assert "for(JSONObject e:displayEntities())if(slotSensor(e))" in cloud and "slotAllowed(" not in cloud
 assert "slotOptionKey(e)" in cloud and "dashboardValue(e,s,m)" in cloud
 assert "github.event_name != 'pull_request'" in workflow
