@@ -469,7 +469,12 @@ assert 'SecureStorage.writeProfile' in main and 'static synchronized void writeP
 
 profile_widget=(java/'ProfileWidgetRead.java').read_text()
 assert 'SecureStorage.readProfileText' in profile_widget and 'VehicleProfiles.swap' not in profile_widget
-assert 'explicitReadOnly||closed' in (java/'TecelClient.java').read_text()
+# The unified authorization guard is mandatory for every direct Tecel command.
+tecel_command_guard=tecel_client.split("boolean confirmedCommandAvailable(String device,String key){",1)[1].split("int manualSessionCommand(",1)[0]
+for required_guard in ("!explicitReadOnly", "!closed", "listed", "handshake", "watchConfirmed", "watchRequest<0", "commands.isEmpty()", "HubConnectionState.CONNECTED", "restriction(context).isEmpty()", "watchedDevice(id)", "!controlDenied.contains(id)", "TecelModel.manualCapability", "explicitCommandGrant.getAsBoolean()", "device.equals(selectedOnly)"):
+    assert required_guard in tecel_command_guard, required_guard
+tecel_command_body=tecel_client.split("int command(String device,String key)throws Exception{",1)[1]
+assert tecel_command_body.index("if(!confirmedCommandAvailable(device,key))") < tecel_command_body.index("invokeAsync(target,")
 assert 'ProfileWidgetRead.cache(c,pinned)' in widgets and 'archived&&!ProfileWidgetCommand.supported(route)?-1:allowedAction' in widgets
 
 profile_command=(java/'ProfileWidgetCommand.java').read_text()
