@@ -283,7 +283,7 @@ assert "SecureStorage.checkAccess(this,k)" in auth and "systemPending" in auth a
 journal = (java / "VehicleJournal.java").read_text()
 calendar = (java / "HistoryRange.java").read_text()
 assert '"GetEvents2"' in tecel_client and '"search_date_begin"' in tecel_client and '"search_date_end"' in tecel_client
-assert 'VehicleJournal.excluded(kind)' in tecel_client and 'historyResult(j)' in tecel_client and 'cancelHistory' in history
+assert 'VehicleJournal.excluded(kind)' in tecel_client and 'historyResult(new JSONObject().put("result",result))' in tecel_client and 'invokeAsync("GetEvents2"' in tecel_client and 'cancelHistory' in history
 assert 'HistoryScreen.sensorAllowed(this)' in cloud and 'HistoryCalendar' in history
 assert 'count>7' in calendar and 'last.isAfter(today)' in calendar and '"Поездки"' in history
 assert 'significant_changes_only' not in history_client
