@@ -38,7 +38,7 @@ final class RakCommandJob implements AutoCloseable {
             int actual=expected<2?("on".equals(guard)?1:"off".equals(guard)?0:-1):rpm<0?-1:rpm>0?3:2;
             String connection=RakApiVehicle.value("connection",fields.optJSONObject("connection"));
             // Explicit dialog action only; no inferred toggle, no widget or automatic retry.
-            boolean eligible=manualSession?("off".equals(connection)&&RakApiVehicle.manualSessionAction(caps,action)):
+            boolean eligible=manualSession?(RakApiVehicle.explicitManualAction(caps,action)&&(caps.has("manual_command_actions")||"off".equals(connection))):
                     ("on".equals(connection)&&actual==expected);
             if(!eligible){
                 message="Состояние HA изменилось · выберите действие заново";return;

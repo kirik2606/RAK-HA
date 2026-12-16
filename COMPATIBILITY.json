@@ -667,6 +667,31 @@
           "verification": "Exact candidate with low-energy HA watch mode and independent manual adapter; no live account validation."
         }
       ]
+    },
+    "5.4.2-rc.5": {
+      "version_code": 124,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.4rc4",
+          "revision": "01ac2492d870e327fbe9b92133f0c13a0f97dfaa"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2-rc.4",
+      "backward_compatibility": "Confirmed manual commands independent of vehicle session; old gateway closed-session fallback retained, native gateway scenario checks preserved. Signed upgrade from RC4 and earlier; live not verified. Widgets retain existing known-state requirements.",
+      "rak_car": [
+        {
+          "version": "2.0.1-rc.9",
+          "revision": "56c1e28b6a4b650f522594dbb4d7be0aacd0544c",
+          "verification": "Session-independent ordinary and explicit command policy; synthetic checks and owner live test pending."
+        }
+      ]
     }
   }
 }

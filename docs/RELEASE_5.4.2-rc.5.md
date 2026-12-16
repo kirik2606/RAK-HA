@@ -1,0 +1,3 @@
+# RAK HA 5.4.2-rc.5 (124)
+
+Owner requested command availability independent of Tecel vehicle session enum and no extra controls. Existing foreground tiles choose an explicit fixed action and confirmation when the authenticated direct/cloud source or gateway exposes it. Direct Tecel checks actual hub, subscription, device, capability and explicit Control denial. Gateway uses optional manual_command_actions, with older closed-session fallback; commandCheck, prepare, execute and one-attempt behavior unchanged. No extra polling or retry, no change to vehicle link display, widgets retain their prior inferred-state rules. Exact gateway 2.0.4rc4 and Car 2.0.1-rc.9 pins. Signed upgrade from RC4 and earlier. Synthetic CI only; live owner validation required.

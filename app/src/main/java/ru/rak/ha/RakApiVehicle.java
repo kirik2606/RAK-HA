@@ -109,6 +109,13 @@ final class RakApiVehicle {
         if(allowed!=null)for(int i=0;i<allowed.length();i++)if(action.equals(allowed.opt(i)))return true;
         return false;
     }
+    static boolean explicitManualAction(JSONObject caps,String action) {
+        if(!permittedCommand(caps,action)||!Arrays.asList("guard_on","guard_off","start","stop").contains(action))return false;
+        if(!caps.has("manual_command_actions"))return manualSessionAction(caps,action);
+        JSONArray allowed=caps.optJSONArray("manual_command_actions");
+        if(allowed!=null)for(int i=0;i<allowed.length();i++)if(action.equals(allowed.opt(i)))return true;
+        return false;
+    }
     static String result(JSONObject response) {
         switch (response.optString("status")) {
             case "sent": return "Вызов HA принят · выполнение не подтверждено";

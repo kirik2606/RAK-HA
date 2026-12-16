@@ -41,7 +41,7 @@ final class TecelClient {
  final java.util.function.BooleanSupplier explicitCommandGrant;
  volatile String candidateLogin,candidatePassword;
  boolean handshake,listed,watchConfirmed;int seq,devicesRequest,watchRequest=-1;
- final Map<Long,Object> manualCapabilities=new HashMap<>();final Map<Long,String> manualSessionStates=new HashMap<>();
+ final Map<Long,Object> manualCapabilities=new HashMap<>();final Set<Long> controlDenied=new HashSet<>();final Map<Long,String> manualSessionStates=new HashMap<>();
  JSONArray watched=new JSONArray();final HashSet<Integer> commands=new HashSet<>();
 
  interface HistoryReply{void done(List<VehicleJournal.Event> events,String error);}
@@ -255,8 +255,8 @@ final class TecelClient {
    JSONObject data=result.optJSONObject("data");JSONArray list=data==null?null:data.optJSONArray("devices");
    if(list==null){fail("Tecel не вернул список автомобилей",false);return;}
    listed=true;
-   manualCapabilities.clear();manualSessionStates.clear();
-   for(int i=0;i<list.length();i++){JSONObject row=list.optJSONObject(i);if(row==null)continue;long id=row.optLong("device_id",-1);if(id>0)manualCapabilities.put(id,row.opt("possible_commands"));}
+   manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();
+   for(int i=0;i<list.length();i++){JSONObject row=list.optJSONObject(i);if(row==null)continue;long id=row.optLong("device_id",-1);if(id>0){manualCapabilities.put(id,row.opt("possible_commands"));JSONObject permissions=row.optJSONObject("permissions");if(permissions!=null&&Boolean.FALSE.equals(permissions.opt("Control")))controlDenied.add(id);}}
    if(validationOnly){close();listener.devices(list);return;}
    listener.devices(list);watched=new JSONArray();
    for(int i=0;i<list.length();i++){JSONObject device=list.optJSONObject(i);if(device!=null&&device.optLong("device_id",-1)>0&&(selectedOnly==null||selectedOnly.equals(String.valueOf(device.optLong("device_id")))))watched.put(device.optLong("device_id"));}
@@ -292,7 +292,7 @@ final class TecelClient {
  static String manualTarget(String key){switch(key){case "guard_on":return "GuardOn";case "guard_off":return "GuardOff";case "autolaunch_on":return "AutolaunchOn";case "autolaunch_off":return "AutolaunchOff";default:return "";}}
  boolean manualSessionAvailable(String device,String key){
   HubConnection connection=hub;long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
-  return !explicitCredentials&&!explicitReadOnly&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&connection!=null&&connection.getConnectionState()==HubConnectionState.CONNECTED&&restriction(context).isEmpty()&&id>0&&watchedDevice(id)&&"Disconnected".equals(manualSessionStates.get(id))&&TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key));
+  return !explicitCredentials&&!explicitReadOnly&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&connection!=null&&connection.getConnectionState()==HubConnectionState.CONNECTED&&restriction(context).isEmpty()&&id>0&&watchedDevice(id)&&!controlDenied.contains(id)&&TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key));
  }
  int manualSessionCommand(String device,String key)throws Exception{
   if(!manualSessionAvailable(device,key))throw new IllegalStateException("Manual command unavailable");
@@ -303,7 +303,7 @@ final class TecelClient {
   HubConnection connection=hub;
   if(explicitReadOnly||closed||!listed||!handshake||connection==null||connection.getConnectionState()!=HubConnectionState.CONNECTED||explicitCredentials&&(explicitCommandGrant==null||!explicitCommandGrant.getAsBoolean()||!device.equals(selectedOnly)))throw new IllegalStateException();
   String target;switch(key){case "guard_on":target="GuardOn";break;case "guard_off":target="GuardOff";break;case "autolaunch_on":target="AutolaunchOn";break;case "autolaunch_off":target="AutolaunchOff";break;default:throw new IllegalArgumentException();}
-  long id=Long.parseLong(device);boolean found=false;for(int i=0;i<watched.length();i++)if(watched.optLong(i)==id)found=true;if(!found||id<=0)throw new IllegalArgumentException();
+  long id=Long.parseLong(device);boolean found=false;for(int i=0;i<watched.length();i++)if(watched.optLong(i)==id)found=true;if(!found||id<=0||controlDenied.contains(id))throw new IllegalArgumentException();
   int request=++seq;commands.add(request);
   invokeAsync(target,json("device_id",id),result->{
    if(!commands.remove(request))return;
@@ -318,7 +318,7 @@ final class TecelClient {
 
  synchronized void close(){
   if(closed)return;
-  closed=true;watchConfirmed=false;manualCapabilities.clear();manualSessionStates.clear();candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
+  closed=true;watchConfirmed=false;manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
   Call call=currentCall;if(call!=null)call.cancel();
   Subscription subscription=eventSubscription;eventSubscription=null;if(subscription!=null)subscription.unsubscribe();
   HubConnection connection=hub;hub=null;

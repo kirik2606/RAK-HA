@@ -13,7 +13,7 @@ final class RakSensorChecks {
     }
     static void server(android.content.Context c,String expectedServer)throws Exception{
         try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
-            require("2.0.4rc1".equals(expectedServer));
+            require("2.0.4rc4".equals(expectedServer));
             boolean extended=RakSensorCatalog.enabled(s.capabilities());
             require(extended);
             JSONObject payload=extended?s.stateExtended():s.state();
@@ -60,6 +60,11 @@ final class RakSensorChecks {
         require(!RakApiVehicle.manualSessionAction(manualCaps,"guard_off"));
         require(!RakApiVehicle.manualSessionAction(manualCaps.put("tecel_session_closed",false),"guard_on"));
         require(!RakApiVehicle.manualSessionAction(new JSONObject(),"guard_on"));
+        manualCaps.put("manual_command_actions",new org.json.JSONArray().put("guard_on").put("guard_off"));
+        require(RakApiVehicle.explicitManualAction(manualCaps,"guard_on"));
+        require(!RakApiVehicle.explicitManualAction(manualCaps,"guard_off"));
+        manualCaps.put("manual_command_actions",new org.json.JSONArray());
+        require(!RakApiVehicle.explicitManualAction(manualCaps,"guard_on"));
         org.json.JSONArray rows=new org.json.JSONArray();
         rows.put(catalogRow("future_metric","number",42,"%").put("vehicle_measured_at","2026-01-01T10:00:00+02:00"));
         rows.put(catalogRow("fault_code","text","0001",JSONObject.NULL));
