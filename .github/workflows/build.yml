@@ -8,7 +8,7 @@ on:
         required: true
         default: false
   push:
-    branches: [main, rc/5.4.1, dev/5.4.1, dev/tecel-contract-2026-12-16]
+    branches: [main, rc/5.4.1, dev/5.4.1, dev/tecel-contract-2026-12-16, dev/tecel-maintainer-guidance-2026-12-16]
   pull_request:
 permissions:
   contents: read
