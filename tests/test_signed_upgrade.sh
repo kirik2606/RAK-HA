@@ -14,10 +14,13 @@ trap diagnose EXIT
 adb logcat -c
 adb install --no-incremental "$RUNNER_TEMP/rak-previous.apk"
 adb install --no-incremental "$RUNNER_TEMP/rak-probe.apk"
+candidate_version="$(grep -o "versionName '[^']*'" app/build.gradle | cut -d"'" -f2)"
+candidate_code="$(grep -o "versionCode [0-9]*" app/build.gradle | awk '{print $2}')"
+test -n "$candidate_version" && test -n "$candidate_code"
 probe() {
   local result
   stage="$1"
-  result="$(adb shell am instrument -w -e mode "$1" -e previous "${RAK_PREVIOUS_VERSION:-5.4.0}" ru.rak.ha.test/ru.rak.ha.RakUpgradeProbe)"
+  result="$(adb shell am instrument -w -e mode "$1" -e previous "${RAK_PREVIOUS_VERSION:-5.4.0}" -e candidate_version "$candidate_version" -e candidate_code "$candidate_code" ru.rak.ha.test/ru.rak.ha.RakUpgradeProbe)"
   printf '%s\n' "$result"
   grep -q '^INSTRUMENTATION_RESULT: probe=PASS' <<< "$result"
   ! grep -q 'shortMsg=Process crashed' <<< "$result"
@@ -30,7 +33,7 @@ adb shell am force-stop ru.rak.ha
 adb install --no-incremental -r "$RUNNER_TEMP/rak-candidate.apk"
 # Assert the actual target version, without terminating adb early under pipefail.
 package_info="$(adb shell dumpsys package ru.rak.ha)"
-grep -Eq 'versionCode=119([[:space:]]|$)' <<< "$package_info"
+grep -Eq "versionCode=${candidate_code}([[:space:]]|$)" <<< "$package_info"
 # Start the new target in a cold process; do not clear application data.
 adb shell am force-stop ru.rak.ha
 probe after
