@@ -248,6 +248,7 @@ final class TecelClient {
 
  void requestDevices(){
   int request=++seq;devicesRequest=request;
+  ui.postDelayed(()->{if(!closed&&!listed&&devicesRequest==request)fail("Tecel не ответил на запрос списка автомобилей",false);},60000);
   invokeAsync("GetDevices",json("registrations",true,"custom_fields",true,"possible_commands",true),result->{
    if(closed||devicesRequest!=request)return;
    JSONObject data=result.optJSONObject("data");JSONArray list=data==null?null:data.optJSONArray("devices");
@@ -271,6 +272,7 @@ final class TecelClient {
   if(!listed||watched.length()==0||connection==null||connection.getConnectionState()!=HubConnectionState.CONNECTED)throw new IllegalStateException();
   if(watchRequest>=0)return;
   int request=++seq;watchRequest=request;
+  ui.postDelayed(()->{if(!closed&&watchRequest==request){watchRequest=-1;fail("Tecel не подтвердил подписку на автомобиль",false);}},15000);
   invokeAsync("WatchDevice",json("device_ids",watched),result->{
    if(watchRequest!=request)return;watchRequest=-1;
    if(Boolean.FALSE.equals(result.opt("success")))fail("Tecel отклонил подписку на автомобиль",false);
