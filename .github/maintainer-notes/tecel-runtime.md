@@ -2,27 +2,27 @@
 
 Classification: maintainer working note. Not a public API specification, not a release announcement, and not a statement of endorsement or partnership. No correspondence, names, or personal details are reproduced here.
 
-## Home Assistant subscription
+## Android subscription mode
 
-- Send `WatchDevice` with both `device_ids` and `keep_offline: true`.
-- This is the low-energy subscription mode intended for Home Assistant. Status updates are expected to be more discrete; do not compensate by adding frequent polling.
-- Keep this parameter specific to Home Assistant. Do not add it to the Android application, where the normal subscription is retained for more timely status updates.
+- Keep the ordinary `WatchDevice` payload with `device_ids` only.
+- Do not send `keep_offline: true` from the Android application. That low-energy mode is intended for Home Assistant and is expected to deliver more discrete status updates.
+- Do not add frequent polling or an always-on background connection to compensate for missed/discrete updates. Preserve the existing foreground/pause lifecycle and event-driven status flow.
 
 ## Device identity
 
-- Treat numeric `device_id` as the identity key. A display name is presentation only and must never be used as a lookup key, deduplication key, or persistent identifier.
-- Current integration behavior already validates `device_id` from `GetDevices`, sends those IDs to `WatchDevice`, and routes incoming `EventObject` updates by ID. Devices with identical names must remain distinct.
-- A system ID shown in the web monitor should only replace a value obtained from `GetDevices` after confirming that it is the same identifier and has the same numeric semantics as `device_id`. Until then, keep `GetDevices` for the device catalog and capabilities; do not invent a mapping from a name.
+- Treat numeric `device_id` as the identity key. A system or vehicle name is presentation only and must never be used as a lookup key, deduplication key, or persistent identifier.
+- Current setup reads `device_id` from `GetDevices`, displays the name as a label, and persists the selected numeric ID in the vehicle profile. Runtime filtering, event routing, and commands use that ID.
+- A system ID shown in the web monitor should only replace a value obtained from `GetDevices` after confirming that it is the same identifier and has the same numeric semantics as `device_id`. The app currently still uses `GetDevices` for account/device discovery and metadata; do not remove that flow or add manual-ID entry based only on a matching-looking value.
 
 ## Request and reconnect behavior
 
 - No fixed requests-per-second ceiling was communicated; at most five requests may execute concurrently. Excess work is queued server-side. Avoid bulk fan-out and do not assume unlimited parallelism. If new parallel request classes are added, introduce a shared bounded queue/semaphore rather than increasing concurrency.
-- Preserve the existing event-driven status flow. Do not add periodic vehicle-state polling or increase request frequency.
-- Preserve bounded exponential reconnect/backoff and the current handling of authorization refusal. Do not retry policy refusals aggressively or change identifiers to get around them.
-- No changes to the existing connection lifecycle are required by this note.
+- Preserve the existing event-driven status flow and current SignalR keepalive/timeout values. Do not add periodic vehicle-state polling or increase request frequency.
+- Preserve the existing bounded reconnect/backoff and authorization-refusal handling. Do not retry policy refusals aggressively or change identifiers to get around them.
+- No change to the current mobile subscription mode or connection lifecycle is required by this note.
 
 ## Implementation status
 
-- `client.py` adds `keep_offline: true` to the Home Assistant `WatchDevice` payload.
-- A synthetic regression verifies the exact payload and verifies that two devices with the same display name remain separate by ID.
+- No Android runtime change is required for `keep_offline`; the normal subscription is intentional.
+- A repository regression check now protects the existing `device_id`-based selection/persistence and ensures the Android SignalR payload does not acquire `keep_offline`.
 - The current client does not add a separate application-side global five-request semaphore; the concurrency limit above is an operational constraint for future parallel work, not a claim that such a limiter is already implemented.
