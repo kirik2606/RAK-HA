@@ -246,7 +246,7 @@ final class TecelClient {
   }catch(Throwable error){ui.post(()->{if(!closed)failure.accept(error);});}
  }
 
- void requestDevices(){
+ void requestDevices()throws JSONException{
   int request=++seq;devicesRequest=request;
   ui.postDelayed(()->{if(!closed&&!listed&&devicesRequest==request)fail("Tecel не ответил на запрос списка автомобилей",false);},60000);
   invokeAsync("GetDevices",json("registrations",true,"custom_fields",true,"possible_commands",true),result->{
