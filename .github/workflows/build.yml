@@ -54,7 +54,7 @@ jobs:
         id: scope
         env:
           RAK_PUBLISH: ${{ steps.release.outputs.publish }}
-          RAK_UPGRADE_PR: 'false'
+          RAK_UPGRADE_PR: ${{ github.ref == 'refs/heads/dev/tecel-contract-2026-12-16' && 'true' || 'false' }}
         run: python3 tests/ci_scope.py
   build:
     # Owner authorized stable 5.4.1; all existing full release gates are mandatory.
@@ -112,7 +112,7 @@ jobs:
           gh release create v5.4.1 RAK-HA-v5.4.1.apk RAK-HA-v5.4.1-licenses.md RAK-HA-v5.4.1-sbom.json --title 'RAK HA v5.4.1' --notes-file docs/RELEASE_5.4.1.md --target "$GITHUB_SHA" --latest=true
   tecel-candidate:
     name: Publish signed Tecel review prerelease
-    needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, visual-smoke]
+    needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
     if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/dev/tecel-contract-2026-12-16' && github.event_name == 'push' && needs.release-needed.outputs.scope == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -325,10 +325,15 @@ jobs:
           digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.0" | jq -er 'select((.prerelease | not) and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.0.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
           printf '%s  previous.apk\n' "${digest#sha256:}" > "$upgrade/previous.sha256"
           (cd "$upgrade"; sha256sum --check previous.sha256)
+          curl --fail --location --silent --show-error --output "$upgrade/previous-current.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.1/RAK-HA-v5.4.1.apk'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.1" --jq .sha)" = 'ad5a12eb658ab24cf6ef34b1e6db37bb56b7fd79'
+          current_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.1" | jq -er 'select((.prerelease | not) and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.1.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
+          printf '%s  previous-current.apk\\n' "${current_digest#sha256:}" > "$upgrade/previous-current.sha256"
+          (cd "$upgrade"; sha256sum --check previous-current.sha256)
           curl --fail --location --silent --show-error --output "$upgrade/previous-stable.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.3.0/RAK-HA-v5.3.0.apk'
           echo "e5af6dd6e0a1ea2aa53a9aefe0e28ce142b5d756d40a0817234afbf50b95f694  $upgrade/previous-stable.apk" | sha256sum --check
           printf '%s\n' "$GITHUB_SHA" > "$upgrade/source-sha"
-          (cd "$upgrade"; sha256sum probe-unsigned.apk previous.apk previous.sha256 previous-stable.apk source-sha > SHA256SUMS)
+          (cd "$upgrade"; sha256sum probe-unsigned.apk previous.apk previous.sha256 previous-current.apk previous-current.sha256 previous-stable.apk source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: needs.release-needed.outputs.scope != 'docs'
         with:
@@ -536,20 +541,20 @@ jobs:
 
   signed-upgrade:
     # Never provide the permanent signing key to a fork or a pull_request_target workflow.
-    # Only the exact first-party release push/manual run may use the permanent key.
+    # The first-party stable release and explicitly requested Tecel RC are the only eligible branches.
     needs: [release-needed, safety-and-lint, history-secrets]
     if: >-
       github.repository == 'kirik2606/RAK-HA' &&
-      github.ref == 'refs/heads/rc/5.4.1' &&
       github.event_name != 'pull_request' &&
-      needs.release-needed.outputs.publish == 'true'
+      ((github.ref == 'refs/heads/rc/5.4.1' && needs.release-needed.outputs.publish == 'true') ||
+       (github.ref == 'refs/heads/dev/tecel-contract-2026-12-16' && needs.release-needed.outputs.upgrade == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         api: [29, 35, 36, '37.0']
-        previous: ['5.4.0', '5.3.0']
+        previous: ['5.4.1', '5.4.0', '5.3.0']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -571,10 +576,14 @@ jobs:
           if [ "${{ matrix.previous }}" = '5.3.0' ]; then
             cp "$RUNNER_TEMP/rak-build/upgrade/previous-stable.apk" "$RUNNER_TEMP/rak-previous.apk"
             echo "e5af6dd6e0a1ea2aa53a9aefe0e28ce142b5d756d40a0817234afbf50b95f694  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
-          else
+          elif [ "${{ matrix.previous }}" = '5.4.0' ]; then
             cp "$RUNNER_TEMP/rak-build/upgrade/previous.apk" "$RUNNER_TEMP/rak-previous.apk"
             (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous.sha256)
             cmp "$RUNNER_TEMP/rak-build/upgrade/previous.apk" "$RUNNER_TEMP/rak-previous.apk"
+          else
+            cp "$RUNNER_TEMP/rak-build/upgrade/previous-current.apk" "$RUNNER_TEMP/rak-previous.apk"
+            (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous-current.sha256)
+            cmp "$RUNNER_TEMP/rak-build/upgrade/previous-current.apk" "$RUNNER_TEMP/rak-previous.apk"
           fi
           if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
