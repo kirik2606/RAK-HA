@@ -152,7 +152,9 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2-rc.1.apk | tee "$RUNNER_TEMP/rak-candidate-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-candidate-cert.txt"
           cp docs/RELEASE_5.4.2-rc.1.md RAK-HA-v5.4.2-rc.1.md
-          sha256sum RAK-HA-v5.4.2-rc.1.apk RAK-HA-v5.4.2-rc.1.md > RAK-HA-v5.4.2-rc.1-SHA256SUMS
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.1-licenses.md" RAK-HA-v5.4.2-rc.1-licenses.md
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.1-sbom.json" RAK-HA-v5.4.2-rc.1-sbom.json
+          sha256sum RAK-HA-v5.4.2-rc.1.apk RAK-HA-v5.4.2-rc.1.md RAK-HA-v5.4.2-rc.1-licenses.md RAK-HA-v5.4.2-rc.1-sbom.json > RAK-HA-v5.4.2-rc.1-SHA256SUMS
       - name: Publish immutable GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -163,7 +165,7 @@ jobs:
             echo '::error::v5.4.2-rc.1 already exists. Publish corrections as a new RC version; do not overwrite assets.'
             exit 1
           fi
-          gh release create v5.4.2-rc.1 RAK-HA-v5.4.2-rc.1.apk RAK-HA-v5.4.2-rc.1.md RAK-HA-v5.4.2-rc.1-SHA256SUMS --title 'RAK HA v5.4.2-rc.1' --notes-file docs/RELEASE_5.4.2-rc.1.md --target "$GITHUB_SHA" --prerelease
+          gh release create v5.4.2-rc.1 RAK-HA-v5.4.2-rc.1.apk RAK-HA-v5.4.2-rc.1.md RAK-HA-v5.4.2-rc.1-licenses.md RAK-HA-v5.4.2-rc.1-sbom.json RAK-HA-v5.4.2-rc.1-SHA256SUMS --title 'RAK HA v5.4.2-rc.1' --notes-file docs/RELEASE_5.4.2-rc.1.md --target "$GITHUB_SHA" --prerelease
 
   safety-and-lint:
     needs: release-needed
