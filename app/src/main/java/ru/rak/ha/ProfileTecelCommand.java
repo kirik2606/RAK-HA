@@ -58,7 +58,7 @@ final class ProfileTecelCommand implements TecelClient.Listener {
   for(String key:VehicleWidgets.KEYS)s.values.put(key,value(key));
   for(String[] m:TecelModel.SENSORS)s.units.put(m[0],m[2]);
   s.guardAt=VehicleSafety.wallTime(observed.getOrDefault("guard",0L),elapsed,wall);s.rpmAt=VehicleSafety.wallTime(observed.getOrDefault("rpm",0L),elapsed,wall);s.connectionAt=VehicleSafety.wallTime(observed.getOrDefault("connection",0L),elapsed,wall);
-  s.stale=!"on".equals(value("connection"));ProfileWidgetRead.publish(c,route,s);VehicleWidgets.refresh(c);
+  s.sessionIndependent=true;s.stale=false;ProfileWidgetRead.publish(c,route,s);VehicleWidgets.refresh(c);
  }
  @Override public void event(String id,JSONObject patch){
   if(cancelled.get()||outcome.get()!=null||!route.device.equals(id))return;

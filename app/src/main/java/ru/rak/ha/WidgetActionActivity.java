@@ -31,7 +31,7 @@ public final class WidgetActionActivity extends Activity {
  void showChoice(){
   if(!resumed||!choice()||!sameSource()||dialog!=null)return;
   final boolean guard="choose_guard".equals(action);
-  dialog=new SafeTouch.ProtectedDialog(this,palette.light?android.R.style.Theme_Material_Light_Dialog_NoActionBar:android.R.style.Theme_Material_Dark_Dialog_NoActionBar);
+  dialog=new SafeTouch.ProtectedDialog(this,palette.light?android.R.style.Theme_Material_Light_Dialog_NoActionBar:android.R.style.Theme_Material_Dialog_NoActionBar);
   dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
   LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(20),dp(16),dp(20),dp(16));
   TextView title=new TextView(this);title.setText("Выберите конкретную команду");title.setTextColor(palette.text);title.setTextSize(20);card.addView(title);

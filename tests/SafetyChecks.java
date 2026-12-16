@@ -77,6 +77,10 @@ public final class SafetyChecks {
   expect(SmsSenderName.phone("+7 (999) 123-45-67").equals("+79991234567"),"format picked phone");
   expect(SmsSenderName.phone("+79991234567;123").isEmpty(),"reject extensions");
   expect(SmsSenderName.clean("Имя\nКонтакт").equals("Имя Контакт"),"single line display");
+  expect(LinkStatus.cloudColor(true,false)==LinkStatus.ONLINE,"cloud online independent of vehicle session");
+  expect(LinkStatus.cloudColor(false,true)==LinkStatus.CONNECTING,"cloud connecting");
+  expect(LinkStatus.cloudColor(false,false)==LinkStatus.OFFLINE,"cloud disconnected");
+  expect(LinkStatus.observationRecent(1000,120999)&&!LinkStatus.observationRecent(1000,121000),"observation age boundary");
   expect(LinkStatus.color(false,false,false,true,"on")==LinkStatus.OFFLINE,"disconnected cached state");
   expect(LinkStatus.color(false,true,false,true,"on")==LinkStatus.CONNECTING,"connecting despite cached state");
   expect(LinkStatus.color(true,true,true,false,"unknown")==LinkStatus.CONNECTING,"first Tecel data pending");

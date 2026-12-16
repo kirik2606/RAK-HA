@@ -13,7 +13,7 @@ final class RakSensorChecks {
     }
     static void server(android.content.Context c,String expectedServer)throws Exception{
         try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
-            require("2.0.4rc4".equals(expectedServer));
+            require("2.0.4rc5".equals(expectedServer));
             boolean extended=RakSensorCatalog.enabled(s.capabilities());
             require(extended);
             JSONObject payload=extended?s.stateExtended():s.state();

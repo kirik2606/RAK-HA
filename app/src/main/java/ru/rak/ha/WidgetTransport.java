@@ -47,8 +47,9 @@ final class WidgetTransport implements AutoCloseable {
             SharedPreferences.Editor ed=cache.edit();
             for(String key:new String[]{"battery_voltage","rpm","speed","temperature"})ed.putString("unit_"+key,RakApiVehicle.unit(s.fields.optJSONObject(key)));
             for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,RakApiVehicle.permittedCommand(s.capabilities,RakApiVehicle.action(key))?"v1":"");
-            ed.apply();
-            VehicleWidgets.publish(c,device,values,!"on".equals(values[9]),s.received,ids);
+            boolean independent=RakApiVehicle.available(s.capabilities,"tecel_session_independent");
+            ed.putBoolean("tecel_session_independent",independent).apply();
+            VehicleWidgets.publish(c,device,values,!independent&&!"on".equals(values[9]),s.received,ids);
         });
     }
 }

@@ -7,6 +7,9 @@ final class LinkStatus {
   if((!ready&&connecting)||(ready&&initialData&&!"off".equals(connection)))return CONNECTING;
   return OFFLINE;
  }
+ static int cloudColor(boolean ready,boolean connecting){return ready?ONLINE:connecting?CONNECTING:OFFLINE;}
+ static String sessionLabel(String connection){return "on".equals(connection)?"Сессия авто активна":"off".equals(connection)?"Сессия авто неактивна":"Статус сессии неизвестен";}
+ static boolean observationRecent(long at,long now){return at>0&&now>=at&&now-at<120000L;}
  static boolean recentClosedSession(long observed,long now){return observed>0&&now>=observed&&now-observed<120000L;}
  /** One initial observation window per foreground subscription, not periodic polling. */
  static final class InitialObservation {

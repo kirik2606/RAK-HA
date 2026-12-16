@@ -88,8 +88,8 @@ final class WidgetTecel implements TecelClient.Listener {
   for(int i=0;i<values.length;i++)values[i]=value(VehicleWidgets.KEYS[i]);
   SharedPreferences.Editor units=cache.edit();
   for(String[] m:TecelModel.SENSORS)if("battery_voltage".equals(m[0])||"rpm".equals(m[0])||"speed".equals(m[0])||"temperature".equals(m[0]))units.putString("unit_"+m[0],m[2]);
-  units.apply();
-  VehicleWidgets.publish(c,device,values,!"on".equals(values[9]),System.currentTimeMillis(),ids,criticalTimes());
+  units.putBoolean("tecel_session_independent",true).apply();
+  VehicleWidgets.publish(c,device,values,false,System.currentTimeMillis(),ids,criticalTimes());
  }
  @Override public void event(String id,JSONObject patch){
   if(finished||!device.equals(id))return;

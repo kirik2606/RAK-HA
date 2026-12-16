@@ -474,17 +474,17 @@ jobs:
       matrix:
         include:
           - api: 29
-            server: '2.0.4rc4'
-            revision: 01ac2492d870e327fbe9b92133f0c13a0f97dfaa
+            server: '2.0.4rc5'
+            revision: 61dc3b3919b4a66e596c098a8570b95f680ac3f7
           - api: 35
-            server: '2.0.4rc4'
-            revision: 01ac2492d870e327fbe9b92133f0c13a0f97dfaa
+            server: '2.0.4rc5'
+            revision: 61dc3b3919b4a66e596c098a8570b95f680ac3f7
           - api: 36
-            server: '2.0.4rc4'
-            revision: 01ac2492d870e327fbe9b92133f0c13a0f97dfaa
+            server: '2.0.4rc5'
+            revision: 61dc3b3919b4a66e596c098a8570b95f680ac3f7
           - api: '37.0'
-            server: '2.0.4rc4'
-            revision: 01ac2492d870e327fbe9b92133f0c13a0f97dfaa
+            server: '2.0.4rc5'
+            revision: 61dc3b3919b4a66e596c098a8570b95f680ac3f7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

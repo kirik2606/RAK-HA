@@ -673,8 +673,8 @@
       "channel": "prerelease",
       "integration": [
         {
-          "version": "2.0.4rc4",
-          "revision": "01ac2492d870e327fbe9b92133f0c13a0f97dfaa"
+          "version": "2.0.4rc5",
+          "revision": "61dc3b3919b4a66e596c098a8570b95f680ac3f7"
         }
       ],
       "android_api": [
@@ -684,12 +684,12 @@
         "37.0"
       ],
       "previous_apk": "5.4.2-rc.4",
-      "backward_compatibility": "Confirmed manual commands independent of vehicle session; old gateway closed-session fallback retained, native gateway scenario checks preserved. Signed upgrade from RC4 and earlier; live not verified. Widgets retain existing known-state requirements.",
+      "backward_compatibility": "Foreground and both widget routes use confirmed explicit commands; Tecel cloud state separated from vehicle session and observation age. Exact gateway RC5 and Car RC10. Signed upgrade and synthetic checks; live testing pending.",
       "rak_car": [
         {
-          "version": "2.0.1-rc.9",
-          "revision": "56c1e28b6a4b650f522594dbb4d7be0aacd0544c",
-          "verification": "Session-independent ordinary and explicit command policy; synthetic checks and owner live test pending."
+          "version": "2.0.1-rc.10",
+          "revision": "6ffd6d160dfdc940372012149b081d08b589f782",
+          "verification": "Independent command and observation age policy for Tecel. External provider policy retained."
         }
       ]
     }

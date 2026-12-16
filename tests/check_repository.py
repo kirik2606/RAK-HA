@@ -364,7 +364,7 @@ if is_candidate:
     assert "refs/heads/dev/5.4.2-rc.5-command-policy" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
-    assert current["rak_car"][0]["version"] == "2.0.1-rc.9"
+    assert current["rak_car"][0]["version"] == "2.0.1-rc.10"
 else:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
@@ -533,3 +533,7 @@ assert '"/prod/das/Control".equals(path)||"/prod/das/Control/negotiate".equals(p
 assert 'manual_command_actions' in (java / 'RakApiVehicle.java').read_text()
 assert 'controlDenied.contains(id)' in tecel
 assert '&&"Disconnected".equals(manualSessionStates.get(id))' not in tecel
+
+assert "confirmedCommandAvailable" in (java/"WidgetTecel.java").read_text() and "confirmedCommandAvailable" in profile_tecel
+assert "choose_guard" in widgets and "showChoice()" in auth
+assert "tecel_session_independent" in cloud and "LinkStatus.cloudColor" in cloud
