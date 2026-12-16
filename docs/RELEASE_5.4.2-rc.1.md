@@ -14,6 +14,6 @@ Status: signed review candidate for owner testing. This is not a stable release.
 Passport suffixes, legacy token fields, hub authorization details, method payloads, result semantics and event schemas remain provisional. No live account validation or vehicle commands were performed. The Home Assistant integration's Python transport remains separate pending provider guidance for Python.
 
 ## Testing
-The APK is built unsigned, checked by the existing Android CI suite and signed with the established app signing identity only for this prerelease. The GitHub prerelease contains the APK and SHA-256 checksum. Install over the stable app to preserve its existing application data, but back up important settings before testing.
+The APK is built unsigned, checked by the full Android CI suite, and gated on signed-upgrade emulator tests from stable 5.4.1, 5.4.0 and 5.3.0 across the supported API matrix. It is then signed with the established app signing identity only for this prerelease. The GitHub prerelease contains the APK, SHA-256 checksum, SBOM and dependency license inventory. Install over the stable app to preserve its existing application data, but back up important settings before testing.
 
 Do not distribute this candidate as a stable release.
