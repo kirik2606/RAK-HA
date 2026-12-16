@@ -112,7 +112,8 @@ manifest = (app / "src/main/AndroidManifest.xml").read_text()
 assert "HIDE_OVERLAY_WINDOWS" in manifest and "setHideOverlayWindows(true)" in touch
 assert "FLAG_WINDOW_IS_OBSCURED" in touch and "FLAG_WINDOW_IS_PARTIALLY_OBSCURED" in touch and "ACTION_CANCEL" in touch
 assert "touchGuard.dispatch" in main and "touchGuard.dispatch" in auth
-assert "SafeTouch.ProtectedDialog" in dialog and auth.count("new SafeTouch.ProtectedDialog(")==2
+assert "SafeTouch.ProtectedDialog" in dialog and auth.count("new SafeTouch.ProtectedDialog(")==3
+assert "void showChoice()" in auth and "void showConfirmation()" in auth and "void showPin()" in auth
 assert 'configure(hold&&!c.confirmOnly,confirm,sendNow)' in main
 assert 'SmsProtocol.body(' in main and 'SmsProfile.MODEL' in main
 assert 'SmsProtocol.body(' in (java / "SmsWidgetTransport.java").read_text()
