@@ -850,6 +850,35 @@
           "verification": "Exact candidate pin. Async StarLine and Pandora push/wakeup regression gates required; no physical vehicle contacted."
         }
       ]
+    },
+    "5.4.2-rc.12": {
+      "version_code": 131,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.4rc5",
+          "revision": "61dc3b3919b4a66e596c098a8570b95f680ac3f7"
+        },
+        {
+          "version": "2.0.4rc6",
+          "revision": "304c5f64613ff6e981e94839b1d0e2b5944febd6"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2-rc.11",
+      "backward_compatibility": "RC12 direct Pandora wakeup intent and outcome handling, HTTP/WebSocket link merge; exact RC11 HA/Car pins retained.",
+      "rak_car": [
+        {
+          "version": "2.0.1-rc.14",
+          "revision": "7172f9c701228f531afd7726e73532e726ed5dfd",
+          "verification": "Exact candidate pin. Async StarLine and Pandora push/wakeup regression gates required; no physical vehicle contacted."
+        }
+      ]
     }
   }
 }

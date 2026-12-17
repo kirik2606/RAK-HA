@@ -11,6 +11,12 @@ final class ProviderTransportChecks {
   try{DirectCloudApi.starAsyncId(reply,"13",payload,null);throw new AssertionError("wrong device");}catch(DirectCloudApi.Failure expected){}
   try{DirectCloudApi.starAsyncId(reply,"12",payload,"123456ABCDEFGHIJKLMNOPQRSTUVWXYZ");throw new AssertionError("wrong command ID");}catch(DirectCloudApi.Failure expected){}
   reply.put("value",1);try{DirectCloudApi.starAsyncId(reply,"12",payload,null);throw new AssertionError("wrong action");}catch(DirectCloudApi.Failure expected){}
+  PandoraWakePolicy wake=new PandoraWakePolicy();int first=wake.pending();require(first!=0);
+  require(!PandoraWakePolicy.completes(PandoraWakePolicy.Outcome.SKIPPED)&&!PandoraWakePolicy.retainCooldown(PandoraWakePolicy.Outcome.SKIPPED));
+  require(PandoraWakePolicy.classify("success")==PandoraWakePolicy.Outcome.ACCEPTED&&PandoraWakePolicy.retainCooldown(PandoraWakePolicy.Outcome.ACCEPTED));
+  require(PandoraWakePolicy.classify("error")==PandoraWakePolicy.Outcome.REJECTED&&!PandoraWakePolicy.retainCooldown(PandoraWakePolicy.Outcome.REJECTED));
+  require(PandoraWakePolicy.classify(null)==PandoraWakePolicy.Outcome.UNCERTAIN&&PandoraWakePolicy.retainCooldown(PandoraWakePolicy.Outcome.UNCERTAIN));
+  wake.request();wake.complete(first);require(wake.pending()!=0);wake.complete(wake.pending());require(wake.pending()==0);
   PandoraStreamState state=new PandoraStreamState(new JSONObject("{\"id\":12,\"type\":\"alarm\"}"));
   state.seed(new JSONObject("{\"online\":0,\"state_utc\":1000,\"bit_state_1\":1,\"speed\":9}"),null);
   require(state.accept("{\"type\":\"state\",\"data\":{\"dev_id\":12,\"online_mode\":1,\"state_utc\":1010,\"speed\":10}}"));
@@ -20,8 +26,12 @@ final class ProviderTransportChecks {
   require(!state.accept("{\"type\":\"state\",\"data\":{\"dev_id\":13,\"bit_state_1\":0,\"state_utc\":1020}}"));
   state.accept("{\"type\":\"state\",\"data\":{\"dev_id\":12,\"bit_state_1\":0,\"state_utc\":999}}");
   require("SafeGuardOn".equals(state.vehicle().state.opt("guard")));
-  state.seed(new JSONObject("{\"online\":1,\"state_utc\":1005,\"speed\":5}"),null);
-  require(state.vehicle().state.getDouble("speed")==10);
+  state.seed(new JSONObject("{\"online\":0,\"state_utc\":1005,\"speed\":5}"),null,0);
+  require(state.vehicle().state.getDouble("speed")==10&&"Connected".equals(state.vehicle().state.opt("connection_state")));
+  state.seed(new JSONObject("{\"online\":0,\"state_utc\":1005}"),null);
+  require("Connected".equals(state.vehicle().state.opt("connection_state")));
+  state.streamLost();state.seed(new JSONObject("{\"online\":0,\"state_utc\":1005}"),null);
+  require("Disconnected".equals(state.vehicle().state.opt("connection_state")));
   state.accept("{\"type\":\"point\",\"data\":{\"dev_id\":12,\"dtime\":1020,\"speed\":20,\"bit_state_1\":0}}");
   require("SafeGuardOn".equals(state.vehicle().state.opt("guard"))&&state.vehicle().state.getDouble("speed")==20);
  }

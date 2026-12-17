@@ -174,11 +174,11 @@ final class DirectCloudApi implements AutoCloseable {
   return PandoraAuth.login((path,body,headers)->request(url(PANDORA_API,path),body,headers).object(),username,password);
  }
  JSONArray pandoraDevices()throws Exception{return request(url(PANDORA_API,"api/devices","access_token",secret(credentials,"token")),null,Collections.emptyMap()).array();}
- void wakePandora(String id)throws Exception{
+ PandoraWakePolicy.Outcome wakePandora(String id)throws Exception{
   DirectCloudModel.Vehicle known=vehicles.get(id);
-  if(!DirectCloudModel.PANDORA.equals(provider)||known==null||!"Disconnected".equals(known.state.optString("connection_state")))return;
+  if(closed||!DirectCloudModel.PANDORA.equals(provider)||known==null||!"Disconnected".equals(known.state.optString("connection_state")))return PandoraWakePolicy.Outcome.SKIPPED;
   JSONObject reply=request(url(PANDORA_API,"api/devices/wakeup","access_token",secret(credentials,"token")),form("id",numericId(id)),Collections.emptyMap()).object();
-  if(!"success".equals(reply.opt("status")))throw new Failure("Запрос подключения Pandora не подтверждён",false,false);
+  return PandoraWakePolicy.classify(reply.opt("status"));
  }
  JSONObject pandoraUpdates()throws Exception{return request(url(PANDORA_API,"api/updates","ts","-1","access_token",secret(credentials,"token")),null,Collections.emptyMap()).object();}
  JSONObject withStarlineControlCatalog(JSONObject raw)throws Exception{
@@ -238,8 +238,10 @@ final class DirectCloudApi implements AutoCloseable {
    for(int i=0;i<legacy.length();i++){JSONObject raw=legacy.optJSONObject(i);if(raw==null)continue;String id=DirectCloudModel.id(raw.has("id")?raw.opt("id"):raw.opt("device_id"));DirectCloudModel.Vehicle v=DirectCloudModel.zont(raw,byId.getOrDefault(id,new JSONObject()));if(v!=null)result.put(v.id,v);}
    updateZontVoltage(result);
   }else{
+   Map<String,Long> revisions=new HashMap<>();
+   synchronized(this){for(Map.Entry<String,PandoraStreamState> entry:pandoraStates.entrySet())revisions.put(entry.getKey(),entry.getValue().linkRevision());}
    JSONArray devices=pandoraDevices();JSONObject updates=pandoraUpdates(),stats=DirectCloudModel.object(updates,"stats"),times=DirectCloudModel.object(updates,"time");
-   for(int i=0;i<devices.length();i++){JSONObject raw=devices.optJSONObject(i);if(raw==null)continue;DirectCloudModel.Vehicle v=seedPandora(raw,stats.optJSONObject(DirectCloudModel.id(raw.opt("id"))),times.optJSONObject(DirectCloudModel.id(raw.opt("id"))));if(v!=null)result.put(v.id,v);}
+   for(int i=0;i<devices.length();i++){JSONObject raw=devices.optJSONObject(i);if(raw==null)continue;String id=DirectCloudModel.id(raw.opt("id"));DirectCloudModel.Vehicle v=seedPandora(raw,stats.optJSONObject(id),times.optJSONObject(id),revisions.getOrDefault(id,0L));if(v!=null)result.put(v.id,v);}
   }
   synchronized(this){
    if(DirectCloudModel.PANDORA.equals(provider)){
@@ -250,12 +252,16 @@ final class DirectCloudApi implements AutoCloseable {
   }
  }
  synchronized DirectCloudModel.Vehicle seedPandora(JSONObject raw,JSONObject stats,JSONObject times)throws JSONException{
+  PandoraStreamState state=pandoraStates.get(DirectCloudModel.id(raw.opt("id")));return seedPandora(raw,stats,times,state==null?0:state.linkRevision());
+ }
+ synchronized DirectCloudModel.Vehicle seedPandora(JSONObject raw,JSONObject stats,JSONObject times,long revision)throws JSONException{
   String id=DirectCloudModel.id(raw.opt("id"));
   if(id.isEmpty()||!"alarm".equals(raw.opt("type")))return null;
   PandoraStreamState state=pandoraStates.get(id);
   if(state==null){state=new PandoraStreamState(raw);pandoraStates.put(id,state);}
-  state.seed(stats,times);return state.vehicle();
+  state.seed(stats,times,revision);return state.vehicle();
  }
+ synchronized void pandoraStreamLost(String selected){PandoraStreamState state=pandoraStates.get(selected);if(state!=null)state.streamLost();}
  synchronized DirectCloudModel.Vehicle pushPandora(String selected,String message)throws JSONException{
   PandoraStreamState state=pandoraStates.get(selected);if(closed||state==null)return null;
   if(!state.accept(message))return null;
