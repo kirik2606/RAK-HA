@@ -51,6 +51,24 @@ final class DirectCloudModel {
   if(ZONT.equals(provider)&&"battery_voltage".equals(field))return v.state.optLong("provider_voltage_at",0);
   return received;
  }
+ // ZONT documented Delta-time Array: positive absolute timestamp, negative offset.
+ static JSONObject zontVoltage(JSONObject response,long now)throws JSONException{
+  if(response==null||!Boolean.TRUE.equals(response.opt("ok")))return null;
+  JSONArray samples=object(response,"ztc_state").optJSONArray("voltage");if(samples==null)return null;
+  long stamp=0;Double voltage=null;
+  for(int i=0;i<samples.length();i++){
+   JSONArray pair=samples.optJSONArray(i);if(pair==null||pair.length()!=2)return null;
+   Object raw=pair.opt(0);if(!(raw instanceof Integer)&&!(raw instanceof Long))return null;
+   long delta=((Number)raw).longValue();long next;
+   if(delta>0&&delta<4102444800L)next=delta;
+   else if(delta<0&&delta>=-4102444800L&&stamp>0)next=stamp-delta;
+   else return null;
+   if(next<stamp||next>=4102444800L)return null;
+   stamp=next;voltage=numeric(pair.opt(1),false);
+  }
+  long age=now-stamp*1000L;
+  return voltage!=null&&voltage>=0&&stamp>0&&age>=0&&age<=660000?obj("value",voltage,"at",stamp*1000L):null;
+ }
  static JSONObject pandoraStats(JSONObject original)throws JSONException{
   JSONObject stats=new JSONObject(original.toString());
   for(String layer:new String[]{"can","heater"}){JSONObject nested=original.optJSONObject(layer);if(nested!=null){Iterator<String> it=nested.keys();while(it.hasNext()){String k=it.next();stats.put(k,nested.opt(k));}}}

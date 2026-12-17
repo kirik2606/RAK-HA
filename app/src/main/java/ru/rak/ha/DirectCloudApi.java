@@ -27,7 +27,7 @@ final class DirectCloudApi implements AutoCloseable {
   JSONArray array()throws Failure{if(!(value instanceof JSONArray))throw new Failure("Неожиданный список устройств",false,false);return (JSONArray)value;}
  }
  final String provider;volatile Call active;volatile boolean closed;JSONObject credentials;final Map<String,DirectCloudModel.Vehicle> vehicles=new LinkedHashMap<>();
- final Map<String,Object> starlineControlCatalog=new HashMap<>();final Map<String,Long> starlineControlCatalogUntil=new HashMap<>();
+ final Map<String,Object> starlineControlCatalog=new HashMap<>();final Map<String,JSONObject> zontVoltageCache=new HashMap<>();long nextZontVoltage;final Map<String,Long> starlineControlCatalogUntil=new HashMap<>();
  static final long STARLINE_CONTROL_TTL_MS=21600000L,STARLINE_CONTROL_RETRY_MS=3600000L;
  DirectCloudApi(String provider,JSONObject credentials)throws JSONException{
   if(!Arrays.asList(DirectCloudModel.PANDORA,DirectCloudModel.STARLINE,DirectCloudModel.ZONT).contains(provider))throw new IllegalArgumentException("Unknown provider");
@@ -160,7 +160,8 @@ final class DirectCloudApi implements AutoCloseable {
  JSONObject zont(String path,JSONObject body)throws Exception{
   Map<String,String> headers=new HashMap<>();headers.put("X-ZONT-Client",secret(credentials,"client_email"));headers.put("X-ZONT-Token",secret(credentials,"token"));
   JSONObject o=request(url(ZONT_API,path),body==null?null:json(body),headers).object();
-  if(!Boolean.TRUE.equals(o.opt("ok")))throw new Failure("ZONT отклонил запрос",false,false);return o;
+  if("load_data".equals(path)){if(o.optJSONArray("responses")==null)throw new Failure("Некорректная история ZONT",false,false);}
+  else if(!Boolean.TRUE.equals(o.opt("ok")))throw new Failure("ZONT отклонил запрос",false,false);return o;
  }
  JSONObject zontToken(String user,String password,String contact)throws Exception{
   Map<String,String> headers=new HashMap<>();headers.put("X-ZONT-Client",contact);headers.put("Authorization",Credentials.basic(user,password,StandardCharsets.UTF_8));
@@ -200,6 +201,26 @@ final class DirectCloudApi implements AutoCloseable {
   if(controls==null)return raw;
   return new JSONObject(raw.toString()).put("controls",controls);
  }
+ void updateZontVoltage(Map<String,DirectCloudModel.Vehicle> result)throws Exception{
+  long elapsed=SystemClock.elapsedRealtime(),now=System.currentTimeMillis();
+  if(!result.isEmpty()&&elapsed>=nextZontVoltage){
+   nextZontVoltage=elapsed+300000;JSONArray requests=new JSONArray();
+   for(String id:result.keySet())requests.put(DirectCloudModel.obj("device_id",Long.parseLong(id),"data_types",new JSONArray().put("ztc_state"),"mintime",now/1000-660,"maxtime",now/1000));
+   try{
+    JSONArray rows=zont("load_data",DirectCloudModel.obj("requests",requests)).getJSONArray("responses");
+    for(int i=0;i<rows.length();i++){
+     JSONObject row=rows.optJSONObject(i);if(row==null)continue;String id=DirectCloudModel.id(row.opt("device_id"));if(!result.containsKey(id))continue;
+     JSONObject sample=DirectCloudModel.zontVoltage(row,now);if(sample!=null)zontVoltageCache.put(id,sample);else zontVoltageCache.remove(id);
+    }
+   }catch(Failure e){if(e.auth||e.limited)throw e;/* optional telemetry must not break core IO */}
+   catch(Exception ignored){}
+  }
+  zontVoltageCache.keySet().retainAll(result.keySet());
+  for(DirectCloudModel.Vehicle v:result.values()){
+   JSONObject sample=zontVoltageCache.get(v.id);if(sample==null)continue;long at=sample.optLong("at");
+   if(at>0&&now>=at&&now-at<=660000){v.state.put("accum_voltage",sample.get("value"));v.state.put("provider_voltage_at",at);}
+  }
+ }
  List<DirectCloudModel.Vehicle> read()throws Exception{
   if(!provider.equals(credentials.opt("provider")))throw new Failure("Подключение другого производителя",true,false);
   LinkedHashMap<String,DirectCloudModel.Vehicle> result=new LinkedHashMap<>();
@@ -215,6 +236,7 @@ final class DirectCloudApi implements AutoCloseable {
    if(modern==null||legacy==null)throw new Failure("Некорректный список ZONT",false,false);
    Map<String,JSONObject> byId=new HashMap<>();for(int i=0;i<modern.length();i++){JSONObject raw=modern.optJSONObject(i);if(raw!=null)byId.put(DirectCloudModel.id(raw.opt("id")),raw);}
    for(int i=0;i<legacy.length();i++){JSONObject raw=legacy.optJSONObject(i);if(raw==null)continue;String id=DirectCloudModel.id(raw.has("id")?raw.opt("id"):raw.opt("device_id"));DirectCloudModel.Vehicle v=DirectCloudModel.zont(raw,byId.getOrDefault(id,new JSONObject()));if(v!=null)result.put(v.id,v);}
+   updateZontVoltage(result);
   }else{
    JSONArray devices=pandoraDevices();JSONObject updates=pandoraUpdates(),stats=DirectCloudModel.object(updates,"stats"),times=DirectCloudModel.object(updates,"time");
    for(int i=0;i<devices.length();i++){JSONObject raw=devices.optJSONObject(i);if(raw==null)continue;DirectCloudModel.Vehicle v=DirectCloudModel.pandora(raw,stats.optJSONObject(DirectCloudModel.id(raw.opt("id"))),times.optJSONObject(DirectCloudModel.id(raw.opt("id"))));if(v!=null)result.put(v.id,v);}

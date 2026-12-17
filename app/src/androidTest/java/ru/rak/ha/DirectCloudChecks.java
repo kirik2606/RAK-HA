@@ -58,6 +58,10 @@ final class DirectCloudChecks {
   require(timed.state.getDouble("rpm")==900&&timed.state.getLong("provider_state_at")==1000000&&timed.state.getLong("provider_online_at")==1100000);
   require(DirectCloudModel.pandoraFresh(timed,1100000)&&!DirectCloudModel.pandoraFresh(timed,1300000)&&!DirectCloudModel.pandoraFresh(pandora,1100000));
   require(DirectCloudModel.measuredAt(timed,"pandora","speed",1100000)==1000000&&DirectCloudModel.measuredAt(timed,"pandora","connection",1100000)==1100000);
+  JSONObject history=new JSONObject("{\"ok\":true,\"ztc_state\":{\"voltage\":[[1000,12.1],[-60,12.6]]}}");
+  require(DirectCloudModel.zontVoltage(history,1100000).getDouble("value")==12.6&&DirectCloudModel.zontVoltage(history,1100000).getLong("at")==1060000);
+  require(DirectCloudModel.zontVoltage(history,1800000)==null&&DirectCloudModel.zontVoltage(history,1000000)==null);
+  require(DirectCloudModel.zontVoltage(new JSONObject("{\"ok\":true,\"ztc_state\":{\"voltage\":[[-60,12.6]]}}"),1100000)==null);
   require(DirectCloudModel.starlineCommand(star,"guard_off").getInt("arm")==0);
   require(DirectCloudModel.starlineCommand(star,"autolaunch_on").getInt("ign_start")==1&&DirectCloudModel.starlineCommand(star,"autolaunch_off").getInt("ign_stop")==1);
   require(Boolean.FALSE.equals(star.state.opt("remote_start"))&&!star.state.has("engine_running"));

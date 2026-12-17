@@ -1,5 +1,9 @@
 # История версий
 
+### Provider lifecycle parity
+
+- Pandora: read state_utc separately from online/command timestamps; flatten CAN and heater fields as upstream; reject stale command evidence. ZONT: optional measured voltage from bounded history. StarLine: accept catalog object or list. Add regression tests for stale timestamps and default sensor filtering.
+
 ## 5.4.2-rc.11
 
 - Pandora: wakeup on foreground/manual refresh for explicitly offline selected vehicle, persisted five-minute cooldown; no optimistic online status.

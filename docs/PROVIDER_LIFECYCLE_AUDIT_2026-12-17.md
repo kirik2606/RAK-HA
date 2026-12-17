@@ -1,0 +1,8 @@
+# Provider lifecycle audit, 2026-12-17
+
+Sources: https://github.com/alryaz/python-pandora-cas/tree/v0.0.16 ; https://developer.starline.ru/ ; https://zont-online.ru/api/docs/ ; RAK Car Integration v2.0.1-rc.12.
+
+- Pandora: HTTP wakeup is already implemented, cooldown enforced, acknowledgement is not actual online. Upstream merges CAN and heater fields; state_utc is distinct from online and command time. Android now uses these fields, rejects missing/stale state for vehicle actions and widget confirmation. Full HTTP snapshots remain until a delta-merge implementation and reconnect/authorization tests are available. No unsupported physical wake command for other vendors.
+- StarLine: user_info configured buttons are not the complete catalog. Accept object or array from ctrls_library; preserve device ownership and advertised command constraints. Server parity in separate branch. OBD and token recovery need dedicated follow-up; respect account-wide rate limits.
+- ZONT: reuse documented load_data / ztc_state voltage, batch projected vehicle IDs, no more than one optional history query per five minutes per session, validate delta-time arrays and retain actual sample time. No assumed physical timestamp for legacy IO.
+- Test default hidden missing sensors separately from explicitly showing them. No real car contacted. Android and HA real-device acceptance still required; no new UI alerts.
