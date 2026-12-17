@@ -300,11 +300,15 @@ final class TecelClient {
  }
  boolean watchedDevice(long id){for(int i=0;i<watched.length();i++)if(watched.optLong(i,-1)==id)return true;return false;}
 
- static String manualTarget(String key){switch(key){case "guard_on":return "GuardOn";case "guard_off":return "GuardOff";case "autolaunch_on":return "AutolaunchOn";case "autolaunch_off":return "AutolaunchOff";default:return "";}}
+ static String manualTarget(String key){switch(key){case "guard_on":return "GuardOn";case "guard_off":return "GuardOff";case "autolaunch_on":return "AutolaunchOn";case "autolaunch_off":return "AutolaunchOff";case "autolaunch_extend":return "AutolaunchProlongate";case "trunk_open":return "TrunkOpen";case "search_on":return "ParkingSearchOn";case "search_off":return "ParkingSearchOff";case "heater_on":return "HeaterOn";case "heater_off":return "HeaterOff";case "trunk_close":return "TrunkClose";case "heater_extend":return "HeaterProlongate";case "preheat_on":return "PreHeatOn";case "preheat_off":return "PreHeatOff";case "fan_on":return "FanOn";case "fan_off":return "FanOff";case "video_on":return "VideoRecorderOn";case "video_off":return "VideoRecorderOff";case "comfort_on":return "SeasonalComfortOn";case "comfort_off":return "SeasonalComfortOff";case "alarm_on":return "AlarmOn";case "alarm_off":return "AlarmOff";default:return "";}}
+ boolean supportsExtra(String device,String key){
+  if(!ExtraVehicleActions.known(key))return false;
+  try{long id=Long.parseLong(device);return watchedDevice(id)&&!controlDenied.contains(id)&&TecelModel.extraCapability(manualCapabilities.get(id),manualTarget(key));}catch(RuntimeException invalid){return false;}
+ }
  boolean manualSessionAvailable(String device,String key){return !explicitCredentials&&confirmedCommandAvailable(device,key);}
  boolean confirmedCommandAvailable(String device,String key){
   HubConnection connection=hub;long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
-  return !explicitReadOnly&&(!explicitCredentials||explicitCommandGrant!=null&&explicitCommandGrant.getAsBoolean()&&device.equals(selectedOnly))&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&connection!=null&&connection.getConnectionState()==HubConnectionState.CONNECTED&&restriction(context).isEmpty()&&id>0&&watchedDevice(id)&&!controlDenied.contains(id)&&TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key));
+  return !explicitReadOnly&&(!explicitCredentials||explicitCommandGrant!=null&&explicitCommandGrant.getAsBoolean()&&device.equals(selectedOnly))&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&connection!=null&&connection.getConnectionState()==HubConnectionState.CONNECTED&&restriction(context).isEmpty()&&id>0&&watchedDevice(id)&&!controlDenied.contains(id)&&(ExtraVehicleActions.known(key)?supportsExtra(device,key):TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key)));
  }
  int manualSessionCommand(String device,String key)throws Exception{
   if(!manualSessionAvailable(device,key))throw new IllegalStateException("Manual command unavailable");
@@ -313,7 +317,7 @@ final class TecelClient {
 
  int command(String device,String key)throws Exception{
   if(!confirmedCommandAvailable(device,key))throw new IllegalStateException("Command unavailable");
-  String target;switch(key){case "guard_on":target="GuardOn";break;case "guard_off":target="GuardOff";break;case "autolaunch_on":target="AutolaunchOn";break;case "autolaunch_off":target="AutolaunchOff";break;default:throw new IllegalArgumentException();}
+  String target=manualTarget(key);if(target.isEmpty())throw new IllegalArgumentException();
   long id=Long.parseLong(device);boolean found=false;for(int i=0;i<watched.length();i++)if(watched.optLong(i)==id)found=true;if(!found||id<=0||controlDenied.contains(id))throw new IllegalArgumentException();
   int request=++seq;commands.add(request);
   invokeAsync(target,json("device_id",id),result->{

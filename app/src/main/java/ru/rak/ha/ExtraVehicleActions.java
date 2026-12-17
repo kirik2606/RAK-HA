@@ -9,9 +9,9 @@ import org.json.*;
 /** Profile-local layout and explicit, single-attempt foreground actions. */
 final class ExtraVehicleActions {
  static final String PREF="dashboard_extra_actions_v1";
- static final String[] IDS={"autolaunch_extend","trunk_open","search_on","search_off","heater_on","heater_off"};
- static final String[] LABELS={"Продлить автозапуск","Открыть багажник","Поиск автомобиля","Остановить поиск автомобиля","Включить предпусковой подогреватель","Выключить предпусковой подогреватель"};
- static final int[] ICONS={2,7,8,9,5,6};
+ static final String[] IDS={"autolaunch_extend","trunk_open","search_on","search_off","heater_on","heater_off","trunk_close","heater_extend","preheat_on","preheat_off","fan_on","fan_off","video_on","video_off","comfort_on","comfort_off","alarm_on","alarm_off"};
+ static final String[] LABELS={"Продлить автозапуск","Открыть багажник","Поиск автомобиля","Остановить поиск автомобиля","Включить предпусковой подогреватель","Выключить предпусковой подогреватель","Закрыть багажник","Продлить работу отопителя","Включить предпусковой подогрев","Выключить предпусковой подогрев","Включить вентиляцию","Выключить вентиляцию","Включить видеорегистратор","Выключить видеорегистратор","Включить сезонный комфорт","Выключить сезонный комфорт","Включить тревогу","Выключить тревогу"};
+ static final int[] ICONS={2,7,8,9,5,6,7,2,5,6,5,6,8,9,5,6,8,9};
  static final ArrayList<String> demoSelection=new ArrayList<>();
  static boolean known(String key){return Arrays.asList(IDS).contains(key);}
  static int index(String key){return Arrays.asList(IDS).indexOf(key);}
@@ -23,7 +23,7 @@ final class ExtraVehicleActions {
  }
  static ArrayList<String> selected(CloudScreen c){return c.a.demo()?new ArrayList<>(demoSelection):parse(c.p.getString(PREF,"[]"));}
  static boolean supported(CloudScreen c,String key){
-  return known(key)&&(c.a.demo()||!OnlineSettings.direct(c.p)&&RakApiVehicle.additionalCatalog(c.rakCaps,key,false)||OnlineSettings.external(c.p)&&c.external!=null&&c.external.current()&&c.external.latest!=null&&c.external.latest.commands.contains(key));
+  return known(key)&&(c.a.demo()||!OnlineSettings.direct(c.p)&&RakApiVehicle.additionalCatalog(c.rakCaps,key,false)||"tecel".equals(OnlineSettings.source(c.p))&&c.tecel!=null&&c.tecel.supportsExtra(c.selected,key)||OnlineSettings.external(c.p)&&c.external!=null&&c.external.current()&&c.external.latest!=null&&c.external.latest.commands.contains(key));
  }
  static boolean editorAvailable(CloudScreen c){
   if(c.a.demo()||!selected(c).isEmpty())return true;
@@ -36,6 +36,7 @@ final class ExtraVehicleActions {
   if(!"on".equals(c.stateOf("binary_sensor","connection")))return false;
   if(c.a.demo())return !"autolaunch_extend".equals(key)||c.engineCommand()==3;
   if(!OnlineSettings.direct(c.p))return c.rakLive!=null&&c.rakCommand==null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&RakApiVehicle.additionalCatalog(c.rakCaps,key,true);
+  if("tecel".equals(OnlineSettings.source(c.p)))return c.tecel!=null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&c.tecel.confirmedCommandAvailable(c.selected,key)&&(!"autolaunch_extend".equals(key)||c.engineCommand()==3);
   if(c.external==null||c.external.busy||WidgetCommand.busy(c.a)||WidgetCommand.appCommand.get()||!c.tecelFresh()||DirectCloudApi.cooldown(c.external.provider)>0)return false;
   if("starline".equals(c.external.provider)&&!DirectCloudModel.starlineFresh(c.external.latest.activity,System.currentTimeMillis()))return false;
   if("zont".equals(c.external.provider)&&key.startsWith("heater_"))return DirectCloudModel.zontHeaterAllowed(c.external.latest,key);
@@ -96,7 +97,8 @@ final class ExtraVehicleActions {
     job.start();
    }else{
     synchronized(WidgetCommand.lock){if(!enabled(c,key))return;c.beginAction(key);}
-    c.external.additionalCommand(device,key,c.pendingAction);
+    if("tecel".equals(OnlineSettings.source(c.p))){try{c.pendingAction.request=c.tecel.command(device,key);}catch(Exception e){c.endAction(false,"Команда не отправлена","Действие недоступно");}}
+    else c.external.additionalCommand(device,key,c.pendingAction);
    }c.queue();
   };
   String note="Команда для выбранного автомобиля. Выполнение зависит от сигнализации.";

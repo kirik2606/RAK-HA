@@ -36,6 +36,14 @@ final class TecelModel {
    case "gps":return "Actual".equals(value)?"on":"NotActual".equals(value)||"Invalid".equals(value)?"off":"unknown";
    default:return "Open".equals(value)?"on":"Closed".equals(value)||"Close".equals(value)?"off":"unknown";
   }}
+ static boolean extraCapability(Object capabilities,String command){
+  if(command.isEmpty())return false;
+  if(capabilities instanceof JSONArray){JSONArray rows=(JSONArray)capabilities;boolean found=false;for(int i=0;i<rows.length();i++){Object row=rows.opt(i);if(!(row instanceof String))return false;if(command.equals(row))found=true;}return found;}
+  if(!(capabilities instanceof JSONObject))return false;
+  Object entry=((JSONObject)capabilities).opt(command);if(Boolean.TRUE.equals(entry))return true;
+  if(!(entry instanceof JSONObject))return false;
+  JSONObject row=(JSONObject)entry;boolean allowed=false;for(String flag:new String[]{"enabled","allowed","available","supported"}){if(Boolean.FALSE.equals(row.opt(flag)))return false;if(Boolean.TRUE.equals(row.opt(flag)))allowed=true;}return allowed;
+ }
  static boolean manualCapability(Object capabilities,String command){
   if(!Arrays.asList("GuardOn","GuardOff","AutolaunchOn","AutolaunchOff").contains(command))return false;
   if(capabilities instanceof JSONArray){JSONArray rows=(JSONArray)capabilities;boolean found=false;for(int i=0;i<rows.length();i++){Object row=rows.opt(i);if(!(row instanceof String))return false;if(command.equals(row))found=true;}return found;}

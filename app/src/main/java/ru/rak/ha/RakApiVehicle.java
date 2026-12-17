@@ -91,7 +91,7 @@ final class RakApiVehicle {
                 .put("quality", field == null ? "unknown" : field.optString("quality","unknown"))
                 .put("vehicle_measured_at", JSONObject.NULL);
     }
-    static boolean extraAction(String key){return Arrays.asList("autolaunch_extend","trunk_open","search_on","search_off","heater_on","heater_off").contains(key);}
+    static boolean extraAction(String key){return ExtraVehicleActions.known(key);}
     static boolean additionalCatalog(JSONObject caps,String key,boolean requireAvailable){
         if(caps==null||!extraAction(key)||!Integer.valueOf(1).equals(caps.opt("additional_action_catalog_version"))||!permitted(caps,"vehicle.read")||!permitted(caps,"command."+key))return false;
         JSONArray rows=caps.optJSONArray("additional_actions");if(rows==null)return false;
