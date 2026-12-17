@@ -73,7 +73,7 @@ final class ProfileWidgetCommand {
       while(route.current(c)&&SystemClock.elapsedRealtime()+5000<limit&&DirectCloudApi.cooldown(route.source)==0&&ExternalCloudSession.active.get()==0){
        Thread.sleep(5000);if(!route.current(c)||SystemClock.elapsedRealtime()>=limit)break;
        DirectCloudModel.Vehicle after=selected(api,route);ProfileWidgetRead.publish(c,route,ProfileWidgetRead.directSnapshot(after,route.source));
-       if(SystemClock.elapsedRealtime()<limit&&WidgetExternal.fresh(after,route.source)&&"on".equals(WidgetExternal.value(after,"connection"))&&WidgetExternal.target(index,WidgetExternal.observation(after,index))){message="Состояние изменилось · по данным облака";confirmed=true;break;}
+       if(SystemClock.elapsedRealtime()<limit&&WidgetExternal.fresh(after,route.source)&&(!"pandora".equals(route.source)||after.state.optLong("provider_state_at")>before.state.optLong("provider_state_at"))&&"on".equals(WidgetExternal.value(after,"connection"))&&WidgetExternal.target(index,WidgetExternal.observation(after,index))){message="Состояние изменилось · по данным облака";confirmed=true;break;}
       }
      }
     }

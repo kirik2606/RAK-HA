@@ -48,7 +48,7 @@ final class DirectCloudChecks {
   DirectCloudModel.Vehicle starStringCatalog=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\",\"controls\"],\"controls\":[\"disarm_trunk\",\"poke\"],\"car_state\":{\"arm\":false}}"),true);
   require(starStringCatalog.commands.contains("trunk_open")&&starStringCatalog.commands.contains("search_on"));
   DirectCloudModel.Vehicle zont=DirectCloudModel.zont(new JSONObject("{\"id\":12,\"devtype\":\"ZTC-700\",\"io\":{\"guard-state\":\"disabled\",\"engine-state\":false,\"auto-ignition\":{\"available\":true}}}"),new JSONObject("{\"online\":true}"));
-  require("Open".equals(zont.state.opt("central_lock"))&&Boolean.FALSE.equals(zont.state.opt("engine_running"))&&zont.commands.contains("autolaunch_on"));
+  require("Open".equals(zont.state.opt("central_lock"))&&Boolean.FALSE.equals(zont.state.opt("engine_running"))&&zont.commands.contains("autolaunch_on")&&!zont.state.has("remote_start"));
   require(DirectCloudModel.zont(new JSONObject("{\"id\":12,\"widget_type\":\"heating\"}"),new JSONObject())==null);
   DirectCloudModel.Vehicle pandora=DirectCloudModel.pandora(new JSONObject("{\"id\":12,\"type\":\"alarm\",\"features\":{\"autostart\":1}}"),new JSONObject("{\"online\":1,\"bit_state_1\":\"2097157\",\"engine_rpm\":\"800\"}"));
   require("Close".equals(pandora.state.opt("central_lock"))&&"Open".equals(pandora.state.opt("driver_door"))&&pandora.state.getDouble("rpm")==800);

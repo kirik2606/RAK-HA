@@ -842,12 +842,12 @@
         "37.0"
       ],
       "previous_apk": "5.4.2-rc.10",
-      "backward_compatibility": "RC11: reconnect and user flow fixes, Pandora wakeup; retained RC5 support and exact RC6 integration pin.",
+      "backward_compatibility": "RC11: reconnect, wakeup, provider telemetry timing and catalog parity; retained RC5 support and exact RC6 integration pin.",
       "rak_car": [
         {
-          "version": "2.0.1-rc.12",
-          "revision": "c413664104ebc8dcab7fe2136a9deb298b207da7",
-          "verification": "Synthetic offline tests required; real vehicle wakeup not yet verified."
+          "version": "2.0.1-rc.13",
+          "revision": "33cf4d2372357b0997f920f3b3c41ac178d291c0",
+          "verification": "Exact candidate pin. Provider parity regression and HA package checks required; physical vehicle not yet verified."
         }
       ]
     }

@@ -167,13 +167,13 @@ jobs:
           fi
           # Wait for the two exact, validated installable server releases; no older tag substitution.
           for attempt in $(seq 1 60); do
-            if gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null && gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.12 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null; then break; fi
+            if gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null && gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.13 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null; then break; fi
             sleep 10
           done
           test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.4rc6 --jq .sha)" = '304c5f64613ff6e981e94839b1d0e2b5944febd6'
-          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.1-rc.12 --jq .sha)" = 'c413664104ebc8dcab7fe2136a9deb298b207da7'
+          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.1-rc.13 --jq .sha)" = '33cf4d2372357b0997f920f3b3c41ac178d291c0'
           gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null
-          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.12 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
+          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.13 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-stable-candidate" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create v5.4.2-rc.11 RAK-HA-v5.4.2-rc.11.apk RAK-HA-v5.4.2-rc.11.md RAK-HA-v5.4.2-rc.11-licenses.md RAK-HA-v5.4.2-rc.11-sbom.json RAK-HA-v5.4.2-rc.11-SHA256SUMS --title 'RAK HA v5.4.2-rc.11' --notes-file docs/RELEASE_5.4.2-rc.11.md --target "$GITHUB_SHA" --prerelease --latest=false
 

@@ -118,7 +118,7 @@ final class DirectCloudModel {
   toggle(state,"hood",bool(io.opt("hood")),"Open","Close");toggle(state,"trunk",bool(io.opt("trunk")),"Open","Close");
   toggle(state,"ignition_switch",bool(io.opt("ignition-state")),"EngineOn","EngineOff");
   for(String key:new String[]{"engine-state","doors","siren"}){Boolean value=bool(io.opt(key));if(value!=null)state.put("engine-state".equals(key)?"engine_running":key,value);}
-  JSONObject auto=object(io,"auto-ignition");if(Boolean.TRUE.equals(auto.opt("available"))){engineCommands(commands);commands.add("autolaunch_extend");state.put("remote_start","enabled".equals(auto.opt("state"))&&Boolean.TRUE.equals(object(auto,"current_mode").opt("engine")));Double until=numeric(auto.opt("until"),false);if(until!=null&&until>0&&until<4102444800L)state.put("remote_until",until.longValue());}
+  JSONObject auto=object(io,"auto-ignition");if(Boolean.TRUE.equals(auto.opt("available"))){engineCommands(commands);commands.add("autolaunch_extend");if(auto.opt("state") instanceof String&&object(auto,"current_mode").opt("engine") instanceof Boolean)state.put("remote_start","enabled".equals(auto.opt("state"))&&Boolean.TRUE.equals(object(auto,"current_mode").opt("engine")));Double until=numeric(auto.opt("until"),false);if(until!=null&&until>0&&until<4102444800L)state.put("remote_until",until.longValue());}
   if(Boolean.TRUE.equals(auto.opt("available"))){
    JSONObject config=object(auto,"configuration"),mode=object(auto,"current_mode");
    if(Boolean.TRUE.equals(config.opt("webasto"))){
@@ -136,7 +136,7 @@ final class DirectCloudModel {
   }
   JSONObject gsm=object(io,"gsm-state");Double level=numeric(gsm.opt("level"),false);if(level!=null&&level>=0&&level<=31)state.put("gsm_level",level*10/31);
   String operator=name(gsm,"operator","");if(!operator.isEmpty())state.put("sim_1_vendor",operator);
-  Double balance=numeric(io.opt("balance-value"),false);if(balance!=null)state.put("balance",obj("value",balance));
+  Double balance=numeric(io.opt("balance-value"),true);if(balance!=null)state.put("balance",obj("value",balance));
   return new Vehicle(id,name(raw,"name",name(modern,"name","Автомобиль ZONT")),state,commands);
  }
  static Long bits(Object raw){if(!(raw instanceof Number)&&!(raw instanceof String))return null;String s=String.valueOf(raw);if(!s.matches("[0-9]{1,19}"))return null;try{return Long.parseLong(s);}catch(NumberFormatException e){return null;}}
