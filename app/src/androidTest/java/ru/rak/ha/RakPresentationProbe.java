@@ -300,6 +300,7 @@ final class RakPresentationProbe {
                 if(restricted)require(coords==null,"revoked location not shown");
                 else require(coords!=null&&coords[0]==52.0&&coords[1]==4.0,"synthetic map coordinates");
                 if(c.entities.containsKey(RakApiVehicle.id("serial_no"))&&!restricted){
+                    c.p.edit().putBoolean(c.visibilityPref()+":hide_missing",false).commit();
                     c.renderDashboard();
                     for(String key:RakApiVehicle.STATE)require(c.dashboardRows.containsKey(RakApiVehicle.id(key)),"state row "+key);
                     for(String key:RakApiVehicle.LOCATION)require(c.dashboardRows.containsKey(RakApiVehicle.id(key)),"location row "+key);
@@ -314,7 +315,10 @@ final class RakPresentationProbe {
                     require(c.command("autolaunch_on")!=null,"visibility does not alter command permission");
                     c.p.edit().remove(c.visibilityPref()).remove(c.visibilityPref()+":hide_missing").commit();
                     c.renderDashboard();
-                    require(c.dashboardRows.containsKey(speed)&&c.dashboardRows.containsKey(hood),"restored rows");
+                    require(c.dashboardRows.containsKey(speed)&&!c.dashboardRows.containsKey(hood),"default hides missing, available rows restored");
+                    c.p.edit().putBoolean(c.visibilityPref()+":hide_missing",false).commit();
+                    c.renderDashboard();require(c.dashboardRows.containsKey(hood),"explicit show missing restores rows");
+                    c.p.edit().remove(c.visibilityPref()+":hide_missing").commit();
                 }
                 c.publishWidget();
                 SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);

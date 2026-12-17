@@ -27,7 +27,7 @@ final class DirectCloudApi implements AutoCloseable {
   JSONArray array()throws Failure{if(!(value instanceof JSONArray))throw new Failure("Неожиданный список устройств",false,false);return (JSONArray)value;}
  }
  final String provider;volatile Call active;volatile boolean closed;JSONObject credentials;final Map<String,DirectCloudModel.Vehicle> vehicles=new LinkedHashMap<>();
- final Map<String,JSONObject> starlineControlCatalog=new HashMap<>();final Map<String,Long> starlineControlCatalogUntil=new HashMap<>();
+ final Map<String,Object> starlineControlCatalog=new HashMap<>();final Map<String,Long> starlineControlCatalogUntil=new HashMap<>();
  static final long STARLINE_CONTROL_TTL_MS=21600000L,STARLINE_CONTROL_RETRY_MS=3600000L;
  DirectCloudApi(String provider,JSONObject credentials)throws JSONException{
   if(!Arrays.asList(DirectCloudModel.PANDORA,DirectCloudModel.STARLINE,DirectCloudModel.ZONT).contains(provider))throw new IllegalArgumentException("Unknown provider");
@@ -186,8 +186,8 @@ final class DirectCloudApi implements AutoCloseable {
   long now=SystemClock.elapsedRealtime();Long until=starlineControlCatalogUntil.get(id);
   if(until==null||now>=until){
    try{
-    JSONObject response=star("device/"+id+"/ctrls_library",null);JSONObject controls=response.optJSONObject("controls");
-    if(controls!=null){starlineControlCatalog.put(id,controls);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_TTL_MS);}
+    JSONObject response=star("device/"+id+"/ctrls_library",null);Object controls=response.opt("controls");
+    if(controls instanceof JSONObject||controls instanceof JSONArray){starlineControlCatalog.put(id,controls);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_TTL_MS);}
     else{starlineControlCatalog.remove(id);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_RETRY_MS);}
    }catch(Failure e){
     if(e.auth||e.limited)throw e;
@@ -196,7 +196,7 @@ final class DirectCloudApi implements AutoCloseable {
     starlineControlCatalog.remove(id);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_RETRY_MS);
    }
   }
-  JSONObject controls=starlineControlCatalog.get(id);
+  Object controls=starlineControlCatalog.get(id);
   if(controls==null)return raw;
   return new JSONObject(raw.toString()).put("controls",controls);
  }
@@ -216,8 +216,8 @@ final class DirectCloudApi implements AutoCloseable {
    Map<String,JSONObject> byId=new HashMap<>();for(int i=0;i<modern.length();i++){JSONObject raw=modern.optJSONObject(i);if(raw!=null)byId.put(DirectCloudModel.id(raw.opt("id")),raw);}
    for(int i=0;i<legacy.length();i++){JSONObject raw=legacy.optJSONObject(i);if(raw==null)continue;String id=DirectCloudModel.id(raw.has("id")?raw.opt("id"):raw.opt("device_id"));DirectCloudModel.Vehicle v=DirectCloudModel.zont(raw,byId.getOrDefault(id,new JSONObject()));if(v!=null)result.put(v.id,v);}
   }else{
-   JSONArray devices=pandoraDevices();JSONObject stats=pandoraUpdates().optJSONObject("stats");if(stats==null)stats=new JSONObject();
-   for(int i=0;i<devices.length();i++){JSONObject raw=devices.optJSONObject(i);if(raw==null)continue;DirectCloudModel.Vehicle v=DirectCloudModel.pandora(raw,stats.optJSONObject(DirectCloudModel.id(raw.opt("id"))));if(v!=null)result.put(v.id,v);}
+   JSONArray devices=pandoraDevices();JSONObject updates=pandoraUpdates(),stats=DirectCloudModel.object(updates,"stats"),times=DirectCloudModel.object(updates,"time");
+   for(int i=0;i<devices.length();i++){JSONObject raw=devices.optJSONObject(i);if(raw==null)continue;DirectCloudModel.Vehicle v=DirectCloudModel.pandora(raw,stats.optJSONObject(DirectCloudModel.id(raw.opt("id"))),times.optJSONObject(DirectCloudModel.id(raw.opt("id"))));if(v!=null)result.put(v.id,v);}
   }
   vehicles.clear();vehicles.putAll(result);return new ArrayList<>(result.values());
  }
@@ -226,6 +226,7 @@ final class DirectCloudApi implements AutoCloseable {
   DirectCloudModel.Vehicle v=vehicles.get(id);
   if(v==null||!v.commands.contains(action)||!"Connected".equals(v.state.opt("connection_state")))throw new Failure("Команда недоступна",false,false);
   numericId(id);
+  if(!DirectCloudModel.commandFresh(v,provider,System.currentTimeMillis()))throw new Failure("Данные автомобиля устарели",false,false);
   if("autolaunch_extend".equals(action)&&!DirectCloudModel.extendAllowed(v,System.currentTimeMillis()))throw new Failure("Автозапуск не активен",false,false);
   if(DirectCloudModel.STARLINE.equals(provider)){if(!DirectCloudModel.starlineFresh(v.activity,System.currentTimeMillis()))throw new Failure("Данные StarLine устарели",false,false);JSONObject payload=DirectCloudModel.starlineCommand(v,action);renewStar();if(!DirectCloudModel.starlineFresh(v.activity,System.currentTimeMillis()))throw new Failure("Данные StarLine устарели",false,false);star("v1/device/"+id+"/set_param",payload);return true;}
   if(DirectCloudModel.ZONT.equals(provider)){zont("set_io_port","autolaunch_extend".equals(action)?DirectCloudModel.zontExtension(v,System.currentTimeMillis()):action.startsWith("heater_")?DirectCloudModel.zontHeaterCommand(v,action):DirectCloudModel.zontCommand(id,action));return false; }

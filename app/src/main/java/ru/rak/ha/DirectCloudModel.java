@@ -39,6 +39,23 @@ final class DirectCloudModel {
  static boolean feature(JSONObject features,String name){Object v=features.opt(name);return Boolean.TRUE.equals(v)||v instanceof Number&&((Number)v).doubleValue()>0;}
  static void guardCommands(Set<String> s){s.add("guard_on");s.add("guard_off");}
  static void engineCommands(Set<String> s){s.add("autolaunch_on");s.add("autolaunch_off");}
+ static long epochMillis(Object raw){Double seconds=numeric(raw,true);return seconds!=null&&seconds>0&&seconds<4102444800L&&seconds==Math.floor(seconds)?(long)(seconds*1000):0;}
+ static boolean pandoraFresh(Vehicle v,long now){long at=v.state.optLong("provider_state_at",0);return at>0&&now>=at-30000&&now-at<=180000;}
+ static boolean commandFresh(Vehicle v,String provider,long now){
+  if(STARLINE.equals(provider))return starlineFresh(v.activity,now);
+  if(PANDORA.equals(provider))return pandoraFresh(v,now);
+  return true; // ZONT legacy IO does not report a measurement timestamp.
+ }
+ static long measuredAt(Vehicle v,String provider,String field,long received){
+  if(PANDORA.equals(provider)&&!"connection".equals(field))return v.state.optLong("provider_state_at",0);
+  if(ZONT.equals(provider)&&"battery_voltage".equals(field))return v.state.optLong("provider_voltage_at",0);
+  return received;
+ }
+ static JSONObject pandoraStats(JSONObject original)throws JSONException{
+  JSONObject stats=new JSONObject(original.toString());
+  for(String layer:new String[]{"can","heater"}){JSONObject nested=original.optJSONObject(layer);if(nested!=null){Iterator<String> it=nested.keys();while(it.hasNext()){String k=it.next();stats.put(k,nested.opt(k));}}}
+  return stats;
+ }
  static long starlineActivity(JSONObject raw){Double seconds=numeric(raw.opt("ts_activity"),true);return seconds!=null&&seconds>0&&seconds<4102444800L?(long)(seconds*1000):0;}
  static boolean starlineFresh(long activity,long now){return activity>0&&now-activity>=-30000&&now-activity<=660000;}
  static Map<String,String> starlineControls(JSONObject raw,boolean owned){
@@ -106,11 +123,16 @@ final class DirectCloudModel {
  }
  static Long bits(Object raw){if(!(raw instanceof Number)&&!(raw instanceof String))return null;String s=String.valueOf(raw);if(!s.matches("[0-9]{1,19}"))return null;try{return Long.parseLong(s);}catch(NumberFormatException e){return null;}}
  static boolean bit(long n,int bit){return (n&(1L<<bit))!=0;}
- static Vehicle pandora(JSONObject raw,JSONObject stats)throws JSONException{
+ static Vehicle pandora(JSONObject raw,JSONObject stats)throws JSONException{return pandora(raw,stats,null);}
+ static Vehicle pandora(JSONObject raw,JSONObject stats,JSONObject times)throws JSONException{
   String id=id(raw.opt("id"));if(id.isEmpty()||!"alarm".equals(raw.opt("type")))return null;
   JSONObject state=new JSONObject();Set<String> commands=new HashSet<>();
   if(stats!=null){
    toggle(state,"connection_state",bitBoolean(stats.opt("online")),"Connected","Disconnected");
+   stats=pandoraStats(stats);
+   long measured=epochMillis(stats.opt("state_utc"));if(measured>0)state.put("provider_state_at",measured);
+   long online=epochMillis(times==null?stats.opt("online_utc"):times.opt("online"));if(online>0)state.put("provider_online_at",online);
+   long command=epochMillis(times==null?stats.opt("command_utc"):times.opt("command"));if(command>0)state.put("provider_command_at",command);
    String[][] fields={{"accum_voltage","voltage"},{"inside_temp","cabin_temp"},{"outside_temp","out_temp"},{"engine_temp","engine_temp"},{"rpm","engine_rpm"},{"speed","speed"},{"route","mileage"}};
    for(String[] pair:fields){double min=Arrays.asList("rpm","speed","route","accum_voltage").contains(pair[0])?0:-Double.MAX_VALUE;number(state,pair[0],stats.opt(pair[1]),true,min,Double.MAX_VALUE);}
    coords(state,stats.opt("x"),stats.opt("y"),true);number(state,"fuel_percent",stats.opt("fuel"),true,0,100);

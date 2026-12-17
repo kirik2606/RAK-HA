@@ -54,6 +54,10 @@ final class DirectCloudChecks {
   require("Close".equals(pandora.state.opt("central_lock"))&&"Open".equals(pandora.state.opt("driver_door"))&&pandora.state.getDouble("rpm")==800);
   require(pandora.commands.contains("autolaunch_off")&&!pandora.state.has("hood")==false);
   require(!DirectCloudModel.pandora(new JSONObject("{\"id\":12,\"type\":\"alarm\"}"),new JSONObject("{\"online\":1}")).state.has("guard"));
+  DirectCloudModel.Vehicle timed=DirectCloudModel.pandora(new JSONObject().put("id",12).put("type","alarm"),new JSONObject().put("online",1).put("state_utc",1000).put("engine_rpm",800).put("can",new JSONObject().put("engine_rpm",900)),new JSONObject().put("online",1100).put("command",1050));
+  require(timed.state.getDouble("rpm")==900&&timed.state.getLong("provider_state_at")==1000000&&timed.state.getLong("provider_online_at")==1100000);
+  require(DirectCloudModel.pandoraFresh(timed,1100000)&&!DirectCloudModel.pandoraFresh(timed,1300000)&&!DirectCloudModel.pandoraFresh(pandora,1100000));
+  require(DirectCloudModel.measuredAt(timed,"pandora","speed",1100000)==1000000&&DirectCloudModel.measuredAt(timed,"pandora","connection",1100000)==1100000);
   require(DirectCloudModel.starlineCommand(star,"guard_off").getInt("arm")==0);
   require(DirectCloudModel.starlineCommand(star,"autolaunch_on").getInt("ign_start")==1&&DirectCloudModel.starlineCommand(star,"autolaunch_off").getInt("ign_stop")==1);
   require(Boolean.FALSE.equals(star.state.opt("remote_start"))&&!star.state.has("engine_running"));
