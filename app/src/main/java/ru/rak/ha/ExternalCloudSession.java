@@ -7,10 +7,25 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class ExternalCloudSession implements AutoCloseable {
  static final AtomicInteger active=new AtomicInteger();
  final CloudScreen c;final DirectCloudApi api;final String profile,provider,device,cipher,iv;final int generation;
- volatile boolean closed,busy;PandoraLiveSocket stream;boolean streamReady;DirectCloudModel.Vehicle latest;long lastRead;boolean readStarted;final PandoraWakePolicy wake=new PandoraWakePolicy();volatile int initialPandoraReads;volatile long wakeObservationAfter;final Runnable poll=this::refresh;
+ volatile boolean closed,busy;PandoraLiveSocket stream;boolean streamReady;DirectCloudModel.Vehicle latest;long lastRead;boolean readStarted;final PandoraWakePolicy wake=new PandoraWakePolicy();volatile int initialPandoraReads;volatile long wakeObservationAfter;long commandReadUntil;int commandReads;boolean commandReadRequired;final Runnable commandPoll=this::commandRead;final Runnable poll=this::refresh;
  ExternalCloudSession(CloudScreen c)throws Exception{this.c=c;profile=VehicleProfiles.token(c.p);provider=OnlineSettings.source(c.p);device=c.selected;generation=c.gen;cipher=c.p.getString("external_cipher","");iv=c.p.getString("external_iv","");api=new DirectCloudApi(provider,new JSONObject(SecureStorage.readText(c.a,SecureStorage.Kind.EXTERNAL,cipher,iv)));active.incrementAndGet();}
  boolean current(){return !closed&&c.active&&c.gen==generation&&VehicleProfiles.current(c.p,profile)&&provider.equals(OnlineSettings.source(c.p))&&device.equals(c.selected)&&device.equals(c.p.getString("cloud_device",""))&&cipher.equals(c.p.getString("external_cipher",""))&&iv.equals(c.p.getString("external_iv",""));}
  void schedule(long delay){c.ui.removeCallbacks(poll);if(current())c.ui.postDelayed(poll,Math.max(delay,DirectCloudApi.cooldown(provider)));}
+ void startCommandReads(){commandReadUntil=SystemClock.elapsedRealtime()+20000;commandReads=0;commandReadRequired=true;if(!nextCommandRead(5000))next(false);}
+ boolean nextCommandRead(long delay){
+  c.ui.removeCallbacks(commandPoll);
+  long wait=Math.max(delay,DirectCloudApi.cooldown(provider));
+  if(!current()||c.blocked||commandReads>=3||SystemClock.elapsedRealtime()+wait>=commandReadUntil||(!commandReadRequired&&c.pendingAction==null))return false;
+  c.ui.removeCallbacks(poll);c.ui.postDelayed(commandPoll,wait);return true;
+ }
+ void commandRead(){
+  if(!current()||c.blocked)return;
+  if(!c.a.resumed||c.a.gate==null||c.a.gate.locked||SystemClock.elapsedRealtime()>=commandReadUntil){commandReadUntil=0;next(false);return;}
+  if(!commandReadRequired&&c.pendingAction==null){next(false);return;}
+  if(busy){if(!nextCommandRead(1000))next(false);return;}
+  if(DirectCloudApi.cooldown(provider)>0){if(!nextCommandRead(1000))next(false);return;}
+  commandReadRequired=false;commandReads++;read(true);
+ }
  void refresh(){if(!current()||busy||c.blocked)return;long wait=Math.max(DirectCloudApi.cooldown(provider),readStarted?lastRead+("starline".equals(provider)?60000:10000)-SystemClock.elapsedRealtime():0);if(wait>0){schedule(wait);return;}read(false);}
  void manualRefresh(){wake.request();initialPandoraReads=0;refresh();}
  void ensureStream(){
@@ -68,7 +83,7 @@ final class ExternalCloudSession implements AutoCloseable {
    c.ui.post(()->{busy=false;if(!current())return;if(result==null){c.ready=false;c.message="Выбранный автомобиль недоступен";c.finishManual(false,c.message);c.queue();}else{latest=api.vehicles.getOrDefault(device,result);c.externalSnapshot(latest);ensureStream();}next(confirming);});}
   catch(Exception e){c.ui.post(()->{busy=false;if(!current())return;c.ready=false;c.message=e instanceof DirectCloudApi.Failure?e.getMessage():"Не удалось получить данные";c.finishManual(false,c.message);c.queue();if(e instanceof DirectCloudApi.Failure&&((DirectCloudApi.Failure)e).auth){c.blocked=true;c.clearAction();return;}next(false);});}
  },"external-read").start();}
- void next(boolean confirming){if(!current())return;c.ui.removeCallbacks(poll);if(confirming&&c.pendingAction!=null&&SystemClock.elapsedRealtime()+5000<c.pendingAction.deadline){c.ui.postDelayed(()->read(true),5000);return;}// A cold Pandora HTTP snapshot can still contain the last offline state.
+ void next(boolean confirming){if(!current())return;c.ui.removeCallbacks(poll);if(nextCommandRead(5000))return;// A cold Pandora HTTP snapshot can still contain the last offline state.
   // Read only, at most three short follow-ups, then resume normal polling.
   if("pandora".equals(provider)&&wakeObservationAfter>0&&latest!=null&&"Connected".equals(latest.state.optString("connection_state"))&&DirectCloudModel.measuredAt(latest,"pandora","guard",0)>=wakeObservationAfter-1000&&DirectCloudModel.pandoraFresh(latest,System.currentTimeMillis()))wakeObservationAfter=0;
   if("pandora".equals(provider)&&initialPandoraReads<3&&(wakeObservationAfter>0||latest==null||!"Connected".equals(latest.state.optString("connection_state")))){
@@ -76,27 +91,27 @@ final class ExternalCloudSession implements AutoCloseable {
   }
   if("pandora".equals(provider)&&wake.pending()!=0&&latest!=null&&"Disconnected".equals(latest.state.optString("connection_state"))&&c.a.resumed&&!c.blocked){schedule(30000);return;}
   schedule("pandora".equals(provider)&&streamReady?300000:"zont".equals(provider)||"starline".equals(provider)?300000:120000);}
- void command(String id,String key){if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}busy=true;c.ui.removeCallbacks(poll);
+ void command(String id,String key){if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}busy=true;c.ui.removeCallbacks(poll);c.ui.removeCallbacks(commandPoll);commandReadUntil=0;
   CloudScreen.PendingAction pending=c.pendingAction;
   new Thread(()->{boolean executed=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;executed=api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
    final boolean confirmed=executed&&"starline".equals(provider);
    c.ui.post(()->{busy=false;if(!current())return;
     if(confirmed&&pending!=null&&c.pendingAction==pending)c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");
-    if(c.pendingAction!=null&&SystemClock.elapsedRealtime()+5000<c.pendingAction.deadline)c.ui.postDelayed(()->read(true),5000);else schedule(confirmed||("pandora".equals(provider)&&wake.pending()!=0)?1000:"starline".equals(provider)?300000:120000);
+    startCommandReads();
    });}},"external-command").start();
  }
  void additionalCommand(String id,String key,CloudScreen.PendingAction pending){
   if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}
-  busy=true;c.ui.removeCallbacks(poll);
+  busy=true;c.ui.removeCallbacks(poll);c.ui.removeCallbacks(commandPoll);commandReadUntil=0;
   new Thread(()->{
    boolean acknowledged=false;
    try{if(current()&&LegalScreen.accepted(c.p)&&!SecureStorage.deviceLocked(c.a))acknowledged=api.send(id,key);}catch(Exception ignored){/* Never retry an uncertain command. */}
    final boolean accepted=acknowledged;
    c.ui.post(()->{busy=false;if(!current())return;if(c.pendingAction==pending){
     if(accepted&&"starline".equals(provider))c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");else c.endAction(false,accepted?"Команда принята сервером":"Результат не подтверждён",accepted?"Выполнение автомобилем не подтверждено.":"Проверьте автомобиль перед повторной командой.");
-   }schedule("pandora".equals(provider)&&wake.pending()!=0?1000:"zont".equals(provider)||"starline".equals(provider)?300000:120000);c.queue();});
+   }startCommandReads();c.queue();});
   },"external-additional-command").start();
  }
  void publishWidget(){if(current()&&latest!=null)WidgetExternal.publish(c.a,latest,c.last);}
- @Override public void close(){if(closed)return;closed=true;active.decrementAndGet();c.ui.removeCallbacks(poll);if(stream!=null)stream.close();api.close();}
+ @Override public void close(){if(closed)return;closed=true;active.decrementAndGet();c.ui.removeCallbacks(poll);c.ui.removeCallbacks(commandPoll);if(stream!=null)stream.close();api.close();}
 }

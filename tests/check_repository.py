@@ -378,7 +378,7 @@ if is_candidate:
     assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
-    assert current["rak_car"][0]["version"] == "2.0.1-rc.14"
+    assert current["rak_car"][0]["version"] == "2.0.1-rc.15"
 else:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
@@ -622,3 +622,9 @@ assert "schedule(10000)" in external_live
 assert 'api/devices/wakeup' in (java/'DirectCloudApi.java').read_text()
 assert 'reservePandoraWake()' in external_live and '300000L' in external_live
 assert 'external.manualRefresh()' in cloud
+
+# RC13: command reads are bounded and never repeat vehicle control.
+assert "rakLive!=null)startBurst()" in cloud
+assert "source.refreshAfterCommand(selected)" in cloud
+assert "startCommandReads();" in external_live and "commandReads>=3" in external_live
+assert "cachedLocation" in (java/"RakDashboard.java").read_text()

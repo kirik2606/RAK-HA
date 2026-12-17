@@ -283,6 +283,17 @@ final class TecelClient {
   },error->{if(watchRequest==request){watchRequest=-1;fail("Tecel отклонил подписку на автомобиль",false);}});
  }
 
+ boolean commandRefreshBusy;long commandRefreshAt;
+ // Optional renewal uses the same watch set and never affects confirmed subscription on refusal.
+ void refreshAfterCommand(String device){
+  long now=SystemClock.elapsedRealtime();
+  if(commandRefreshBusy||commandRefreshAt>0&&now-commandRefreshAt<10000||!startupRefreshEligible(device))return;
+  commandRefreshBusy=true;commandRefreshAt=now;
+  try{
+   invokeAsync("WatchDevice",json("device_ids",watched),result->{if(commandRefreshAt==now)commandRefreshBusy=false;},error->{if(commandRefreshAt==now)commandRefreshBusy=false;});
+   ui.postDelayed(()->{if(commandRefreshAt==now)commandRefreshBusy=false;},10000);
+  }catch(Exception ignored){commandRefreshBusy=false;}
+ }
  boolean startupRefreshEligible(String device){
   HubConnection connection=hub;long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
   return !explicitCredentials&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&!historyBusy()&&connection!=null&&connection.getConnectionState()==HubConnectionState.CONNECTED&&restriction(context).isEmpty()&&id>0&&watchedDevice(id);

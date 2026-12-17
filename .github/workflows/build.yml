@@ -111,7 +111,7 @@ jobs:
           gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.1 | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_ha-2.0.1.zip")' >/dev/null
           gh release create v5.4.1 RAK-HA-v5.4.1.apk RAK-HA-v5.4.1-licenses.md RAK-HA-v5.4.1-sbom.json --title 'RAK HA v5.4.1' --notes-file docs/RELEASE_5.4.1.md --target "$GITHUB_SHA" --latest=true
   tecel-candidate:
-    name: Publish signed RC12 Pandora wakeup reliability prerelease
+    name: Publish signed RC13 all-source command telemetry prerelease
     needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
     if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/dev/5.4.2-stable-candidate' && github.event_name == 'push' && needs.release-needed.outputs.scope == 'full'
     runs-on: ubuntu-latest
@@ -147,35 +147,35 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-candidate-aligned.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.2-rc.12.apk "$RUNNER_TEMP/rak-candidate-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.2-rc.13.apk "$RUNNER_TEMP/rak-candidate-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2-rc.12.apk | tee "$RUNNER_TEMP/rak-candidate-cert.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2-rc.13.apk | tee "$RUNNER_TEMP/rak-candidate-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-candidate-cert.txt"
-          cp docs/RELEASE_5.4.2-rc.12.md RAK-HA-v5.4.2-rc.12.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.12-licenses.md" RAK-HA-v5.4.2-rc.12-licenses.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.12-sbom.json" RAK-HA-v5.4.2-rc.12-sbom.json
-          sha256sum RAK-HA-v5.4.2-rc.12.apk RAK-HA-v5.4.2-rc.12.md RAK-HA-v5.4.2-rc.12-licenses.md RAK-HA-v5.4.2-rc.12-sbom.json > RAK-HA-v5.4.2-rc.12-SHA256SUMS
+          cp docs/RELEASE_5.4.2-rc.13.md RAK-HA-v5.4.2-rc.13.md
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.13-licenses.md" RAK-HA-v5.4.2-rc.13-licenses.md
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.13-sbom.json" RAK-HA-v5.4.2-rc.13-sbom.json
+          sha256sum RAK-HA-v5.4.2-rc.13.apk RAK-HA-v5.4.2-rc.13.md RAK-HA-v5.4.2-rc.13-licenses.md RAK-HA-v5.4.2-rc.13-sbom.json > RAK-HA-v5.4.2-rc.13-SHA256SUMS
       - name: Publish immutable GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-stable-candidate" --jq .object.sha)" = "$GITHUB_SHA"
-          if gh release view v5.4.2-rc.12 >/dev/null 2>&1; then
-            echo '::error::v5.4.2-rc.12 already exists. Publish corrections as a new RC version; do not overwrite assets.'
+          if gh release view v5.4.2-rc.13 >/dev/null 2>&1; then
+            echo '::error::v5.4.2-rc.13 already exists. Publish corrections as a new RC version; do not overwrite assets.'
             exit 1
           fi
           # Wait for the two exact, validated installable server releases; no older tag substitution.
           for attempt in $(seq 1 60); do
-            if gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null && gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.14 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null; then break; fi
+            if gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null && gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.15 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null; then break; fi
             sleep 10
           done
           test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.4rc6 --jq .sha)" = '304c5f64613ff6e981e94839b1d0e2b5944febd6'
-          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.1-rc.14 --jq .sha)" = '7172f9c701228f531afd7726e73532e726ed5dfd'
+          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.1-rc.15 --jq .sha)" = 'be443385b1e11b147fb3fddabb443466761525f3'
           gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null
-          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.14 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
+          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.15 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-stable-candidate" --jq .object.sha)" = "$GITHUB_SHA"
-          gh release create v5.4.2-rc.12 RAK-HA-v5.4.2-rc.12.apk RAK-HA-v5.4.2-rc.12.md RAK-HA-v5.4.2-rc.12-licenses.md RAK-HA-v5.4.2-rc.12-sbom.json RAK-HA-v5.4.2-rc.12-SHA256SUMS --title 'RAK HA v5.4.2-rc.12' --notes-file docs/RELEASE_5.4.2-rc.12.md --target "$GITHUB_SHA" --prerelease --latest=false
+          gh release create v5.4.2-rc.13 RAK-HA-v5.4.2-rc.13.apk RAK-HA-v5.4.2-rc.13.md RAK-HA-v5.4.2-rc.13-licenses.md RAK-HA-v5.4.2-rc.13-sbom.json RAK-HA-v5.4.2-rc.13-SHA256SUMS --title 'RAK HA v5.4.2-rc.13' --notes-file docs/RELEASE_5.4.2-rc.13.md --target "$GITHUB_SHA" --prerelease --latest=false
 
   safety-and-lint:
     needs: release-needed

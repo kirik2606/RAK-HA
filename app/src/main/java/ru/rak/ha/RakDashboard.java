@@ -49,20 +49,21 @@ final class RakDashboard implements AutoCloseable {
                     session=s;check();
                     long until=SystemClock.elapsedRealtime()+780000;
                     JSONObject caps=s.capabilities();
-                    int requests=1;String lastDiagnostic="";
+                    int requests=1;String lastDiagnostic="";JSONObject cachedLocation=new JSONObject();
                     while(current()&&requests<51&&SystemClock.elapsedRealtime()<until){
                         check();
                         boolean stateAllowed=RakApiVehicle.available(caps,"vehicle_data_available");
                         boolean locationAllowed=RakApiVehicle.available(caps,"location_available");
                         JSONObject stateReply=stateAllowed?(RakSensorCatalog.enabled(caps)?s.stateExtended():s.state()):new JSONObject();
                         JSONObject state=stateAllowed?RakApiVehicle.fields(stateReply):new JSONObject();
-                        JSONObject location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();
+                        if(stateAllowed)post(caps,state,locationAllowed?cachedLocation:new JSONObject(),stateReply,s.external(),false);
+                        JSONObject location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();cachedLocation=location;
                         requests+=(stateAllowed?1:0)+(locationAllowed?1:0);
                         JSONObject diagnostic=RakTelemetrySummary.of(caps,state,location,stateReply);
                         String signature=diagnostic.toString();if(!signature.equals(lastDiagnostic)){s.telemetryDiagnostic(diagnostic);lastDiagnostic=signature;}
                         post(caps,state,location,stateReply,s.external(),true);
                         for(int n=0;n<20&&current()&&!refresh.get();n++)Thread.sleep(250);
-                        check();refresh.set(false);
+                        check();refresh.getAndSet(false);
                         caps=s.capabilities();requests++;
                     }
                     if(current())s.finish();

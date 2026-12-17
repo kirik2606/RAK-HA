@@ -309,7 +309,7 @@ final class CloudScreen {
   if(job.mayHaveExecuted&&!"blocked".equals(job.status)){
    action.accepted=true;action.rakBaseline=job.baseline;action.rakStatus=job.status;
    // Keep both command buttons locked until a new observed target state or the deadline.
-   checkAction();if(pendingAction!=null&&rakLive!=null)rakLive.refresh();
+   checkAction();if(pendingAction!=null&&rakLive!=null)startBurst();
   }else{endAction(false,"Команда не выполнена",result);}
   queue();
  }
@@ -393,7 +393,7 @@ final class CloudScreen {
     updateTecelExtras(device,full,patch,fields,now);
     if(device.equals(selected)){last=System.currentTimeMillis();serviceOdometer();syncDisplay();checkAction();if(!directStartupPending()||patch.has("connection_state"))finishManual(true,null);}queue();
    }catch(Exception e){failed("Неподдерживаемые данные Tecel");}}
-   public void completion(int request,boolean ok){if(!current()||pendingAction==null||pendingAction.session!=session||pendingAction.request!=request)return;if(SystemClock.elapsedRealtime()>=pendingAction.deadline){actionTimeout.run();return;}if(ok){pendingAction.accepted=true;checkAction();if(pendingAction!=null&&pendingAction.manualGuard)try{tecel.refresh();}catch(Exception ignored){}}else if(pendingAction.directManualSession)endAction(false,"Результат не подтверждён","Tecel не подтвердил команду. Проверьте автомобиль; не повторяйте вслепую.");else endAction(false,"Команда отклонена","Tecel вернул ошибку выполнения.");queue();}
+   public void completion(int request,boolean ok){if(!current()||pendingAction==null||pendingAction.session!=session||pendingAction.request!=request)return;if(SystemClock.elapsedRealtime()>=pendingAction.deadline){actionTimeout.run();return;}if(ok){pendingAction.accepted=true;checkAction();if(pendingAction!=null){PendingAction awaiting=pendingAction;TecelClient source=tecel;ui.postDelayed(()->{if(current()&&pendingAction==awaiting&&tecel==source&&a.resumed&&a.gate!=null&&!a.gate.locked)source.refreshAfterCommand(selected);},5000);}}else if(pendingAction.directManualSession)endAction(false,"Результат не подтверждён","Tecel не подтвердил команду. Проверьте автомобиль; не повторяйте вслепую.");else endAction(false,"Команда отклонена","Tecel вернул ошибку выполнения.");queue();}
    public void failure(String reason,boolean credentials){if(!current())return;if(credentials){blocked=true;tecelRateLimited=TecelClient.rateLimited(a);ui.removeCallbacks(retry);disconnect(reason);finishManual(false,reason);}else failed(reason);}
   });tecel.start();
  }
