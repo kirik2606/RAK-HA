@@ -170,7 +170,7 @@ jobs:
             if gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc7 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc7.zip")' >/dev/null && gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.19 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null; then break; fi
             sleep 10
           done
-          test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.4rc7 --jq .sha)" = 'd38295394e44cdae1de5571ec156376fd854a2f7'
+          test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.4rc7 --jq .sha)" = '30f1f33dd16b3a72bba37140236d6bd7220e506f'
           test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.1-rc.19 --jq .sha)" = '10fb8632d741a63f0cf830faec9821795ffa47bc'
           gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc7 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc7.zip")' >/dev/null
           gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.19 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
@@ -559,19 +559,19 @@ jobs:
             extra_candidate: true
           - api: 29
             server: '2.0.4rc7'
-            revision: d38295394e44cdae1de5571ec156376fd854a2f7
+            revision: 30f1f33dd16b3a72bba37140236d6bd7220e506f
             extra_candidate: true
           - api: 35
             server: '2.0.4rc7'
-            revision: d38295394e44cdae1de5571ec156376fd854a2f7
+            revision: 30f1f33dd16b3a72bba37140236d6bd7220e506f
             extra_candidate: true
           - api: 36
             server: '2.0.4rc7'
-            revision: d38295394e44cdae1de5571ec156376fd854a2f7
+            revision: 30f1f33dd16b3a72bba37140236d6bd7220e506f
             extra_candidate: true
           - api: '37.0'
             server: '2.0.4rc7'
-            revision: d38295394e44cdae1de5571ec156376fd854a2f7
+            revision: 30f1f33dd16b3a72bba37140236d6bd7220e506f
             extra_candidate: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
