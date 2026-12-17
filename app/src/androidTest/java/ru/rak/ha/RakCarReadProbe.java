@@ -72,7 +72,14 @@ final class RakCarReadProbe {
                     require(!cloud.slotOptions().contains("sensor.synthetic_other_car")&&!cloud.slotOptions().contains("button.synthetic"),"vehicle and read-only domains");
                 }catch(Exception e){throw new AssertionError(e);}
                 finally{cloud.entities.remove("sensor.synthetic_other_car");cloud.entities.remove("button.synthetic");}
-                if(!stale){cloud.renderDashboard();require(cloud.dashboardRows.containsKey(extra),"real extra row");}
+                if(!stale){
+                    cloud.renderDashboard();require(!cloud.dashboardRows.containsKey(extra),"real extra hidden by default");
+                    java.util.HashSet<String> hidden=new java.util.HashSet<>(),shown=new java.util.HashSet<>();
+                    SensorVisibility.choose(extra,true,hidden,shown);
+                    SensorVisibility.save(cloud.p,cloud.visibilityPref(),hidden,shown).commit();
+                    cloud.renderDashboard();require(cloud.dashboardRows.containsKey(extra),"explicitly enabled extra row");
+                    cloud.p.edit().remove(cloud.visibilityPref()).remove(cloud.visibilityPref()+":shown").apply();
+                }
             });
         }finally{i.runOnMainSync(a::finish);i.waitForIdleSync();}
     }

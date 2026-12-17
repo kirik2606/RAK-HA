@@ -193,7 +193,7 @@ final class RakApiTransport implements AutoCloseable {
         // Lock with the socket event callbacks so a late TCP connection cannot claim this route.
         synchronized boolean abandonBeforeConnection(){
             if(finished||abandoned)return false;
-            if(transport==null){abandoned=true;return true;}
+            if(transport==null)return false; // Allow local address policy validation to finish first.
             synchronized(transport.lifecycle){
                 if(transport.closed||transport.tcpConnected||transport.tlsStarted||transport.localRejected||
                         transport.token!=null||transport.verified)return false;

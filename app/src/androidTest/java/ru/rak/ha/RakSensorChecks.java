@@ -135,6 +135,11 @@ final class RakSensorChecks {
     }
     static void run()throws Exception{
         catalogChecks();tecelChecks();
+        require(CloudScreen.doorStatusSummary(java.util.Collections.emptyList(),6,false).equals("Всё закрыто"));
+        require(CloudScreen.doorStatusSummary(java.util.Collections.emptyList(),2,false).isEmpty());
+        require(CloudScreen.doorStatusSummary(java.util.Collections.emptyList(),0,false).isEmpty());
+        require(CloudScreen.doorStatusSummary(java.util.Arrays.asList("капот","багажник"),2,false).equals("Открыто: капот, багажник"));
+        require(CloudScreen.doorStatusSummary(java.util.Arrays.asList("капот"),6,true).isEmpty());
         HashSet<String> hidden=new HashSet<>(),shown=new HashSet<>();
         for(String id:new String[]{"sensor.rak_v1_battery_voltage","sensor.starline_12_latitude","sensor.tecel_12_longitude","binary_sensor.rak_v1_gps","binary_sensor.pandora_12_guard","sensor.rak_custom_test"})
             require(SensorVisibility.visible(id,hidden,shown));

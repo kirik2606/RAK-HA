@@ -302,8 +302,13 @@ final class RakPresentationProbe {
                 if(c.entities.containsKey(RakApiVehicle.id("serial_no"))&&!restricted){
                     c.p.edit().putBoolean(c.visibilityPref()+":hide_missing",false).commit();
                     c.renderDashboard();
-                    for(String key:RakApiVehicle.STATE)require(c.dashboardRows.containsKey(RakApiVehicle.id(key)),"state row "+key);
-                    for(String key:RakApiVehicle.LOCATION)require(c.dashboardRows.containsKey(RakApiVehicle.id(key)),"location row "+key);
+                    for(String key:RakApiVehicle.STATE){String id=RakApiVehicle.id(key);require(c.dashboardRows.containsKey(id)==SensorVisibility.defaultVisible(id),"default state row "+key);}
+                    for(String key:RakApiVehicle.LOCATION){String id=RakApiVehicle.id(key);require(c.dashboardRows.containsKey(id)==SensorVisibility.defaultVisible(id),"default location row "+key);}
+                    require(c.dashboardRows.containsKey(RakApiVehicle.id("latitude"))&&c.dashboardRows.containsKey(RakApiVehicle.id("longitude")),"coordinates visible by default");
+                    require(!c.dashboardRows.containsKey(RakApiVehicle.id("driver_seat_heating")),"comfort disabled by default");
+                    java.util.HashSet<String> hidden=new java.util.HashSet<>(),shown=new java.util.HashSet<>();
+                    SensorVisibility.choose(RakApiVehicle.id("driver_seat_heating"),true,hidden,shown);
+                    SensorVisibility.save(c.p,c.visibilityPref(),hidden,shown).commit();c.renderDashboard();
                     String serial=RakApiVehicle.id("serial_no"),speed=RakApiVehicle.id("speed"),hood=RakApiVehicle.id("hood");
                     require("On".equals(c.dashboardRows.get(RakApiVehicle.id("driver_seat_heating")).getText().toString()),"heating text");
                     require("—".equals(c.dashboardRows.get(hood).getText().toString()),"unavailable display");
@@ -313,7 +318,7 @@ final class RakPresentationProbe {
                     require(!c.dashboardRows.containsKey(speed)&&!c.dashboardRows.containsKey(hood),"hidden rows");
                     require(c.mapCoordinates()!=null&&Double.parseDouble(c.stateOf("sensor","speed"))==0,"visibility does not alter live model");
                     require(c.command("autolaunch_on")!=null,"visibility does not alter command permission");
-                    c.p.edit().remove(c.visibilityPref()).remove(c.visibilityPref()+":hide_missing").commit();
+                    c.p.edit().remove(c.visibilityPref()).remove(c.visibilityPref()+":shown").remove(c.visibilityPref()+":hide_missing").commit();
                     c.renderDashboard();
                     require(c.dashboardRows.containsKey(speed)&&!c.dashboardRows.containsKey(hood),"default hides missing, available rows restored");
                     c.p.edit().putBoolean(c.visibilityPref()+":hide_missing",false).commit();
@@ -447,6 +452,10 @@ final class RakPresentationProbe {
                 c.rakSnapshot(catalogCaps,basic,geo,extras,false,System.currentTimeMillis(),false);
                 c.renderDashboard();
                 String extra="sensor.rak_extra_future_metric", code="sensor.rak_extra_fault_code";
+                require(!c.dashboardRows.containsKey(extra)&&!c.dashboardRows.containsKey(code),"new extras hidden by default");
+                java.util.HashSet<String> hidden=new java.util.HashSet<>(),shown=new java.util.HashSet<>();
+                SensorVisibility.choose(extra,true,hidden,shown);SensorVisibility.choose(code,true,hidden,shown);
+                SensorVisibility.save(c.p,c.visibilityPref(),hidden,shown).commit();c.renderDashboard();
                 require(c.dashboardRows.containsKey(extra)&&"42 %".equals(c.dashboardRows.get(extra).getText().toString()),"dynamic numeric row");
                 require(c.dashboardRows.containsKey(code)&&"0001".equals(c.dashboardRows.get(code).getText().toString()),"dynamic text row");
                 require(c.dashboardGroup(c.metric(c.entities.get(extra)))==7,"other sensors category");
@@ -471,7 +480,9 @@ final class RakPresentationProbe {
                 require(!c.dashboardRows.containsKey(extra)&&!c.dashboardRows.containsKey(code),"removed sensors disappear");
                 c.rakSnapshot(catalogCaps,basic,geo,extras,false,System.currentTimeMillis(),false);
                 c.renderDashboard();
-                require(c.dashboardRows.containsKey(extra),"new sensor reappears automatically");
+                require(c.dashboardRows.containsKey(extra),"explicitly enabled sensor reappears");
+                c.p.edit().remove(c.visibilityPref()).remove(c.visibilityPref()+":shown").commit();
+                c.renderDashboard();require(!c.dashboardRows.containsKey(extra)&&!c.dashboardRows.containsKey(code),"default extras remain hidden");
                 if(!restricted){
                     HistoryScreen journal=new HistoryScreen(c,Collections.emptyList(),true,"Synthetic journal","");
                     c.history=journal;
