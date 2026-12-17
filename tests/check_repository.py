@@ -612,16 +612,25 @@ assert "else rakLive.refresh();" in cloud and "tecel.refresh();" in cloud
 assert "boolean running()" in (java/"RakDashboard.java").read_text()
 assert "extraActionsButton.setVisibility(View.GONE)" in main
 assert "ExtraVehicleActions.editorAvailable(this)?View.VISIBLE:View.GONE" in cloud
+extra_actions=(java/"ExtraVehicleActions.java").read_text()
 assert "editorAvailable(CloudScreen c)" in extra_actions
 assert "surface.setStroke" in extra_actions and "Переместить выше" in extra_actions
 assert 'getBoolean(visibilityPref()+\":hide_missing\",true)' in cloud
 assert 'getBoolean(pref+\":hide_missing\",true)' in (java/"ArchivedSensorSettings.java").read_text()
 assert 'star("device/"+id+"/ctrls_library",null)' in (java/"DirectCloudApi.java").read_text()
 assert "STARLINE_CONTROL_TTL_MS" in (java/"DirectCloudApi.java").read_text()
-assert "Данные по "+known+" из 6 зон · открытых не обнаружено" in cloud
+assert 'Данные по "+known+" из 6 зон · открытых не обнаружено' in cloud
 
 # RC10 -> stable candidate UX and transport regressions.
 assert 'Данные по "+known+" из 6 зон · открытых не обнаружено' in cloud
 assert 'extraActionsButton.setVisibility(ExtraVehicleActions.editorAvailable(this)?View.VISIBLE:View.GONE)' in cloud
 assert 'star("device/"+id+"/ctrls_library",null)' in (java/"DirectCloudApi.java").read_text()
 assert 'STARLINE_CONTROL_TTL_MS' in (java/"DirectCloudApi.java").read_text()
+
+# First foreground read is independent of route changes; honor pending backoff and security.
+assert "checkRoute();ensureForegroundConnection();" in cloud
+assert "ui.hasCallbacks(retry)" in cloud
+assert "if(activeNetwork()!=null)connect();" in cloud
+external_live=(java/"ExternalCloudSession.java").read_text()
+assert "readStarted?" in external_live and "initialPandoraReads<3" in external_live
+assert "schedule(10000)" in external_live

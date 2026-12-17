@@ -133,7 +133,7 @@ final class CloudScreen {
   if(rakLive!=null)rakLive.refresh();}
 
 
- final Runnable networkWatch=new Runnable(){public void run(){if(!active)return;checkRoute();if(ready){String next=(OnlineSettings.direct(p)?tecelFreshnessSignature():"ha")+":"+haRecentSession()+":"+directRecentSession()+":"+manualClosedAction(0)+":"+manualClosedAction(1)+":"+manualClosedAction(2)+":"+manualClosedAction(3);JSONObject speed=slotEntity("speed");if(speed!=null)next+=":"+displayStale(speed.optString("entity_id"));if(!next.equals(freshnessSignature)){freshnessSignature=next;queue();}}ui.postDelayed(this,3000);}};
+ final Runnable networkWatch=new Runnable(){public void run(){if(!active)return;checkRoute();ensureForegroundConnection();if(ready){String next=(OnlineSettings.direct(p)?tecelFreshnessSignature():"ha")+":"+haRecentSession()+":"+directRecentSession()+":"+manualClosedAction(0)+":"+manualClosedAction(1)+":"+manualClosedAction(2)+":"+manualClosedAction(3);JSONObject speed=slotEntity("speed");if(speed!=null)next+=":"+displayStale(speed.optString("entity_id"));if(!next.equals(freshnessSignature)){freshnessSignature=next;queue();}}ui.postDelayed(this,3000);}};
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"Закрыть","Открыть","Автозапуск","Отменить запуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
  android.widget.ProgressBar connectionProgress;
@@ -178,6 +178,7 @@ final class CloudScreen {
    return;
   }
   if(tecel!=null){
+   if(!ready||directStartupPending())return;
    try{tecel.refresh();}catch(Exception e){disconnect("Переподключение Tecel");if(!blocked)connect();}
    return;
   }
@@ -236,6 +237,11 @@ final class CloudScreen {
   if(blocked)return;
   attempt=0;ui.removeCallbacks(retry);
   disconnect(activeNetwork()==null?"Нет сети · ожидание подключения":"Сеть изменилась · переподключение");
+  if(activeNetwork()!=null)connect();
+ }
+ // Recover a skipped first connection even when the network route itself did not change.
+ void ensureForegroundConnection(){
+  if(!active||!a.resumed||a.demo()||blocked||a.gate==null||a.gate.locked||!LegalScreen.accepted(p)||!a.haConfigured()||pairing.busy.get()||rakLive!=null||tecel!=null||external!=null||ui.hasCallbacks(retry))return;
   if(activeNetwork()!=null)connect();
  }
  void close(){pause();}
@@ -645,7 +651,7 @@ final class CloudScreen {
   if(a.extraActionsButton!=null)a.extraActionsButton.setVisibility(ExtraVehicleActions.editorAvailable(this)?View.VISIBLE:View.GONE);
   if(draftFinish!=null)draftFinish.setEnabled(VehicleProfiles.drafting(p)&&ready&&!selected.isEmpty()&&devices.containsKey(selected));syncDisplay();serviceOdometer();if(history!=null&&!history.valid())closeHistory();if(serviceScreen!=null&&!serviceScreen.valid()){serviceScreen.close();serviceScreen=null;}String alias=a.demo()?"":p.getString(VehicleProfiles.TITLE,p.getString(OnlineSettings.external(p)?"external_name":OnlineSettings.direct(p)?"tecel_name":"cloud_name",""));name.setText(alias.isEmpty()?display(selected):alias);if(!a.demo())name.setContentDescription(name.getText()+" · выбрать автомобиль");
   String connection=stateOf("binary_sensor","connection");
-  boolean direct=OnlineSettings.direct(p)&&!a.demo();boolean connecting=active&&!blocked&&(rakLive!=null||tecel!=null||external!=null);
+  boolean direct=OnlineSettings.direct(p)&&!a.demo();boolean connecting=active&&!blocked&&(rakLive!=null||tecel!=null||external!=null||attempt==0&&a.haConfigured()&&activeNetwork()!=null);
   boolean cloudHeader=!a.demo()&&(!direct||"tecel".equals(OnlineSettings.source(p)));
   boolean initialData=direct&&!selected.isEmpty()&&("tecel".equals(OnlineSettings.source(p))?directStartupPending():!tecelSeen.containsKey(selected));
   int dotColor=cloudHeader?LinkStatus.cloudColor(sourceReady(),connecting):LinkStatus.color(ready,connecting,initialData,!direct||tecelFresh(),connection);

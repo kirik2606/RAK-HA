@@ -176,7 +176,7 @@ final class DirectCloudApi implements AutoCloseable {
  JSONObject pandoraUpdates()throws Exception{return request(url(PANDORA_API,"api/updates","ts","-1","access_token",secret(credentials,"token")),null,Collections.emptyMap()).object();}
  JSONObject withStarlineControlCatalog(JSONObject raw)throws Exception{
   String id=DirectCloudModel.id(raw.opt("device_id"));
-  if(id.isEmpty()||!DirectCloudModel.contains(raw.optJSONArray("functions"),"controls"))return raw;
+  if(id.isEmpty()||!DirectCloudModel.contains(raw.optJSONArray("functions"),"state"))return raw;
   long now=SystemClock.elapsedRealtime();Long until=starlineControlCatalogUntil.get(id);
   if(until==null||now>=until){
    try{
