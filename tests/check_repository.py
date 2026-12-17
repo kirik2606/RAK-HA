@@ -371,7 +371,7 @@ assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expe
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 if is_candidate:
-    assert "refs/heads/dev/5.4.2-rc.8-command-notice" in workflow
+    assert "refs/heads/dev/5.4.2-rc.9-ux-polish" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
     assert current["rak_car"][0]["version"] == "2.0.1-rc.10"
@@ -582,3 +582,5 @@ assert "RakApiVehicle.result(response)" not in widget_command+profile_command
 assert "session.state()" in widget_command.split("static boolean observeHa(",1)[1].split("static void execute(",1)[0]
 assert "executeConfirmedCommand" not in widget_command.split("static boolean observeHa(",1)[1].split("static void execute(",1)[0]
 assert "resultSuccess?" in widgets and "Проверьте авто" in widgets
+
+assert "5.4.2-rc.8" in workflow and "previous-rc8.sha256" in workflow

@@ -377,3 +377,10 @@ Java, нативные Android Views, без Compose; WebView разрешён �
 ## Tecel: guidance for the next candidate (2026-12-16)
 
 Owner-approved migration: see [docs/TECEL_API_CONTRACT.md](docs/TECEL_API_CONTRACT.md). Confirmed provider endpoints, distinct Type and optional ClientData take priority over historical protocol observations; unknowns remain provisional. Follow transport security, load limits, release gates and scope in that document. No stable release or main merge without separate owner approval after candidate testing and clarification. Do not broaden compatibility claims.
+
+## 5.4.2-rc.9: единый UX-контракт
+
+- Одно событие — один способ информирования. Обычная загрузка и переподключение отражаются в индикаторе/статусе; ошибки формы — в форме; отмена без баннера. Не добавлять промежуточные предупреждения о принятии команды.
+- Команда: явное подтверждение, прежняя авторизация, ожидание, один итог. Новое наблюдение не является доказательством физического выполнения. Тайм-аут/неопределённость не повторяют команду. Прерванное ожидание оставляет только локальную профильную отметку UI, не очередь отправки. Виджеты HA читают только через исходную авторизованную сессию; не продлевать право отправки.
+- Уведомления APK — не более одного на готовую версию; разрешение запрашивается отдельным действием. Сохранять пользовательские настройки, договорённости по безопасности и семантику источников.
+- Перед новым RC проверять полный путь по docs/PLAN_5.4.2-rc.9.md и регрессии уведомлений. Не считать CI физической проверкой телефона.
