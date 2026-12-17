@@ -18,7 +18,7 @@ final class PandoraStreamState {
  void seed(JSONObject stats,JSONObject time)throws JSONException{seed(stats,time,linkRevision);}
  void seed(JSONObject stats,JSONObject time,long readRevision)throws JSONException{
   if(stats!=null){JSONObject flat=DirectCloudModel.pandoraStats(stats);long link=time==null?0:DirectCloudModel.epochMillis(time.opt("online"));merge(flat,false,link,readRevision);}
-  if(time!=null){for(String k:new String[]{"online","command"})if(time.has(k)&&DirectCloudModel.epochMillis(time.opt(k))>=DirectCloudModel.epochMillis(times.opt(k)))times.put(k,time.opt(k));}
+  if(time!=null){for(String k:new String[]{"command"})if(time.has(k)&&DirectCloudModel.epochMillis(time.opt(k))>=DirectCloudModel.epochMillis(times.opt(k)))times.put(k,time.opt(k));}
  }
  private void merge(JSONObject patch,boolean ws)throws JSONException{merge(patch,ws,0,linkRevision);}
  private void merge(JSONObject patch,boolean ws,long httpLink,long readRevision)throws JSONException{

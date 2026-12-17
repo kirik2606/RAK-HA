@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class ExternalCloudSession implements AutoCloseable {
  static final AtomicInteger active=new AtomicInteger();
  final CloudScreen c;final DirectCloudApi api;final String profile,provider,device,cipher,iv;final int generation;
- volatile boolean closed,busy;PandoraLiveSocket stream;boolean streamReady;DirectCloudModel.Vehicle latest;long lastRead;boolean readStarted;final PandoraWakePolicy wake=new PandoraWakePolicy();int initialPandoraReads;final Runnable poll=this::refresh;
+ volatile boolean closed,busy;PandoraLiveSocket stream;boolean streamReady;DirectCloudModel.Vehicle latest;long lastRead;boolean readStarted;final PandoraWakePolicy wake=new PandoraWakePolicy();volatile int initialPandoraReads;volatile long wakeObservationAfter;final Runnable poll=this::refresh;
  ExternalCloudSession(CloudScreen c)throws Exception{this.c=c;profile=VehicleProfiles.token(c.p);provider=OnlineSettings.source(c.p);device=c.selected;generation=c.gen;cipher=c.p.getString("external_cipher","");iv=c.p.getString("external_iv","");api=new DirectCloudApi(provider,new JSONObject(SecureStorage.readText(c.a,SecureStorage.Kind.EXTERNAL,cipher,iv)));active.incrementAndGet();}
  boolean current(){return !closed&&c.active&&c.gen==generation&&VehicleProfiles.current(c.p,profile)&&provider.equals(OnlineSettings.source(c.p))&&device.equals(c.selected)&&device.equals(c.p.getString("cloud_device",""))&&cipher.equals(c.p.getString("external_cipher",""))&&iv.equals(c.p.getString("external_iv",""));}
  void schedule(long delay){c.ui.removeCallbacks(poll);if(current())c.ui.postDelayed(poll,Math.max(delay,DirectCloudApi.cooldown(provider)));}
@@ -40,7 +40,7 @@ final class ExternalCloudSession implements AutoCloseable {
    if(prefs.getLong(key,0)==reservation){if(retain)prefs.edit().putLong(key,System.currentTimeMillis()).commit();else prefs.edit().remove(key).commit();}
   }
  }
- boolean wakeAllowed(){return current()&&c.a.resumed&&c.a.gate!=null&&!c.a.gate.locked&&LegalScreen.accepted(c.p)&&!SecureStorage.deviceLocked(c.a)&&c.pendingAction==null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&DirectCloudApi.cooldown(provider)==0;}
+ boolean wakeAllowed(){return current()&&!c.blocked&&c.a.resumed&&c.a.gate!=null&&!c.a.gate.locked&&LegalScreen.accepted(c.p)&&!SecureStorage.deviceLocked(c.a)&&c.pendingAction==null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&DirectCloudApi.cooldown(provider)==0;}
  void tryPandoraWake()throws Exception{
   int generation=wake.pending();if(generation==0)return;
   DirectCloudModel.Vehicle known=api.vehicles.get(device);if(known==null)return;
@@ -48,11 +48,11 @@ final class ExternalCloudSession implements AutoCloseable {
   if("Connected".equals(status)){wake.complete(generation);return;}
   if(!"Disconnected".equals(status)||!wakeAllowed())return;
   long reservation=reservePandoraWake();if(reservation<0){wake.complete(generation);return;}if(reservation==0)return;
-  boolean retain=false;
+  boolean retain=false;long attemptedAt=0;
   try{
    if(!wakeAllowed())return;
    // An interrupted POST may already have caused a paid wakeup. Keep its cooldown unless known not sent/rejected.
-   retain=true;
+   retain=true;attemptedAt=System.currentTimeMillis();
    PandoraWakePolicy.Outcome outcome=api.wakePandora(device);
    retain=PandoraWakePolicy.retainCooldown(outcome);
    if(PandoraWakePolicy.completes(outcome))wake.complete(generation);
@@ -60,7 +60,7 @@ final class ExternalCloudSession implements AutoCloseable {
    if(e.auth||e.limited){retain=false;if(e.auth)throw e;}
    else wake.complete(generation);
   }catch(Exception e){wake.complete(generation);}
-  finally{finishPandoraWake(reservation,retain);}
+  finally{finishPandoraWake(reservation,retain);if(retain){wakeObservationAfter=attemptedAt;initialPandoraReads=0;}}
  }
  void read(boolean confirming){if(!current()||busy)return;busy=true;readStarted=true;lastRead=SystemClock.elapsedRealtime();new Thread(()->{
   try{DirectCloudModel.Vehicle found=null;for(DirectCloudModel.Vehicle v:api.read())if(device.equals(v.id)){found=v;break;}DirectCloudModel.Vehicle result=found;
@@ -70,10 +70,11 @@ final class ExternalCloudSession implements AutoCloseable {
  },"external-read").start();}
  void next(boolean confirming){if(!current())return;c.ui.removeCallbacks(poll);if(confirming&&c.pendingAction!=null&&SystemClock.elapsedRealtime()+5000<c.pendingAction.deadline){c.ui.postDelayed(()->read(true),5000);return;}// A cold Pandora HTTP snapshot can still contain the last offline state.
   // Read only, at most three short follow-ups, then resume normal polling.
-  if("pandora".equals(provider)&&initialPandoraReads<3&&(latest==null||!"Connected".equals(latest.state.optString("connection_state")))){
+  if("pandora".equals(provider)&&wakeObservationAfter>0&&latest!=null&&"Connected".equals(latest.state.optString("connection_state"))&&DirectCloudModel.measuredAt(latest,"pandora","guard",0)>=wakeObservationAfter-1000&&DirectCloudModel.pandoraFresh(latest,System.currentTimeMillis()))wakeObservationAfter=0;
+  if("pandora".equals(provider)&&initialPandoraReads<3&&(wakeObservationAfter>0||latest==null||!"Connected".equals(latest.state.optString("connection_state")))){
    initialPandoraReads++;schedule(10000);return;
   }
-  if("pandora".equals(provider)&&wake.pending()!=0&&latest!=null&&"Disconnected".equals(latest.state.optString("connection_state"))&&wakeAllowed()){schedule(10000);return;}
+  if("pandora".equals(provider)&&wake.pending()!=0&&latest!=null&&"Disconnected".equals(latest.state.optString("connection_state"))&&c.a.resumed&&!c.blocked){schedule(30000);return;}
   schedule("pandora".equals(provider)&&streamReady?300000:"zont".equals(provider)||"starline".equals(provider)?300000:120000);}
  void command(String id,String key){if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}busy=true;c.ui.removeCallbacks(poll);
   CloudScreen.PendingAction pending=c.pendingAction;

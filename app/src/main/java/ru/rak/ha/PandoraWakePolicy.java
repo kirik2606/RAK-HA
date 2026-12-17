@@ -11,7 +11,7 @@ final class PandoraWakePolicy {
  static boolean completes(Outcome result){return result!=Outcome.SKIPPED;}
  static Outcome classify(Object status){
   if("success".equals(status))return Outcome.ACCEPTED;
-  if("error".equals(status)||"fail".equals(status)||"failure".equals(status))return Outcome.REJECTED;
+  if("error".equals(status)||"fail".equals(status)||"failed".equals(status)||"failure".equals(status))return Outcome.REJECTED;
   return Outcome.UNCERTAIN;
  }
 }
