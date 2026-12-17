@@ -36,6 +36,15 @@ final class RakOfflineVisualProbe {
     }
     static boolean click(View v,String label){if(v instanceof android.widget.Button&&label.contentEquals(((android.widget.Button)v).getText()))return v.performClick();if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(click(g.getChildAt(i),label))return true;}return false;}
     static boolean clickDialog(MainActivity a,String label){for(android.app.Dialog d:new java.util.ArrayList<>(a.dialogs))if(d.isShowing()&&click(d.getWindow().getDecorView(),label))return true;return false;}
+    static View described(View v,String label){
+        if(label.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View found=described(g.getChildAt(i),label);if(found!=null)return found;}}
+        return null;
+    }
+    static View dialogControl(MainActivity a,String label){
+        for(android.app.Dialog d:new java.util.ArrayList<>(a.dialogs))if(d.isShowing()){View v=described(d.getWindow().getDecorView(),label);if(v!=null)return v;}
+        return null;
+    }
     void safeFrame(MainActivity a){
         if(android.os.Build.VERSION.SDK_INT<35)return;
         require(a.bannerHost!=null&&a.bannerHost.getWidth()>0&&a.bannerHost.getHeight()>0);
@@ -76,6 +85,34 @@ final class RakOfflineVisualProbe {
                 require(a.scenarioButton!=null&&a.scenarioButton.getVisibility()==View.GONE);
             });
             instrumentation.waitForIdleSync();
+            ui("additional-button-editor",()->{
+                DemoSession.engine(false);DemoSession.load(a.cloud);a.cloud.render();
+                View editor=described(a.getWindow().getDecorView(),"Настройка кнопок управления");
+                require(editor!=null&&editor.performClick());
+                require(clickDialog(a,"Продлить автозапуск"));
+                require(clickDialog(a,"Открыть багажник"));
+                require(clickDialog(a,"Включить предпусковой подогреватель"));
+                View move=dialogControl(a,"Выше: Открыть багажник");
+                require(move!=null&&move.performClick());
+                require(clickDialog(a,"Сохранить"));
+                require(ExtraVehicleActions.selected(a.cloud).equals(java.util.Arrays.asList("trunk_open","autolaunch_extend","heater_on")));
+                require(!ExtraVehicleActions.enabled(a.cloud,"autolaunch_extend"));
+                require(ExtraVehicleActions.enabled(a.cloud,"trunk_open"));
+                android.widget.LinearLayout first=(android.widget.LinearLayout)a.cloud.actions.getChildAt(0);
+                android.widget.LinearLayout second=(android.widget.LinearLayout)a.cloud.actions.getChildAt(1);
+                android.widget.LinearLayout third=(android.widget.LinearLayout)a.cloud.actions.getChildAt(2);
+                require(first.getChildCount()==2&&second.getChildCount()==2&&third.getChildCount()==1);
+                require("Открыть багажник".contentEquals(((android.widget.Button)second.getChildAt(0)).getText()));
+                require(!second.getChildAt(1).isEnabled()&&second.getChildAt(1).getAlpha()<1f);
+                for(View tile:new View[]{second.getChildAt(0),second.getChildAt(1),third.getChildAt(0)}){
+                    android.widget.LinearLayout.LayoutParams lp=(android.widget.LinearLayout.LayoutParams)tile.getLayoutParams();
+                    require(lp.width==0&&lp.weight==1f);
+                }
+                DemoSession.engine(true);DemoSession.load(a.cloud);a.cloud.render();
+                require(ExtraVehicleActions.enabled(a.cloud,"autolaunch_extend"));
+                DemoSession.engine(false);DemoSession.load(a.cloud);
+                ExtraVehicleActions.demoSelection.clear();a.cloud.actionSignature="";a.cloud.render();
+            });
             ui("settings",()->{
                 a.settings();
                 require("settings".equals(a.page)&&a.root.getChildCount()>0);
