@@ -33,7 +33,7 @@ final class DirectCloudChecks {
   try{DirectCloudApi.starLoginResponse(new JSONObject("{\"state\":0,\"desc\":{\"captchaSid\":\"fixture\",\"captchaImg\":\"https://example.invalid/apiV3/captcha/fixture\"}}"));throw new AssertionError("foreign CAPTCHA accepted");}catch(DirectCloudApi.Failure expected){}
  }
  static void run()throws Exception{
-  pandoraAuthChecks();starlineAuthChecks();
+  pandoraAuthChecks();starlineAuthChecks();ProviderTransportChecks.run();
   ProviderConfig empty=ProviderConfig.parse("{}");require(empty.configured("starline")&&!empty.configured("zont")&&empty.configured("pandora"));
   ProviderConfig identity=ProviderConfig.parse("{\"STARLINE_APP_ID\":\"fixture-id\",\"STARLINE_APP_SECRET\":\"fixture-secret\",\"ZONT_CLIENT_EMAIL\":\"dev@example.invalid\"}");
   require(identity.configured("starline")&&identity.configured("zont")&&identity.value("STARLINE_APP_ID").isEmpty()&&identity.value("STARLINE_APP_SECRET").isEmpty());

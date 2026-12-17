@@ -26,7 +26,7 @@ final class DirectCloudApi implements AutoCloseable {
   JSONObject object()throws Failure{if(!(value instanceof JSONObject))throw new Failure("Неожиданный ответ сервиса",false,false);return (JSONObject)value;}
   JSONArray array()throws Failure{if(!(value instanceof JSONArray))throw new Failure("Неожиданный список устройств",false,false);return (JSONArray)value;}
  }
- final String provider;volatile Call active;volatile boolean closed;JSONObject credentials;final Map<String,DirectCloudModel.Vehicle> vehicles=new LinkedHashMap<>();
+ final String provider;volatile Call active;volatile boolean closed;JSONObject credentials;final Map<String,DirectCloudModel.Vehicle> vehicles=new java.util.concurrent.ConcurrentHashMap<>();final Map<String,PandoraStreamState> pandoraStates=new HashMap<>();
  final Map<String,Object> starlineControlCatalog=new HashMap<>();final Map<String,JSONObject> zontVoltageCache=new HashMap<>();long nextZontVoltage;final Map<String,Long> starlineControlCatalogUntil=new HashMap<>();
  static final long STARLINE_CONTROL_TTL_MS=21600000L,STARLINE_CONTROL_RETRY_MS=3600000L;
  DirectCloudApi(String provider,JSONObject credentials)throws JSONException{
@@ -239,9 +239,44 @@ final class DirectCloudApi implements AutoCloseable {
    updateZontVoltage(result);
   }else{
    JSONArray devices=pandoraDevices();JSONObject updates=pandoraUpdates(),stats=DirectCloudModel.object(updates,"stats"),times=DirectCloudModel.object(updates,"time");
-   for(int i=0;i<devices.length();i++){JSONObject raw=devices.optJSONObject(i);if(raw==null)continue;DirectCloudModel.Vehicle v=DirectCloudModel.pandora(raw,stats.optJSONObject(DirectCloudModel.id(raw.opt("id"))),times.optJSONObject(DirectCloudModel.id(raw.opt("id"))));if(v!=null)result.put(v.id,v);}
+   for(int i=0;i<devices.length();i++){JSONObject raw=devices.optJSONObject(i);if(raw==null)continue;DirectCloudModel.Vehicle v=seedPandora(raw,stats.optJSONObject(DirectCloudModel.id(raw.opt("id"))),times.optJSONObject(DirectCloudModel.id(raw.opt("id"))));if(v!=null)result.put(v.id,v);}
   }
-  vehicles.clear();vehicles.putAll(result);return new ArrayList<>(result.values());
+  vehicles.keySet().retainAll(result.keySet());vehicles.putAll(result);return new ArrayList<>(result.values());
+ }
+ synchronized DirectCloudModel.Vehicle seedPandora(JSONObject raw,JSONObject stats,JSONObject times)throws JSONException{
+  String id=DirectCloudModel.id(raw.opt("id"));
+  if(id.isEmpty()||!"alarm".equals(raw.opt("type")))return null;
+  PandoraStreamState state=pandoraStates.get(id);
+  if(state==null){state=new PandoraStreamState(raw);pandoraStates.put(id,state);}
+  state.seed(stats,times);return state.vehicle();
+ }
+ synchronized DirectCloudModel.Vehicle pushPandora(String selected,String message)throws JSONException{
+  PandoraStreamState state=pandoraStates.get(selected);if(closed||state==null)return null;
+  if(!state.accept(message))return null;
+  DirectCloudModel.Vehicle v=state.vehicle();if(v!=null)vehicles.put(selected,v);return v;
+ }
+ static JSONObject starAsyncPayload(JSONObject legacy)throws JSONException{
+  String type=legacy.getString("type");return DirectCloudModel.obj("type",type,"value",legacy.getInt(type));
+ }
+ static String starAsyncId(JSONObject reply,String device,JSONObject payload,String expected)throws Failure{
+  Object value=reply.opt("value");String id=reply.optString("cmd_id","");
+  if(!device.equals(DirectCloudModel.id(reply.opt("device_id")))||!payload.optString("type").equals(reply.opt("type"))||!(value instanceof Number)||((Number)value).doubleValue()!=payload.optInt("value",-1)||!id.matches("[A-Za-z0-9]{32}")||(expected!=null&&!expected.equals(id)))throw new Failure("StarLine: другая команда или неизвестный результат",false,false);
+  return id;
+ }
+ boolean starAsync(String device,JSONObject payload)throws Exception{
+  String path="v2/device/"+numericId(device)+"/async";long deadline=SystemClock.elapsedRealtime()+15000;
+  JSONObject reply=star(path,payload);String id=starAsyncId(reply,device,payload,null);
+  // A pre-existing command may be returned instead of a new dispatch.
+  long started=reply.optLong("time_start",0),serverNow=reply.optLong("now",0);
+  if(started<=0||serverNow<=0||serverNow-started>2||started-serverNow>2)return false;
+  for(int n=0;n<4;n++){
+   int status=reply.optInt("status",-1);
+   if(status==2)return true;
+   if(status!=1||n==3||closed||SystemClock.elapsedRealtime()+2500>=deadline||cooldown(provider)>0)return false;
+   Thread.sleep(2500);if(closed||SystemClock.elapsedRealtime()>=deadline)return false;
+   reply=star(path+"/"+id,null);starAsyncId(reply,device,payload,id);
+  }
+  return false;
  }
  /** The selected device must have been observed in this session. Acknowledgement isn't execution. */
  boolean send(String id,String action)throws Exception{
@@ -250,7 +285,7 @@ final class DirectCloudApi implements AutoCloseable {
   numericId(id);
   if(!DirectCloudModel.commandFresh(v,provider,System.currentTimeMillis()))throw new Failure("Данные автомобиля устарели",false,false);
   if("autolaunch_extend".equals(action)&&!DirectCloudModel.extendAllowed(v,System.currentTimeMillis()))throw new Failure("Автозапуск не активен",false,false);
-  if(DirectCloudModel.STARLINE.equals(provider)){if(!DirectCloudModel.starlineFresh(v.activity,System.currentTimeMillis()))throw new Failure("Данные StarLine устарели",false,false);JSONObject payload=DirectCloudModel.starlineCommand(v,action);renewStar();if(!DirectCloudModel.starlineFresh(v.activity,System.currentTimeMillis()))throw new Failure("Данные StarLine устарели",false,false);star("v1/device/"+id+"/set_param",payload);return true;}
+  if(DirectCloudModel.STARLINE.equals(provider)){if(!DirectCloudModel.starlineFresh(v.activity,System.currentTimeMillis()))throw new Failure("Данные StarLine устарели",false,false);JSONObject payload=DirectCloudModel.starlineCommand(v,action);renewStar();if(!DirectCloudModel.starlineFresh(v.activity,System.currentTimeMillis()))throw new Failure("Данные StarLine устарели",false,false);return starAsync(id,starAsyncPayload(payload));}
   if(DirectCloudModel.ZONT.equals(provider)){zont("set_io_port","autolaunch_extend".equals(action)?DirectCloudModel.zontExtension(v,System.currentTimeMillis()):action.startsWith("heater_")?DirectCloudModel.zontHeaterCommand(v,action):DirectCloudModel.zontCommand(id,action));return false; }
   JSONObject reply=request(url(PANDORA_API,"api/devices/command","access_token",secret(credentials,"token")),form("id",id,"command",String.valueOf(DirectCloudModel.pandoraCommand(action))),Collections.emptyMap()).object();
   JSONObject actions=reply.optJSONObject("action_result");return actions!=null&&"sent".equals(actions.opt(id));

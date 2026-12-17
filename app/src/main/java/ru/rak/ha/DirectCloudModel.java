@@ -40,14 +40,18 @@ final class DirectCloudModel {
  static void guardCommands(Set<String> s){s.add("guard_on");s.add("guard_off");}
  static void engineCommands(Set<String> s){s.add("autolaunch_on");s.add("autolaunch_off");}
  static long epochMillis(Object raw){Double seconds=numeric(raw,true);return seconds!=null&&seconds>0&&seconds<4102444800L&&seconds==Math.floor(seconds)?(long)(seconds*1000):0;}
- static boolean pandoraFresh(Vehicle v,long now){long at=v.state.optLong("provider_state_at",0);return at>0&&now>=at-30000&&now-at<=180000;}
+ static boolean pandoraFresh(Vehicle v,long now){long at=measuredAt(v,PANDORA,"guard",0);return at>0&&now>=at-30000&&now-at<=180000;}
  static boolean commandFresh(Vehicle v,String provider,long now){
   if(STARLINE.equals(provider))return starlineFresh(v.activity,now);
   if(PANDORA.equals(provider))return pandoraFresh(v,now);
   return true; // ZONT legacy IO does not report a measurement timestamp.
  }
  static long measuredAt(Vehicle v,String provider,String field,long received){
-  if(PANDORA.equals(provider)&&!"connection".equals(field))return v.state.optLong("provider_state_at",0);
+  if(PANDORA.equals(provider)&&!"connection".equals(field)){
+   JSONObject ages=v.state.optJSONObject("provider_field_at");
+   if(ages!=null){String raw=PandoraStreamState.rawField(field);return ages.optLong(raw,0);}
+   return v.state.optLong("provider_state_at",0);
+  }
   if(ZONT.equals(provider)&&"battery_voltage".equals(field))return v.state.optLong("provider_voltage_at",0);
   return received;
  }

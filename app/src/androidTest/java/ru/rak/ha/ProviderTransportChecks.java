@@ -1,0 +1,28 @@
+package ru.rak.ha;
+import org.json.JSONObject;
+final class ProviderTransportChecks {
+ static void require(boolean v){if(!v)throw new AssertionError("Provider transport");}
+ static void run()throws Exception{
+  JSONObject payload=DirectCloudApi.starAsyncPayload(new JSONObject("{\"type\":\"arm\",\"arm\":0}"));
+  require(payload.length()==2&&payload.getInt("value")==0);
+  String id="ABCDEFGHIJKLMNOPQRSTUVWXYZ123456";
+  JSONObject reply=new JSONObject().put("device_id","12").put("cmd_id",id).put("type","arm").put("value",0).put("status",1);
+  require(id.equals(DirectCloudApi.starAsyncId(reply,"12",payload,null)));
+  try{DirectCloudApi.starAsyncId(reply,"13",payload,null);throw new AssertionError("wrong device");}catch(DirectCloudApi.Failure expected){}
+  try{DirectCloudApi.starAsyncId(reply,"12",payload,"123456ABCDEFGHIJKLMNOPQRSTUVWXYZ");throw new AssertionError("wrong command ID");}catch(DirectCloudApi.Failure expected){}
+  reply.put("value",1);try{DirectCloudApi.starAsyncId(reply,"12",payload,null);throw new AssertionError("wrong action");}catch(DirectCloudApi.Failure expected){}
+  PandoraStreamState state=new PandoraStreamState(new JSONObject("{\"id\":12,\"type\":\"alarm\"}"));
+  state.seed(new JSONObject("{\"online\":0,\"state_utc\":1000,\"bit_state_1\":1,\"speed\":9}"),null);
+  require(state.accept("{\"type\":\"state\",\"data\":{\"dev_id\":12,\"online_mode\":1,\"state_utc\":1010,\"speed\":10}}"));
+  DirectCloudModel.Vehicle v=state.vehicle();
+  require("Connected".equals(v.state.opt("connection_state"))&&v.state.getDouble("speed")==10&&"SafeGuardOn".equals(v.state.opt("guard")));
+  require(DirectCloudModel.measuredAt(v,"pandora","guard",0)==1000000&&DirectCloudModel.measuredAt(v,"pandora","speed",0)==1010000);
+  require(!state.accept("{\"type\":\"state\",\"data\":{\"dev_id\":13,\"bit_state_1\":0,\"state_utc\":1020}}"));
+  state.accept("{\"type\":\"state\",\"data\":{\"dev_id\":12,\"bit_state_1\":0,\"state_utc\":999}}");
+  require("SafeGuardOn".equals(state.vehicle().state.opt("guard")));
+  state.seed(new JSONObject("{\"online\":1,\"state_utc\":1005,\"speed\":5}"),null);
+  require(state.vehicle().state.getDouble("speed")==10);
+  state.accept("{\"type\":\"point\",\"data\":{\"dev_id\":12,\"dtime\":1020,\"speed\":20,\"bit_state_1\":0}}");
+  require("SafeGuardOn".equals(state.vehicle().state.opt("guard"))&&state.vehicle().state.getDouble("speed")==20);
+ }
+}
