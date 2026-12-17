@@ -379,7 +379,12 @@ assert len(candidate_matrix) == 8
 assert 'RAK_EXTRA_ACTION_CANDIDATE:' in workflow
 assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert current["previous_apk"] in compatibility["releases"]
-assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
+if is_candidate:
+    assert re.fullmatch(r"[a-f0-9]{40}", compatibility["releases"][current["previous_apk"]]["apk_revision"])
+    assert "fromJSON(needs.release-needed.outputs.upgrade_previous)" in workflow
+    assert "tests/ci_upgrade_plan.py stage" in workflow
+else:
+    assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 if is_candidate:
     assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow

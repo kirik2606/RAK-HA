@@ -566,7 +566,8 @@
           "revision": "6fb2188f812fea06f7712879b40bc6a7d8bb1b82",
           "verification": "provider-contract reference; no live end-to-end claim"
         }
-      ]
+      ],
+      "apk_revision": "ad5a12eb658ab24cf6ef34b1e6db37bb56b7fd79"
     },
     "5.4.2-rc.1": {
       "version_code": 120,
@@ -936,7 +937,8 @@
           "revision": "ec5ae115e7598c8205781546cf0335134700e7d6",
           "verification": "Exact candidate pin, offline and HA gates; no real vehicle contacted."
         }
-      ]
+      ],
+      "apk_revision": "c64f7756eb12c7dc60f4c64e9570278ec323e813"
     },
     "5.4.2-rc.15": {
       "version_code": 134,
@@ -1101,7 +1103,8 @@
           "revision": "10fb8632d741a63f0cf830faec9821795ffa47bc",
           "verification": "Exact candidate pin, offline and HA gates; no real vehicle contacted."
         }
-      ]
+      ],
+      "apk_revision": "d4bacc80fdf3b92ad8ad11e19107f6cbe861f4af"
     }
   }
 }

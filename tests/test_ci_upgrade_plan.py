@@ -1,0 +1,67 @@
+import unittest
+
+from ci_upgrade_plan import FULL_HISTORY, select_baselines
+
+
+def entry(code, channel, previous=None):
+    return {"version_code": code, "channel": channel, "previous_apk": previous,
+            "apk_revision": "a" * 40}
+
+
+def release(version, draft=False):
+    return {"tag_name": "v" + version, "draft": draft, "prerelease": "-rc." in version,
+            "assets": [{"name": f"RAK-HA-v{version}.apk", "digest": "sha256:" + "b" * 64}]}
+
+
+class UpgradePlanChecks(unittest.TestCase):
+    def setUp(self):
+        self.registry = {"releases": {
+            "5.3.0": entry(1, "stable"),
+            "5.4.1": entry(2, "stable"),
+            "5.4.2-rc.1": entry(3, "prerelease", "5.4.1"),
+            "5.4.2-rc.14": entry(4, "prerelease", "5.4.2-rc.1"),
+            "5.4.2-rc.19": entry(5, "prerelease", "5.4.2-rc.14"),
+            "5.4.2-rc.20": entry(6, "prerelease", "5.4.2-rc.19"),
+        }}
+        self.published = [release(v) for v in self.registry["releases"]]
+
+    def versions(self, candidate, releases=None):
+        return [r["version"] for r in select_baselines(
+            self.registry, candidate, self.published if releases is None else releases)]
+
+    def test_only_latest_stable_and_rc(self):
+        self.assertEqual(self.versions("5.4.2-rc.20"), ["5.4.1", "5.4.2-rc.19"])
+        self.assertEqual(self.versions("5.4.2-rc.19"), ["5.4.1", "5.4.2-rc.14"])
+
+    def test_first_candidate_has_one_baseline(self):
+        self.assertEqual(self.versions("5.4.2-rc.1"), ["5.4.1"])
+
+    def test_draft_is_not_a_published_baseline(self):
+        self.registry["releases"]["5.4.2-rc.20"]["previous_apk"] = "5.4.2-rc.14"
+        published = [r for r in self.published if r["tag_name"] != "v5.4.2-rc.19"]
+        published.append(release("5.4.2-rc.19", draft=True))
+        self.assertEqual(self.versions("5.4.2-rc.20", published), ["5.4.1", "5.4.2-rc.14"])
+
+    def test_fail_closed_on_stale_registry_or_unpinned_apk(self):
+        self.registry["releases"]["5.4.2-rc.20"]["previous_apk"] = "5.4.2-rc.14"
+        with self.assertRaises(ValueError):
+            self.versions("5.4.2-rc.20")
+        self.registry["releases"]["5.4.2-rc.20"]["previous_apk"] = "5.4.2-rc.19"
+        del self.registry["releases"]["5.4.2-rc.19"]["apk_revision"]
+        with self.assertRaises(ValueError):
+            self.versions("5.4.2-rc.20")
+
+    def test_fail_closed_on_invalid_digest(self):
+        for r in self.published:
+            if r["tag_name"] == "v5.4.2-rc.19":
+                r["assets"][0]["digest"] = None
+        with self.assertRaises(ValueError):
+            self.versions("5.4.2-rc.20")
+
+    def test_stable_history_unchanged(self):
+        self.assertEqual(len(FULL_HISTORY), 16)
+        self.assertEqual(len(set(FULL_HISTORY)), 16)
+
+
+if __name__ == "__main__":
+    unittest.main()

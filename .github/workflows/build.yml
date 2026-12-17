@@ -24,6 +24,9 @@ jobs:
       publish: ${{ steps.release.outputs.publish }}
       scope: ${{ steps.scope.outputs.scope }}
       upgrade: ${{ steps.scope.outputs.upgrade }}
+      upgrade_previous: ${{ steps.upgrade_plan.outputs.previous }}
+      upgrade_mode: ${{ steps.upgrade_plan.outputs.mode }}
+      upgrade_baselines: ${{ steps.upgrade_plan.outputs.baselines }}
     steps:
       - name: Check release intent and existing version
         id: release
@@ -56,6 +59,13 @@ jobs:
           RAK_PUBLISH: ${{ steps.release.outputs.publish }}
           RAK_UPGRADE_PR: ${{ github.ref == 'refs/heads/dev/5.4.2-stable-candidate-parallel-ha' && 'true' || 'false' }}
         run: python3 tests/ci_scope.py
+      - name: Plan signed upgrades (stable history or two published RC baselines)
+        id: upgrade_plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAK_PUBLISH: ${{ steps.release.outputs.publish }}
+          RAK_UPGRADE: ${{ steps.scope.outputs.upgrade }}
+        run: python3 tests/ci_upgrade_plan.py plan
   build:
     # Owner authorized stable 5.4.1; all existing full release gates are mandatory.
     # Full CI, signed upgrade, same-run hashes, pinned signer and exact-head publication remain mandatory.
@@ -199,6 +209,7 @@ jobs:
           set -euo pipefail
           bash tests/test_gradle_ci.sh
           python3 tests/test_ci_scope.py
+          python3 tests/test_ci_upgrade_plan.py
           python3 tests/check_repository.py
           python3 tests/synthetic_press_log.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
@@ -322,6 +333,8 @@ jobs:
         if: needs.release-needed.outputs.upgrade == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          RAK_UPGRADE_MODE: ${{ needs.release-needed.outputs.upgrade_mode }}
+          RAK_UPGRADE_BASELINES: ${{ needs.release-needed.outputs.upgrade_baselines }}
         run: |
           set -euo pipefail
           upgrade="$RUNNER_TEMP/rak-build/upgrade"
@@ -329,6 +342,13 @@ jobs:
           mapfile -t probes < <(find app/build/outputs/apk/androidTest/release -name '*.apk' -type f)
           test "${#probes[@]}" -eq 1
           cp "${probes[0]}" "$upgrade/probe-unsigned.apk"
+          if [ "$RAK_UPGRADE_MODE" = 'candidate' ]; then
+            python3 tests/ci_upgrade_plan.py stage "$upgrade"
+            printf '%s\n' "$GITHUB_SHA" > "$upgrade/source-sha"
+            (cd "$upgrade"; sha256sum probe-unsigned.apk source-sha previous-*.apk previous-*.sha256 > SHA256SUMS)
+            exit 0
+          fi
+          test "$RAK_UPGRADE_MODE" = 'full'
           curl --fail --location --silent --show-error --output "$upgrade/previous.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.0/RAK-HA-v5.4.0.apk'
           # Verify the exact published stable 5.4.0 tag and GitHub's SHA-256 asset digest.
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.0" --jq .sha)" = '7366192a33b1ec09f685aaab5ef67cdc0449fbdf'
@@ -662,7 +682,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [29, 35, 36, '37.0']
-        previous: ['5.4.2-rc.14', '5.4.2-rc.13', '5.4.2-rc.11', '5.4.2-rc.10', '5.4.2-rc.9', '5.4.2-rc.8', '5.4.2-rc.7', '5.4.2-rc.6', '5.4.2-rc.5', '5.4.2-rc.4', '5.4.2-rc.3', '5.4.2-rc.2', '5.4.2-rc.1', '5.4.1', '5.4.0', '5.3.0']
+        previous: ${{ fromJSON(needs.release-needed.outputs.upgrade_previous) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -681,7 +701,10 @@ jobs:
           for kind in release upgrade; do
             (cd "$RUNNER_TEMP/rak-build/$kind"; sha256sum --check SHA256SUMS; test "$(cat source-sha)" = "$GITHUB_SHA")
           done
-          if [ "${{ matrix.previous }}" = '5.4.2-rc.14' ]; then
+          if [ "${{ needs.release-needed.outputs.upgrade_mode }}" = 'candidate' ]; then
+            (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check "previous-${{ matrix.previous }}.sha256")
+            cp "$RUNNER_TEMP/rak-build/upgrade/previous-${{ matrix.previous }}.apk" "$RUNNER_TEMP/rak-previous.apk"
+          elif [ "${{ matrix.previous }}" = '5.4.2-rc.14' ]; then
             (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous-rc14.sha256)
             cp "$RUNNER_TEMP/rak-build/upgrade/previous-rc14.apk" "$RUNNER_TEMP/rak-previous.apk"
           elif [ "${{ matrix.previous }}" = '5.4.2-rc.13' ]; then

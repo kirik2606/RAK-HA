@@ -16,11 +16,12 @@ adb install --no-incremental "$RUNNER_TEMP/rak-previous.apk"
 adb install --no-incremental "$RUNNER_TEMP/rak-probe.apk"
 candidate_version="$(grep -o "versionName '[^']*'" app/build.gradle | cut -d"'" -f2)"
 candidate_code="$(grep -o "versionCode [0-9]*" app/build.gradle | awk '{print $2}')"
+previous_code="$(python3 -c 'import json,sys; print(json.load(open("COMPATIBILITY.json"))["releases"][sys.argv[1]]["version_code"])' "${RAK_PREVIOUS_VERSION:-5.4.0}")"
 test -n "$candidate_version" && test -n "$candidate_code"
 probe() {
   local result
   stage="$1"
-  result="$(adb shell am instrument -w -e mode "$1" -e previous "${RAK_PREVIOUS_VERSION:-5.4.0}" -e candidate_version "$candidate_version" -e candidate_code "$candidate_code" ru.rak.ha.test/ru.rak.ha.RakUpgradeProbe)"
+  result="$(adb shell am instrument -w -e mode "$1" -e previous "${RAK_PREVIOUS_VERSION:-5.4.0}" -e previous_code "$previous_code" -e candidate_version "$candidate_version" -e candidate_code "$candidate_code" ru.rak.ha.test/ru.rak.ha.RakUpgradeProbe)"
   printf '%s\n' "$result"
   grep -q '^INSTRUMENTATION_RESULT: probe=PASS' <<< "$result"
   ! grep -q 'shortMsg=Process crashed' <<< "$result"
