@@ -364,8 +364,8 @@ for obsolete in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5", "1.0.6"):
 import json
 compatibility = json.loads((root / "COMPATIBILITY.json").read_text())
 assert compatibility["schema_version"] == 1
-is_candidate = "-rc." in version or current["channel"] == "candidate"
 current = compatibility["releases"][version]
+is_candidate = "-rc." in version or current["channel"] == "candidate"
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 assert current["android_api"] == ["29", "35", "36", "37.0"]
@@ -386,7 +386,7 @@ if is_candidate:
         assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
         assert "stable-review" in workflow and "RAK-HA-v5.4.2.apk" in workflow
         assert current["previous_apk"] == "5.4.2-rc.10"
-        assert current["rak_car"][0]["revision"] == "caa410d96a65c3ccf2dd7bffe16cd66e4dfb0646"
+        assert current["rak_car"][0]["revision"] == "10bdaf6ae823e4c1900610032c4120c27ee7b964"
         review_job = workflow.split("stable-review:", 1)[1]
         assert "upload-artifact" in review_job and "gh release create" not in review_job
     else:

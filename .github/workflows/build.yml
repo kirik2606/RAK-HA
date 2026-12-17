@@ -399,11 +399,11 @@ jobs:
           rc8_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.2-rc.8" | jq -er 'select(.prerelease and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.2-rc.8.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
           printf '%s  previous-rc8.apk\n' "${rc8_digest#sha256:}" > "$upgrade/previous-rc8.sha256"
           (cd "$upgrade"; sha256sum --check previous-rc8.sha256)
-                     curl --fail --location --silent --show-error --output "$upgrade/previous-rc10.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.2-rc.10/RAK-HA-v5.4.2-rc.10.apk'
-           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.2-rc.10" --jq .sha)" = '138da98cfeeefd2b2a2415a99595a3a94f6957d7'
-           printf '%s  previous-rc10.apk\n' 'b9739739eb4479fa0e3bde5b9cc43177af0989cbee9798afb05cf72aba567693' > "$upgrade/previous-rc10.sha256"
-           (cd "$upgrade"; sha256sum --check previous-rc10.sha256)
-curl --fail --location --silent --show-error --output "$upgrade/previous-rc9.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.2-rc.9/RAK-HA-v5.4.2-rc.9.apk'
+          curl --fail --location --silent --show-error --output "$upgrade/previous-rc10.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.2-rc.10/RAK-HA-v5.4.2-rc.10.apk'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.2-rc.10" --jq .sha)" = '138da98cfeeefd2b2a2415a99595a3a94f6957d7'
+          printf '%s  previous-rc10.apk\n' 'b9739739eb4479fa0e3bde5b9cc43177af0989cbee9798afb05cf72aba567693' > "$upgrade/previous-rc10.sha256"
+          (cd "$upgrade"; sha256sum --check previous-rc10.sha256)
+          curl --fail --location --silent --show-error --output "$upgrade/previous-rc9.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.2-rc.9/RAK-HA-v5.4.2-rc.9.apk'
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.2-rc.9" --jq .sha)" = 'e28a0cdab2ec9f14b2bc472eda21d0c7ce9b602f'
           rc9_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.2-rc.9" | jq -er 'select(.prerelease and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.2-rc.9.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
           printf '%s  previous-rc9.apk\n' "${rc9_digest#sha256:}" > "$upgrade/previous-rc9.sha256"
