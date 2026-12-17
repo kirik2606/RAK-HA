@@ -241,7 +241,9 @@ assert 'if(a.demo()||startupSeen)return;' in cloud and "RESUME_COVER_IDLE_MS=300
 snapshot = (java / "DashboardSnapshot.java").read_text()
 assert "c.dashboardSensor(e)" in snapshot and "values.keySet().retainAll(next.keySet())" in snapshot
 assert "c.states.put" not in snapshot and "c.entities.put" not in snapshot
-assert 'if(!ready||!"on".equals(stateOf("binary_sensor","connection")))' in cloud
+assert cloud.count('if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))') == 2
+assert 'dynamicCommand(commandGroup(KEYS[i]))==i&&manualClosedAction(i)' in cloud
+assert 'if(independent!=independentTecel()||!usableCommand(expected)' in cloud
 assert 'setFixedView(content)' in (java / "HistoryScreen.java").read_text()
 assert 'new ListView(a)' in (java / "HistoryScreen.java").read_text()
 assert '"Показать ещё' not in (java / "HistoryScreen.java").read_text()
