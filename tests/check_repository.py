@@ -366,22 +366,19 @@ assert current["android_api"] == ["29", "35", "36", "37.0"]
 for row in current["integration"]:
     assert re.fullmatch(r"[a-f0-9]{40}", row["revision"])
 expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
-actual_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})$", workflow)
-# A separately labelled, pinned development-only gateway check is not a
-# published compatibility promise. Keep the release matrix exact.
+actual_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})(?:\n            extra_candidate: true)?$", workflow)
 candidate_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})\n            extra_candidate: true$", workflow)
-assert candidate_matrix == [("35", "2.0.4rc5", "357778f06aedf2aa9459658707dae8cff9b87f43")]
-actual_matrix = [row for row in actual_matrix if row not in candidate_matrix]
+assert set(candidate_matrix) == {row for row in expected_matrix if row[1] == "2.0.4rc6"}
+assert len(candidate_matrix) == 4
 assert 'RAK_EXTRA_ACTION_CANDIDATE:' in workflow
-assert not set(candidate_matrix) & expected_matrix
 assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 if is_candidate:
-    assert "refs/heads/dev/5.4.2-rc.9-ux-polish" in workflow
+    assert "refs/heads/dev/5.4.2-rc.10-additional-actions" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
-    assert current["rak_car"][0]["version"] == "2.0.1-rc.10"
+    assert current["rak_car"][0]["version"] == "2.0.1-rc.11"
 else:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
@@ -591,3 +588,4 @@ assert "executeConfirmedCommand" not in widget_command.split("static boolean obs
 assert "resultSuccess?" in widgets and "Проверьте авто" in widgets
 
 assert "5.4.2-rc.8" in workflow and "previous-rc8.sha256" in workflow
+assert "5.4.2-rc.9" in workflow and "previous-rc9.sha256" in workflow
