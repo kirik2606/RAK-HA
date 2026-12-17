@@ -3,6 +3,12 @@ import org.json.JSONObject;
 final class ProviderTransportChecks {
  static void require(boolean v){if(!v)throw new AssertionError("Provider transport");}
  static void run()throws Exception{
+  require("AutolaunchProlongate".equals(TecelClient.manualTarget("autolaunch_extend")));
+  require("ParkingSearchOn".equals(TecelClient.manualTarget("search_on")));
+  require(TecelModel.extraCapability(new org.json.JSONArray("[\"TrunkClose\"]"),"TrunkClose"));
+  require(!TecelModel.extraCapability(new JSONObject("{\"TrunkClose\":{\"enabled\":true,\"allowed\":false}}"),"TrunkClose"));
+  require(!TecelModel.extraCapability(new JSONObject("{\"opaque\":{}}"),"TrunkClose"));
+  require(ExtraVehicleActions.IDS.length==18&&ExtraVehicleActions.LABELS.length==18&&ExtraVehicleActions.ICONS.length==18);
   JSONObject payload=DirectCloudApi.starAsyncPayload(new JSONObject("{\"type\":\"arm\",\"arm\":0}"));
   require(payload.length()==2&&payload.getInt("value")==0);
   String id="ABCDEFGHIJKLMNOPQRSTUVWXYZ123456";

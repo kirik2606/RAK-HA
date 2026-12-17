@@ -8,14 +8,14 @@ on:
         required: true
         default: false
   push:
-    branches: [main, rc/5.4.1, dev/5.4.1, dev/5.4.2-stable-candidate, dev/tecel-maintainer-guidance-2026-12-16]
+    branches: [main, rc/5.4.1, dev/5.4.1, dev/5.4.2-stable-candidate-tecel-actions, dev/tecel-maintainer-guidance-2026-12-16]
   pull_request:
 permissions:
   contents: read
 concurrency:
   group: rak-ci-${{ github.ref }}
   # Superseded candidate pushes are stale; stable release runs remain protected.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev/5.4.2-stable-candidate') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev/5.4.2-stable-candidate-tecel-actions') }}
 jobs:
   release-needed:
     runs-on: ubuntu-latest
@@ -54,7 +54,7 @@ jobs:
         id: scope
         env:
           RAK_PUBLISH: ${{ steps.release.outputs.publish }}
-          RAK_UPGRADE_PR: ${{ github.ref == 'refs/heads/dev/5.4.2-stable-candidate' && 'true' || 'false' }}
+          RAK_UPGRADE_PR: ${{ github.ref == 'refs/heads/dev/5.4.2-stable-candidate-tecel-actions' && 'true' || 'false' }}
         run: python3 tests/ci_scope.py
   build:
     # Owner authorized stable 5.4.1; all existing full release gates are mandatory.
@@ -113,7 +113,7 @@ jobs:
   tecel-candidate:
     name: Publish signed RC13 all-source command telemetry prerelease
     needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/dev/5.4.2-stable-candidate' && github.event_name == 'push' && needs.release-needed.outputs.scope == 'full'
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/dev/5.4.2-stable-candidate-tecel-actions' && github.event_name == 'push' && needs.release-needed.outputs.scope == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -147,35 +147,35 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-candidate-aligned.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.2-rc.14.apk "$RUNNER_TEMP/rak-candidate-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.2-rc.15.apk "$RUNNER_TEMP/rak-candidate-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2-rc.14.apk | tee "$RUNNER_TEMP/rak-candidate-cert.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2-rc.15.apk | tee "$RUNNER_TEMP/rak-candidate-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-candidate-cert.txt"
-          cp docs/RELEASE_5.4.2-rc.14.md RAK-HA-v5.4.2-rc.14.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.14-licenses.md" RAK-HA-v5.4.2-rc.14-licenses.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.14-sbom.json" RAK-HA-v5.4.2-rc.14-sbom.json
-          sha256sum RAK-HA-v5.4.2-rc.14.apk RAK-HA-v5.4.2-rc.14.md RAK-HA-v5.4.2-rc.14-licenses.md RAK-HA-v5.4.2-rc.14-sbom.json > RAK-HA-v5.4.2-rc.14-SHA256SUMS
+          cp docs/RELEASE_5.4.2-rc.15.md RAK-HA-v5.4.2-rc.15.md
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.15-licenses.md" RAK-HA-v5.4.2-rc.15-licenses.md
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.15-sbom.json" RAK-HA-v5.4.2-rc.15-sbom.json
+          sha256sum RAK-HA-v5.4.2-rc.15.apk RAK-HA-v5.4.2-rc.15.md RAK-HA-v5.4.2-rc.15-licenses.md RAK-HA-v5.4.2-rc.15-sbom.json > RAK-HA-v5.4.2-rc.15-SHA256SUMS
       - name: Publish immutable GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-stable-candidate" --jq .object.sha)" = "$GITHUB_SHA"
-          if gh release view v5.4.2-rc.14 >/dev/null 2>&1; then
-            echo '::error::v5.4.2-rc.14 already exists. Publish corrections as a new RC version; do not overwrite assets.'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-stable-candidate-tecel-actions" --jq .object.sha)" = "$GITHUB_SHA"
+          if gh release view v5.4.2-rc.15 >/dev/null 2>&1; then
+            echo '::error::v5.4.2-rc.15 already exists. Publish corrections as a new RC version; do not overwrite assets.'
             exit 1
           fi
           # Wait for the two exact, validated installable server releases; no older tag substitution.
           for attempt in $(seq 1 60); do
-            if gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null && gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.16 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null; then break; fi
+            if gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc7 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc7.zip")' >/dev/null && gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.17 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null; then break; fi
             sleep 10
           done
-          test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.4rc6 --jq .sha)" = '304c5f64613ff6e981e94839b1d0e2b5944febd6'
-          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.1-rc.16 --jq .sha)" = 'ec5ae115e7598c8205781546cf0335134700e7d6'
-          gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null
-          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.16 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-stable-candidate" --jq .object.sha)" = "$GITHUB_SHA"
-          gh release create v5.4.2-rc.14 RAK-HA-v5.4.2-rc.14.apk RAK-HA-v5.4.2-rc.14.md RAK-HA-v5.4.2-rc.14-licenses.md RAK-HA-v5.4.2-rc.14-sbom.json RAK-HA-v5.4.2-rc.14-SHA256SUMS --title 'RAK HA v5.4.2-rc.14' --notes-file docs/RELEASE_5.4.2-rc.14.md --target "$GITHUB_SHA" --prerelease --latest=false
+          test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.4rc7 --jq .sha)" = '5b8e2b7fc916a9a77a8c28e11c49fa9bcd15dd5c'
+          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.1-rc.17 --jq .sha)" = '369ad1f40d92b462a01fdccaa69d07ed27143dd8'
+          gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc7 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc7.zip")' >/dev/null
+          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.17 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-stable-candidate-tecel-actions" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create v5.4.2-rc.15 RAK-HA-v5.4.2-rc.15.apk RAK-HA-v5.4.2-rc.15.md RAK-HA-v5.4.2-rc.15-licenses.md RAK-HA-v5.4.2-rc.15-sbom.json RAK-HA-v5.4.2-rc.15-SHA256SUMS --title 'RAK HA v5.4.2-rc.15' --notes-file docs/RELEASE_5.4.2-rc.15.md --target "$GITHUB_SHA" --prerelease --latest=false
 
   safety-and-lint:
     needs: release-needed
@@ -216,7 +216,7 @@ jobs:
         if: needs.release-needed.outputs.scope != 'docs'
         run: bash tests/prepare_android_route_fixture.sh
       - name: Generate distribution configuration for trusted stable or Tecel candidate
-        if: github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.1' && needs.release-needed.outputs.publish == 'true' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate')
+        if: github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.1' && needs.release-needed.outputs.publish == 'true' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate-tecel-actions')
         env:
           ZONT_CLIENT_EMAIL: ${{ secrets.ZONT_CLIENT_EMAIL }}
         run: python3 tests/generate_provider_config.py app/src/release/assets/rak_provider_config.json
@@ -272,7 +272,7 @@ jobs:
           assert bom["metadata"]["component"]["version"] == version
           assert "REVIEW REQUIRED" not in report.read_text()
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
-              if "${{ needs.release-needed.outputs.publish }}" == "true" or "${{ github.ref }}" == "refs/heads/dev/5.4.2-stable-candidate":
+              if "${{ needs.release-needed.outputs.publish }}" == "true" or "${{ github.ref }}" == "refs/heads/dev/5.4.2-stable-candidate-tecel-actions":
                   identity = json.loads(apk.read("assets/rak_provider_config.json"))
                   assert set(identity) == {"ZONT_CLIENT_EMAIL"} and all(identity.values())
               assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
@@ -473,7 +473,7 @@ jobs:
             exit 1
           fi
   dependency-review:
-    if: github.event_name == 'pull_request' || (github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.1' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate'))
+    if: github.event_name == 'pull_request' || (github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.1' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate-tecel-actions'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -482,7 +482,7 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
-          base-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.ref == 'refs/heads/dev/5.4.2-stable-candidate' && 'v5.4.1' || '2b3de1048d6e99d8ec8583bad8ac39d4c75c376e') }}
+          base-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.ref == 'refs/heads/dev/5.4.2-stable-candidate-tecel-actions' && 'v5.4.1' || '2b3de1048d6e99d8ec8583bad8ac39d4c75c376e') }}
           head-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
   dependency-graph:
     if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -551,6 +551,22 @@ jobs:
           - api: '37.0'
             server: '2.0.4rc6'
             revision: 304c5f64613ff6e981e94839b1d0e2b5944febd6
+            extra_candidate: true
+          - api: 29
+            server: '2.0.4rc7'
+            revision: 5b8e2b7fc916a9a77a8c28e11c49fa9bcd15dd5c
+            extra_candidate: true
+          - api: 35
+            server: '2.0.4rc7'
+            revision: 5b8e2b7fc916a9a77a8c28e11c49fa9bcd15dd5c
+            extra_candidate: true
+          - api: 36
+            server: '2.0.4rc7'
+            revision: 5b8e2b7fc916a9a77a8c28e11c49fa9bcd15dd5c
+            extra_candidate: true
+          - api: '37.0'
+            server: '2.0.4rc7'
+            revision: 5b8e2b7fc916a9a77a8c28e11c49fa9bcd15dd5c
             extra_candidate: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -634,7 +650,7 @@ jobs:
       github.repository == 'kirik2606/RAK-HA' &&
       github.event_name != 'pull_request' &&
       ((github.ref == 'refs/heads/rc/5.4.1' && needs.release-needed.outputs.publish == 'true') ||
-       (github.ref == 'refs/heads/dev/5.4.2-stable-candidate' && needs.release-needed.outputs.upgrade == 'true'))
+       (github.ref == 'refs/heads/dev/5.4.2-stable-candidate-tecel-actions' && needs.release-needed.outputs.upgrade == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:

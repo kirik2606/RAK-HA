@@ -368,8 +368,8 @@ for row in current["integration"]:
 expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
 actual_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})(?:\n            extra_candidate: true)?$", workflow)
 candidate_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})\n            extra_candidate: true$", workflow)
-assert set(candidate_matrix) == {row for row in expected_matrix if row[1] == "2.0.4rc6"}
-assert len(candidate_matrix) == 4
+assert set(candidate_matrix) == {row for row in expected_matrix if row[1] in {"2.0.4rc6", "2.0.4rc7"}}
+assert len(candidate_matrix) == 8
 assert 'RAK_EXTRA_ACTION_CANDIDATE:' in workflow
 assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert current["previous_apk"] in compatibility["releases"]
@@ -378,7 +378,7 @@ if is_candidate:
     assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
-    assert current["rak_car"][0]["version"] == "2.0.1-rc.16"
+    assert current["rak_car"][0]["version"] == "2.0.1-rc.17"
 else:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
