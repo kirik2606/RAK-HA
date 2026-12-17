@@ -391,3 +391,9 @@ Owner-approved migration: see [docs/TECEL_API_CONTRACT.md](docs/TECEL_API_CONTRA
 - Команда: явное подтверждение, прежняя авторизация, ожидание, один итог. Новое наблюдение не является доказательством физического выполнения. Тайм-аут/неопределённость не повторяют команду. Прерванное ожидание оставляет только локальную профильную отметку UI, не очередь отправки. Виджеты HA читают только через исходную авторизованную сессию; не продлевать право отправки.
 - Уведомления APK — не более одного на готовую версию; разрешение запрашивается отдельным действием. Сохранять пользовательские настройки, договорённости по безопасности и семантику источников.
 - Перед новым RC проверять полный путь по docs/PLAN_5.4.2-rc.9.md и регрессии уведомлений. Не считать CI физической проверкой телефона.
+
+## 5.4.2 stable candidate
+
+- The signed APK is built with stable versionName 5.4.2 and versionCode 130, but is distributed only as a seven-day GitHub Actions artifact for owner acceptance. No tag or GitHub Release is created by this candidate branch.
+- Stable v5.4.2 may be published only after the owner tests this exact signed candidate on a phone, confirms upgrade from RC10, and the matching stable Home Assistant integration releases are available.
+- RAK Car Integration 2.0.1 candidate fixes Pandora offline-to-online stream recovery and uses StarLine's documented controls library. Its CI package is separate from the Android APK.
