@@ -134,10 +134,16 @@ assert "HERO_ALTERNATES" in cloud and "for(int i=0;i<HERO_COUNT;i++)" in cloud
 assert "new CenteredGlyph(icon,a.dp(8))" in buttons
 assert "setIncludeFontPadding(false)" in buttons and "Gravity.CENTER" in buttons
 assert "fm.ascent=Math.min(original.ascent,t)" in buttons and "fm.descent=Math.max(original.descent,b)" in buttons
-# Read-only inventory excludes internal metrics without changing command paths.
+# Read-only inventory is presentation-filtered without changing command paths.
 assert 'HERO_DEFAULTS={"battery_voltage","fuel_level","odometer","temperature","gsm_level","engine_temperature"}' in cloud
 assert 'HERO_ALTERNATES={"outside_temperature","speed"}' in cloud
-assert 'belongs(e)&&("rak_v1".equals(e.optString("platform"))||m==null||!"6".equals(m[2]))&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."))' in cloud
+assert 'boolean dashboardSensor(JSONObject e){return slotSensor(e);}' in cloud
+visibility = (java / "SensorVisibility.java").read_text()
+assert 'if(RakSensorCatalog.extra(id))return false;' in visibility
+assert '"latitude","longitude"' in visibility and '"gps","alarm"' in visibility
+assert 'shown.contains(id)||defaultVisible(id)' in visibility
+assert 'SensorVisibility.visible(p,visibilityPref(),id)' in cloud
+assert 'SensorVisibility.choose(' in cloud and 'SensorVisibility.choose(' in (java / "ArchivedSensorSettings.java").read_text()
 assert 'case 6:return 8;default:return 7;' in cloud
 assert 'Integer.parseInt(m[2])<=5' not in cloud
 assert 'boolean slotSensor(JSONObject e)' in cloud and 'return belongs(e)&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."))' in cloud
