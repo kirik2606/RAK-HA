@@ -173,6 +173,12 @@ final class DirectCloudApi implements AutoCloseable {
   return PandoraAuth.login((path,body,headers)->request(url(PANDORA_API,path),body,headers).object(),username,password);
  }
  JSONArray pandoraDevices()throws Exception{return request(url(PANDORA_API,"api/devices","access_token",secret(credentials,"token")),null,Collections.emptyMap()).array();}
+ void wakePandora(String id)throws Exception{
+  DirectCloudModel.Vehicle known=vehicles.get(id);
+  if(!DirectCloudModel.PANDORA.equals(provider)||known==null||!"Disconnected".equals(known.state.optString("connection_state")))return;
+  JSONObject reply=request(url(PANDORA_API,"api/devices/wakeup","access_token",secret(credentials,"token")),form("id",numericId(id)),Collections.emptyMap()).object();
+  if(!"success".equals(reply.opt("status")))throw new Failure("Запрос подключения Pandora не подтверждён",false,false);
+ }
  JSONObject pandoraUpdates()throws Exception{return request(url(PANDORA_API,"api/updates","ts","-1","access_token",secret(credentials,"token")),null,Collections.emptyMap()).object();}
  JSONObject withStarlineControlCatalog(JSONObject raw)throws Exception{
   String id=DirectCloudModel.id(raw.opt("device_id"));

@@ -1,5 +1,10 @@
 # История версий
 
+## 5.4.2-rc.11
+
+- Pandora: wakeup on foreground/manual refresh for explicitly offline selected vehicle, persisted five-minute cooldown; no optimistic online status.
+- Foreground reconnect, StarLine model control catalog, sensor filtering, door labels, action order visibility.
+
 ## 5.4.2 stable candidate · UX and connectivity fixes
 
 - При возврате в приложение после обновления/фона активная HA, Tecel или облачная сессия теперь немедленно проверяется и обновляется; неработающая сессия пересоздаётся без повторной отправки команд.

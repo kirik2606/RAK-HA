@@ -8,14 +8,14 @@ on:
         required: true
         default: false
   push:
-    branches: [main, rc/5.4.1, rc/5.4.2, dev/5.4.1, dev/5.4.2-rc.10-additional-actions, dev/5.4.2-stable-candidate, dev/tecel-maintainer-guidance-2026-12-16]
+    branches: [main, rc/5.4.1, dev/5.4.1, dev/5.4.2-stable-candidate, dev/tecel-maintainer-guidance-2026-12-16]
   pull_request:
 permissions:
   contents: read
 concurrency:
   group: rak-ci-${{ github.ref }}
   # Superseded candidate pushes are stale; stable release runs remain protected.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/dev/5.4.2-rc.10-additional-actions' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate')) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev/5.4.2-stable-candidate') }}
 jobs:
   release-needed:
     runs-on: ubuntu-latest
@@ -31,16 +31,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_REPOSITORY" != 'kirik2606/RAK-HA' ] || [[ "$GITHUB_REF" != 'refs/heads/rc/5.4.1' && "$GITHUB_REF" != 'refs/heads/rc/5.4.2' ]] || [[ "$GITHUB_EVENT_NAME" != push && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+          if [ "$GITHUB_REPOSITORY" != 'kirik2606/RAK-HA' ] || [ "$GITHUB_REF" != 'refs/heads/rc/5.4.1' ] || [[ "$GITHUB_EVENT_NAME" != push && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
             echo 'publish=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          version="${GITHUB_REF##*/}"
-          tag="v$version"
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
-          if grep -Fxq "$tag" <<< "$tags"; then
+          if grep -Fxq 'v5.4.1' <<< "$tags"; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "Release $tag already exists; no signing or publication will be performed."
+            echo "Release v5.4.1 already exists; no signing or publication will be performed."
           else
             # Every new revision of the explicitly designated first-party release
             # branch must pass the full gates again. PRs and main cannot publish.
@@ -56,13 +54,13 @@ jobs:
         id: scope
         env:
           RAK_PUBLISH: ${{ steps.release.outputs.publish }}
-          RAK_UPGRADE_PR: ${{ (github.ref == 'refs/heads/dev/5.4.2-rc.10-additional-actions' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate') && 'true' || 'false' }}
+          RAK_UPGRADE_PR: ${{ github.ref == 'refs/heads/dev/5.4.2-stable-candidate' && 'true' || 'false' }}
         run: python3 tests/ci_scope.py
   build:
-    # Stable release branch only. 5.4.2 is created after owner acceptance of its signed candidate.
+    # Owner authorized stable 5.4.1; all existing full release gates are mandatory.
     # Full CI, signed upgrade, same-run hashes, pinned signer and exact-head publication remain mandatory.
     needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
-    if: github.repository == 'kirik2606/RAK-HA' && (github.ref == 'refs/heads/rc/5.4.1' || github.ref == 'refs/heads/rc/5.4.2') && github.event_name != 'pull_request' && needs.release-needed.outputs.publish == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true))
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/rc/5.4.1' && github.event_name != 'pull_request' && needs.release-needed.outputs.publish == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true))
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -81,8 +79,7 @@ jobs:
           cd "$RUNNER_TEMP/rak-build/release"
           sha256sum --check SHA256SUMS
           test "$(cat source-sha)" = "$GITHUB_SHA"
-          version="$(grep -o "versionName '[^']*'" app/build.gradle | cut -d"'" -f2)"
-           cp "RAK-HA-v${version}-licenses.md" "RAK-HA-v${version}-sbom.json" "$GITHUB_WORKSPACE/"
+          cp RAK-HA-v5.4.1-licenses.md RAK-HA-v5.4.1-sbom.json "$GITHUB_WORKSPACE/"
           if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           fi
@@ -98,39 +95,25 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-aligned.apk"
-          version="$(grep -o "versionName '[^']*'" app/build.gradle | cut -d"'" -f2)"
-           "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out "RAK-HA-v${version}.apk" "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.1.apk "$RUNNER_TEMP/rak-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "RAK-HA-v${version}.apk" | tee "$RUNNER_TEMP/rak-cert.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.1.apk | tee "$RUNNER_TEMP/rak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
       - name: Publish signed APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="$(grep -o "versionName '[^']*'" app/build.gradle | cut -d"'" -f2)"
-          tag="v$version"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/$version" --jq .object.sha)" = "$GITHUB_SHA"
-          if [ "$version" = "5.4.1" ]; then
-            server_sha="$(jq -er '.releases["5.4.1"].integration[0].revision' COMPATIBILITY.json)"
-            test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.1 --jq .sha)" = "$server_sha"
-            gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.1 | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_ha-2.0.1.zip")' >/dev/null
-          else
-            integration_version="$(jq -er --arg v "$version" '.releases[$v].integration[-1].version' COMPATIBILITY.json)"
-            integration_sha="$(jq -er --arg v "$version" '.releases[$v].integration[-1].revision' COMPATIBILITY.json)"
-            car_version="$(jq -er --arg v "$version" '.releases[$v].rak_car[0].version' COMPATIBILITY.json)"
-            car_sha="$(jq -er --arg v "$version" '.releases[$v].rak_car[0].revision' COMPATIBILITY.json)"
-            [[ "$integration_version" != *rc* && "$car_version" != *rc* ]]
-            test "$(gh api "repos/kirik2606/RAK-HA-Integration/commits/v$integration_version" --jq .sha)" = "$integration_sha"
-            test "$(gh api "repos/kirik2606/RAK-Car-Integration/commits/v$car_version" --jq .sha)" = "$car_sha"
-            gh api "repos/kirik2606/RAK-HA-Integration/releases/tags/v$integration_version" | jq -e --arg asset "rak_ha-$integration_version.zip" '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == $asset)' >/dev/null
-            gh api "repos/kirik2606/RAK-Car-Integration/releases/tags/v$car_version" | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
-          fi
-          gh release create "$tag" "RAK-HA-$tag.apk" "RAK-HA-$tag-licenses.md" "RAK-HA-$tag-sbom.json" --title "RAK HA $tag" --notes-file "docs/RELEASE_$version.md" --target "$GITHUB_SHA" --latest=true
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/5.4.1" --jq .object.sha)" = "$GITHUB_SHA"
+          # Only publish the APK for the already published, exact tested server commit.
+          server_sha="$(jq -er '.releases["5.4.1"].integration[0].revision' COMPATIBILITY.json)"
+          test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.1 --jq .sha)" = "$server_sha"
+          gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.1 | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_ha-2.0.1.zip")' >/dev/null
+          gh release create v5.4.1 RAK-HA-v5.4.1.apk RAK-HA-v5.4.1-licenses.md RAK-HA-v5.4.1-sbom.json --title 'RAK HA v5.4.1' --notes-file docs/RELEASE_5.4.1.md --target "$GITHUB_SHA" --latest=true
   tecel-candidate:
-    name: Publish signed RC10 additional actions prerelease
+    name: Publish signed RC11 Pandora wakeup and UX prerelease
     needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/dev/5.4.2-rc.10-additional-actions' && github.event_name == 'push' && needs.release-needed.outputs.scope == 'full'
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/dev/5.4.2-stable-candidate' && github.event_name == 'push' && needs.release-needed.outputs.scope == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -164,35 +147,35 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-candidate-aligned.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.2-rc.10.apk "$RUNNER_TEMP/rak-candidate-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.2-rc.11.apk "$RUNNER_TEMP/rak-candidate-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2-rc.10.apk | tee "$RUNNER_TEMP/rak-candidate-cert.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2-rc.11.apk | tee "$RUNNER_TEMP/rak-candidate-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-candidate-cert.txt"
-          cp docs/RELEASE_5.4.2-rc.10.md RAK-HA-v5.4.2-rc.10.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.10-licenses.md" RAK-HA-v5.4.2-rc.10-licenses.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.10-sbom.json" RAK-HA-v5.4.2-rc.10-sbom.json
-          sha256sum RAK-HA-v5.4.2-rc.10.apk RAK-HA-v5.4.2-rc.10.md RAK-HA-v5.4.2-rc.10-licenses.md RAK-HA-v5.4.2-rc.10-sbom.json > RAK-HA-v5.4.2-rc.10-SHA256SUMS
+          cp docs/RELEASE_5.4.2-rc.11.md RAK-HA-v5.4.2-rc.11.md
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.11-licenses.md" RAK-HA-v5.4.2-rc.11-licenses.md
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.11-sbom.json" RAK-HA-v5.4.2-rc.11-sbom.json
+          sha256sum RAK-HA-v5.4.2-rc.11.apk RAK-HA-v5.4.2-rc.11.md RAK-HA-v5.4.2-rc.11-licenses.md RAK-HA-v5.4.2-rc.11-sbom.json > RAK-HA-v5.4.2-rc.11-SHA256SUMS
       - name: Publish immutable GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-rc.10-additional-actions" --jq .object.sha)" = "$GITHUB_SHA"
-          if gh release view v5.4.2-rc.10 >/dev/null 2>&1; then
-            echo '::error::v5.4.2-rc.10 already exists. Publish corrections as a new RC version; do not overwrite assets.'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-stable-candidate" --jq .object.sha)" = "$GITHUB_SHA"
+          if gh release view v5.4.2-rc.11 >/dev/null 2>&1; then
+            echo '::error::v5.4.2-rc.11 already exists. Publish corrections as a new RC version; do not overwrite assets.'
             exit 1
           fi
           # Wait for the two exact, validated installable server releases; no older tag substitution.
           for attempt in $(seq 1 60); do
-            if gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null && gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.11 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null; then break; fi
+            if gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null && gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.12 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null; then break; fi
             sleep 10
           done
           test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.4rc6 --jq .sha)" = '304c5f64613ff6e981e94839b1d0e2b5944febd6'
-          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.1-rc.11 --jq .sha)" = '10bdaf6ae823e4c1900610032c4120c27ee7b964'
+          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.1-rc.12 --jq .sha)" = 'c413664104ebc8dcab7fe2136a9deb298b207da7'
           gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null
-          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.11 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-rc.10-additional-actions" --jq .object.sha)" = "$GITHUB_SHA"
-          gh release create v5.4.2-rc.10 RAK-HA-v5.4.2-rc.10.apk RAK-HA-v5.4.2-rc.10.md RAK-HA-v5.4.2-rc.10-licenses.md RAK-HA-v5.4.2-rc.10-sbom.json RAK-HA-v5.4.2-rc.10-SHA256SUMS --title 'RAK HA v5.4.2-rc.10' --notes-file docs/RELEASE_5.4.2-rc.10.md --target "$GITHUB_SHA" --prerelease --latest=false
+          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.12 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-stable-candidate" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create v5.4.2-rc.11 RAK-HA-v5.4.2-rc.11.apk RAK-HA-v5.4.2-rc.11.md RAK-HA-v5.4.2-rc.11-licenses.md RAK-HA-v5.4.2-rc.11-sbom.json RAK-HA-v5.4.2-rc.11-SHA256SUMS --title 'RAK HA v5.4.2-rc.11' --notes-file docs/RELEASE_5.4.2-rc.11.md --target "$GITHUB_SHA" --prerelease --latest=false
 
   safety-and-lint:
     needs: release-needed
@@ -233,7 +216,7 @@ jobs:
         if: needs.release-needed.outputs.scope != 'docs'
         run: bash tests/prepare_android_route_fixture.sh
       - name: Generate distribution configuration for trusted stable or Tecel candidate
-        if: github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (((github.ref == 'refs/heads/rc/5.4.1' || github.ref == 'refs/heads/rc/5.4.2') && needs.release-needed.outputs.publish == 'true') || github.ref == 'refs/heads/dev/5.4.2-rc.10-additional-actions' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate')
+        if: github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.1' && needs.release-needed.outputs.publish == 'true' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate')
         env:
           ZONT_CLIENT_EMAIL: ${{ secrets.ZONT_CLIENT_EMAIL }}
         run: python3 tests/generate_provider_config.py app/src/release/assets/rak_provider_config.json
@@ -289,7 +272,7 @@ jobs:
           assert bom["metadata"]["component"]["version"] == version
           assert "REVIEW REQUIRED" not in report.read_text()
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
-              if "${{ needs.release-needed.outputs.publish }}" == "true" or "${{ github.ref }}" == "refs/heads/dev/5.4.2-rc.10-additional-actions" or "${{ github.ref }}" == "refs/heads/dev/5.4.2-stable-candidate":
+              if "${{ needs.release-needed.outputs.publish }}" == "true" or "${{ github.ref }}" == "refs/heads/dev/5.4.2-stable-candidate":
                   identity = json.loads(apk.read("assets/rak_provider_config.json"))
                   assert set(identity) == {"ZONT_CLIENT_EMAIL"} and all(identity.values())
               assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
@@ -401,7 +384,8 @@ jobs:
           (cd "$upgrade"; sha256sum --check previous-rc8.sha256)
           curl --fail --location --silent --show-error --output "$upgrade/previous-rc10.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.2-rc.10/RAK-HA-v5.4.2-rc.10.apk'
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.2-rc.10" --jq .sha)" = '138da98cfeeefd2b2a2415a99595a3a94f6957d7'
-          printf '%s  previous-rc10.apk\n' 'b9739739eb4479fa0e3bde5b9cc43177af0989cbee9798afb05cf72aba567693' > "$upgrade/previous-rc10.sha256"
+          rc10_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.2-rc.10" | jq -er 'select(.prerelease and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.2-rc.10.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
+          printf '%s  previous-rc10.apk\n' "${rc10_digest#sha256:}" > "$upgrade/previous-rc10.sha256"
           (cd "$upgrade"; sha256sum --check previous-rc10.sha256)
           curl --fail --location --silent --show-error --output "$upgrade/previous-rc9.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.2-rc.9/RAK-HA-v5.4.2-rc.9.apk'
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.2-rc.9" --jq .sha)" = 'e28a0cdab2ec9f14b2bc472eda21d0c7ce9b602f'
@@ -479,7 +463,7 @@ jobs:
             exit 1
           fi
   dependency-review:
-    if: github.event_name == 'pull_request' || (github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.1' || github.ref == 'refs/heads/rc/5.4.2' || github.ref == 'refs/heads/dev/5.4.2-rc.10-additional-actions' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate'))
+    if: github.event_name == 'pull_request' || (github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.1' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -488,7 +472,7 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
-          base-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || ((github.ref == 'refs/heads/dev/5.4.2-rc.10-additional-actions' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate' || github.ref == 'refs/heads/rc/5.4.2') && 'v5.4.2-rc.10' || '2b3de1048d6e99d8ec8583bad8ac39d4c75c376e') }}
+          base-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.ref == 'refs/heads/dev/5.4.2-stable-candidate' && 'v5.4.1' || '2b3de1048d6e99d8ec8583bad8ac39d4c75c376e') }}
           head-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
   dependency-graph:
     if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -639,8 +623,8 @@ jobs:
     if: >-
       github.repository == 'kirik2606/RAK-HA' &&
       github.event_name != 'pull_request' &&
-      (((github.ref == 'refs/heads/rc/5.4.1' || github.ref == 'refs/heads/rc/5.4.2') && needs.release-needed.outputs.publish == 'true') ||
-       ((github.ref == 'refs/heads/dev/5.4.2-rc.10-additional-actions' || github.ref == 'refs/heads/dev/5.4.2-stable-candidate') && needs.release-needed.outputs.upgrade == 'true'))
+      ((github.ref == 'refs/heads/rc/5.4.1' && needs.release-needed.outputs.publish == 'true') ||
+       (github.ref == 'refs/heads/dev/5.4.2-stable-candidate' && needs.release-needed.outputs.upgrade == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -835,61 +819,3 @@ jobs:
           fi
           test "$(gh api "repos/$GITHUB_REPOSITORY/compare/$old...$GITHUB_SHA" --jq .status)" = ahead
           test "$(gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha)" = "$GITHUB_SHA"
-
-  stable-review:
-    name: Build signed 5.4.2 stable review APK (not published)
-    needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/dev/5.4.2-stable-candidate' && github.event_name == 'push' && needs.release-needed.outputs.scope == 'full'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: rak-release-unsigned-${{ github.run_id }}
-          path: ${{ runner.temp }}/rak-build/release
-      - name: Verify exact candidate inputs and prepare Android build tools
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/rak-build/release"
-          sha256sum --check SHA256SUMS
-          test "$(cat source-sha)" = "$GITHUB_SHA"
-          if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
-          fi
-      - name: Sign stable-version review APK with the established app identity
-        env:
-          SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
-        run: |
-          set -euo pipefail
-          umask 077
-          ks="$(mktemp "$RUNNER_TEMP/rak-review.XXXXXX.p12")"
-          trap 'rm -f "$ks"' EXIT
-          export SIGNING_PW="${SIGNING_SECRET%%:*}"
-          printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
-          unset SIGNING_SECRET
-          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-review-aligned.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.2.apk "$RUNNER_TEMP/rak-review-aligned.apk"
-          unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2.apk | tee "$RUNNER_TEMP/rak-review-cert.txt"
-          grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-review-cert.txt"
-          cp docs/RELEASE_5.4.2.md RAK-HA-v5.4.2.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-licenses.md" RAK-HA-v5.4.2-licenses.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-sbom.json" RAK-HA-v5.4.2-sbom.json
-          sha256sum RAK-HA-v5.4.2.apk RAK-HA-v5.4.2.md RAK-HA-v5.4.2-licenses.md RAK-HA-v5.4.2-sbom.json > RAK-HA-v5.4.2-SHA256SUMS
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: rak-ha-stable-review-5.4.2
-          path: |
-            RAK-HA-v5.4.2.apk
-            RAK-HA-v5.4.2.md
-            RAK-HA-v5.4.2-licenses.md
-            RAK-HA-v5.4.2-sbom.json
-            RAK-HA-v5.4.2-SHA256SUMS
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true

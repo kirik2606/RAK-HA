@@ -822,9 +822,9 @@
         }
       ]
     },
-    "5.4.2": {
+    "5.4.2-rc.11": {
       "version_code": 130,
-      "channel": "candidate",
+      "channel": "prerelease",
       "integration": [
         {
           "version": "2.0.4rc5",
@@ -842,12 +842,12 @@
         "37.0"
       ],
       "previous_apk": "5.4.2-rc.10",
-      "backward_compatibility": "Signed review candidate only. RAK HA Integration 2.0.4rc6 and RAK Car Integration 2.0.1-rc.11 are prereleases; stable v5.4.2 publication is blocked until matching stable integration releases exist and exact signed upgrade/CI gates pass. Physical vehicle and post-update foreground behavior require owner acceptance.",
+      "backward_compatibility": "RC11: reconnect and user flow fixes, Pandora wakeup; retained RC5 support and exact RC6 integration pin.",
       "rak_car": [
         {
-          "version": "2.0.1-rc.11",
-          "revision": "10bdaf6ae823e4c1900610032c4120c27ee7b964",
-          "verification": "Candidate only. No stable RAK Car Integration 2.0.1 release exists yet; do not publish stable app release until the matching stable integration is released and tested."
+          "version": "2.0.1-rc.12",
+          "revision": "c413664104ebc8dcab7fe2136a9deb298b207da7",
+          "verification": "Synthetic offline tests required; real vehicle wakeup not yet verified."
         }
       ]
     }

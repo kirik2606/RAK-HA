@@ -14,18 +14,11 @@ assert (root / "THIRD_PARTY_NOTICES.md").read_text().split("MIT License", 1)[1].
 gradle = (app / "build.gradle").read_text()
 version = re.search(r"versionName '([^']+)'", gradle).group(1)
 workflow = (root / ".github/workflows/build.yml").read_text()
-# Stable publication remains isolated from the signed, unpublished owner-review artifact.
-assert "refs/heads/rc/5.4.1" in workflow
-assert "RAK-HA-v${version}.apk" in workflow or "RAK-HA-v5.4.1.apk" in workflow
-if version == "5.4.2":
-    assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
-    assert "stable-review:" in workflow and "RAK-HA-v5.4.2.apk" in workflow
-    assert "refs/heads/rc/5.4.2" in workflow
-    assert workflow.count("if [ \"${{ matrix.previous }}\" = '5.4.2-rc.10' ]; then") == 1
-    assert "previous-rc10.apk" in workflow and "previous-rc10.sha256" in workflow
-else:
-    assert "v" + version + " " in workflow
-    assert "RAK-HA-v" + version + ".apk" in workflow
+# Stable release publication remains pinned to the existing stable train;
+# the separate owner-approved Tecel RC has its own immutable prerelease tag.
+assert "v5.4.1 " in workflow and "RAK-HA-v5.4.1.apk" in workflow
+assert "v" + version + " " in workflow
+assert "RAK-HA-v" + version + ".apk" in workflow
 assert "com.microsoft.signalr:signalr:11.0.1" in gradle
 tecel = (java / "TecelClient.java").read_text()
 assert "HubConnectionBuilder.create(HUB)" in tecel
@@ -365,8 +358,8 @@ for obsolete in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5", "1.0.6"):
 import json
 compatibility = json.loads((root / "COMPATIBILITY.json").read_text())
 assert compatibility["schema_version"] == 1
+is_candidate = "-rc." in version
 current = compatibility["releases"][version]
-is_candidate = "-rc." in version or current["channel"] == "candidate"
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 assert current["android_api"] == ["29", "35", "36", "37.0"]
@@ -382,19 +375,10 @@ assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expe
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 if is_candidate:
-    if current["channel"] == "candidate":
-        assert version == "5.4.2"
-        assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
-        assert "stable-review" in workflow and "RAK-HA-v5.4.2.apk" in workflow
-        assert current["previous_apk"] == "5.4.2-rc.10"
-        assert current["rak_car"][0]["revision"] == "10bdaf6ae823e4c1900610032c4120c27ee7b964"
-        review_job = workflow.split("stable-review:", 1)[1]
-        assert "upload-artifact" in review_job and "gh release create" not in review_job
-    else:
-        assert "refs/heads/dev/5.4.2-rc.10-additional-actions" in workflow
-        assert "v" + version + " " in workflow and "--prerelease" in workflow
-        assert current["channel"] == "prerelease"
-    assert current["rak_car"][0]["version"] == "2.0.1-rc.11"
+    assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
+    assert "v" + version + " " in workflow and "--prerelease" in workflow
+    assert current["channel"] == "prerelease"
+    assert current["rak_car"][0]["version"] == "2.0.1-rc.12"
 else:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
@@ -634,3 +618,7 @@ assert "if(activeNetwork()!=null)connect();" in cloud
 external_live=(java/"ExternalCloudSession.java").read_text()
 assert "readStarted?" in external_live and "initialPandoraReads<3" in external_live
 assert "schedule(10000)" in external_live
+
+assert 'api/devices/wakeup' in (java/'DirectCloudApi.java').read_text()
+assert 'reservePandoraWake()' in external_live and '300000L' in external_live
+assert 'external.manualRefresh()' in cloud
