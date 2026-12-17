@@ -33,7 +33,7 @@ public final class RakUpgradeProbe extends Instrumentation {
     private String previous(){return args.getString("previous","5.4.0");}
     private String candidateVersion(){return args.getString("candidate_version","5.4.1");}
     private int candidateCode(){return Integer.parseInt(args.getString("candidate_code","119"));}
-    private int previousCode(){switch(previous()){case "5.4.2-rc.13":return 132;case "5.4.2-rc.11":return 130;case "5.4.2-rc.10":return 129;case "5.4.2-rc.9":return 128;case "5.4.2-rc.8":return 127;case "5.4.2-rc.7":return 126;case "5.4.2-rc.6":return 125;case "5.4.2-rc.5":return 124;case "5.4.2-rc.4":return 123;case "5.4.2-rc.3":return 122;case "5.4.2-rc.2":return 121;case "5.4.2-rc.1":return 120;case "5.4.1":return 119;case "5.4.0":return 118;default:return 114;}}
+    private int previousCode(){switch(previous()){case "5.4.2-rc.14":return 133;case "5.4.2-rc.13":return 132;case "5.4.2-rc.11":return 130;case "5.4.2-rc.10":return 129;case "5.4.2-rc.9":return 128;case "5.4.2-rc.8":return 127;case "5.4.2-rc.7":return 126;case "5.4.2-rc.6":return 125;case "5.4.2-rc.5":return 124;case "5.4.2-rc.4":return 123;case "5.4.2-rc.3":return 122;case "5.4.2-rc.2":return 121;case "5.4.2-rc.1":return 120;case "5.4.1":return 119;case "5.4.0":return 118;default:return 114;}}
     private boolean legacyStable(){return "5.2.4".equals(previous());}
     private static final String ARCHIVED="77777777-7777-4777-8777-777777777777";
     private static final String PANDORA="88888888-8888-4888-8888-888888888888";

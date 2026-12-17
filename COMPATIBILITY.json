@@ -970,6 +970,39 @@
           "verification": "Exact candidate pin, offline and HA gates; no real vehicle contacted."
         }
       ]
+    },
+    "5.4.2-rc.16": {
+      "version_code": 135,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.4rc5",
+          "revision": "61dc3b3919b4a66e596c098a8570b95f680ac3f7"
+        },
+        {
+          "version": "2.0.4rc6",
+          "revision": "304c5f64613ff6e981e94839b1d0e2b5944febd6"
+        },
+        {
+          "version": "2.0.4rc7",
+          "revision": "995a4bc131027c4b77980d5a526b281c176fc503"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2-rc.14",
+      "backward_compatibility": "Cumulative Pandora and Tecel candidates with ZONT native controls. HTTP retained.",
+      "rak_car": [
+        {
+          "version": "2.0.1-rc.18",
+          "revision": "7e0ec013b555cd4ccfbe1bbd97a8f352f40759c8",
+          "verification": "Exact candidate pin, offline and HA gates; no real vehicle contacted."
+        }
+      ]
     }
   }
 }
