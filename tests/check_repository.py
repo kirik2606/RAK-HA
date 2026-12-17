@@ -367,6 +367,13 @@ for row in current["integration"]:
     assert re.fullmatch(r"[a-f0-9]{40}", row["revision"])
 expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
 actual_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})$", workflow)
+# A separately labelled, pinned development-only gateway check is not a
+# published compatibility promise. Keep the release matrix exact.
+candidate_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})\n            extra_candidate: true$", workflow)
+assert candidate_matrix == [("35", "2.0.4rc5", "357778f06aedf2aa9459658707dae8cff9b87f43")]
+actual_matrix = [row for row in actual_matrix if row not in candidate_matrix]
+assert 'RAK_EXTRA_ACTION_CANDIDATE:' in workflow
+assert not set(candidate_matrix) & expected_matrix
 assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
