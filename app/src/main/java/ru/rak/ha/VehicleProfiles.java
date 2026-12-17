@@ -46,7 +46,7 @@ final class VehicleProfiles {
   TITLE,"direct_provider","external_device","external_name","external_cipher","external_iv","online_source","cloud_device","ha_device","tecel_device","cloud_name","tecel_name",
   "cloud_cipher","cloud_iv","tecel_cipher","tecel_iv","rak_pair_cipher","rak_pair_iv","rak_pending_cipher","rak_pending_iv",
   "cloud_wifi_names","cloud_url","cloud_backup_url","cloud_http","number","cipher","iv","legacy","sms_contact_number","sms_contact_name",
-  "parameters_expanded","hold_to_send",SmsProfile.MODEL,SmsProfile.PASSWORD));
+  "parameters_expanded","hold_to_send",ExtraVehicleActions.PREF,SmsProfile.MODEL,SmsProfile.PASSWORD));
  static String active(SharedPreferences p){return p.getString(ACTIVE,PRIMARY);}
  static String token(SharedPreferences p){return active(p)+":"+p.getLong(EPOCH,0);}
  static String token(Context c){return token(SecureStorage.prefs(c));}

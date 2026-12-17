@@ -6,7 +6,7 @@ import java.util.*;
 /** Typed projection of the RAK Car provider contracts. Unknown never becomes zero or off. */
 final class DirectCloudModel {
  static final String PANDORA="pandora",STARLINE="starline",ZONT="zont";
- static final String[] ACTIONS={"guard_on","guard_off","autolaunch_on","autolaunch_off"};
+ static final String[] ACTIONS={"guard_on","guard_off","autolaunch_on","autolaunch_off","autolaunch_extend","trunk_open","search_on","search_off","heater_on","heater_off"};
  static final class Vehicle {
   final String id,name;final JSONObject state;final Set<String> commands;final Map<String,String> starControls;final long activity;
   Vehicle(String id,String name,JSONObject state,Set<String> commands){this(id,name,state,commands,Collections.emptyMap(),0);}
@@ -49,6 +49,11 @@ final class DirectCloudModel {
   else if(controls instanceof JSONObject){JSONObject items=(JSONObject)controls;Iterator<String> it=items.keys();while(it.hasNext()){String k=it.next();if(items.opt(k) instanceof JSONObject)types.add(k);}}
   String[][] mapping={{"guard_on","arm","arm_start"},{"guard_off","arm","arm_stop"},{"autolaunch_on","ign","ign_start"},{"autolaunch_off","ign","ign_stop"}};
   for(String[] m:mapping){Object observed=m[0].startsWith("guard_")?car.opt("arm"):car.has("r_start")?car.opt("r_start"):car.opt("ign");if(bool(observed)==null)continue;if(types.contains(m[1]))out.put(m[0],m[1]);else if(types.contains(m[2]))out.put(m[0],m[2]);}
+  if(types.contains("ign_start")&&bool(car.opt("r_start"))!=null)out.put("autolaunch_extend","ign_start");
+  if(types.contains("disarm_trunk"))out.put("trunk_open","disarm_trunk");
+  if(types.contains("poke"))out.put("search_on","poke");
+  if(types.contains("webasto")){out.put("heater_on","webasto");out.put("heater_off","webasto");}
+  else{if(types.contains("webasto_on"))out.put("heater_on","webasto_on");if(types.contains("webasto_off"))out.put("heater_off","webasto_off");}
   return out;
  }
  static Vehicle starline(JSONObject raw,boolean owned)throws JSONException{
@@ -78,7 +83,8 @@ final class DirectCloudModel {
   toggle(state,"hood",bool(io.opt("hood")),"Open","Close");toggle(state,"trunk",bool(io.opt("trunk")),"Open","Close");
   toggle(state,"ignition_switch",bool(io.opt("ignition-state")),"EngineOn","EngineOff");
   for(String key:new String[]{"engine-state","doors","siren"}){Boolean value=bool(io.opt(key));if(value!=null)state.put("engine-state".equals(key)?"engine_running":key,value);}
-  if(Boolean.TRUE.equals(object(io,"auto-ignition").opt("available")))engineCommands(commands);
+  JSONObject auto=object(io,"auto-ignition");if(Boolean.TRUE.equals(auto.opt("available"))){engineCommands(commands);commands.add("autolaunch_extend");state.put("remote_start","enabled".equals(auto.opt("state"))&&Boolean.TRUE.equals(object(auto,"current_mode").opt("engine")));Double until=numeric(auto.opt("until"),false);if(until!=null&&until>0&&until<4102444800L)state.put("remote_until",until.longValue());}
+  if(io.opt("webasto") instanceof Boolean){commands.add("heater_on");commands.add("heater_off");}
   JSONArray assignments=object(raw,"temperature_conf").optJSONArray("assignments"),readings=io.optJSONArray("temperature");
   if(assignments!=null&&readings!=null)for(int i=0;i<Math.min(assignments.length(),readings.length());i++){
    JSONObject reading=readings.optJSONObject(i);String slot=assignments.optString(i);
@@ -102,11 +108,15 @@ final class DirectCloudModel {
    coords(state,stats.opt("x"),stats.opt("y"),true);number(state,"fuel_percent",stats.opt("fuel"),true,0,100);
    Long mask=bits(stats.opt("bit_state_1"));if(mask!=null){
     guard(state,bit(mask,0));toggle(state,"alarm",bit(mask,1),"On","Off");
-    state.put("engine_running",bit(mask,2));toggle(state,"ignition_switch",bit(mask,3),"EngineOn","EngineOff");
+    state.put("engine_running",bit(mask,2));state.put("remote_start",bit(mask,4));toggle(state,"ignition_switch",bit(mask,3),"EngineOn","EngineOff");
     String[] doors={"driver_door","front_pass_door","rear_left_door","rear_right_door","trunk","hood"};
     for(int i=0;i<doors.length;i++)toggle(state,doors[i],bit(mask,21+i),"Open","Close");
     guardCommands(commands);
-    JSONObject features=object(raw,"features");if(feature(features,"autostart")&&!feature(features,"no_autorun"))engineCommands(commands);
+    JSONObject features=object(raw,"features");if(feature(features,"autostart")&&!feature(features,"no_autorun")){engineCommands(commands);commands.add("autolaunch_extend");}
+    if(feature(features,"trunk"))commands.add("trunk_open");
+    // Upstream exposes a momentary horn on alarm devices. No invented stop RPC.
+    commands.add("search_on");
+    if(feature(features,"heater")&&!feature(features,"no_heat")&&!feature(features,"nav12")){commands.add("heater_on");commands.add("heater_off");}
    }
   }
   return new Vehicle(id,name(raw,"name","Автомобиль Pandora"),state,commands);
@@ -114,13 +124,26 @@ final class DirectCloudModel {
  static JSONObject zontCommand(String id,String action)throws JSONException{
   if(id(id).isEmpty()||!Arrays.asList(ACTIONS).contains(action))throw new IllegalArgumentException("Invalid command");
   if(action.startsWith("guard_"))return obj("device_id",Long.parseLong(id),"portname","guard-state","type","string","value",action.endsWith("_on")?"enabled":"disabled");
+  if(action.equals("heater_on")||action.equals("heater_off"))return obj("device_id",Long.parseLong(id),"portname","webasto","type","bool","value",action.equals("heater_on"));
+  if(!action.equals("autolaunch_on")&&!action.equals("autolaunch_off"))throw new IllegalArgumentException("Unsupported ZONT command");
   return obj("device_id",Long.parseLong(id),"portname","auto-ignition","type","auto-ignition","value",obj("state",action.endsWith("_on")?"engine":"disabled"));
  }
  static JSONObject starlineCommand(Vehicle vehicle,String action)throws JSONException{
   String field=vehicle.starControls.get(action);
   if(field==null||!Arrays.asList(ACTIONS).contains(action))throw new IllegalArgumentException("Unsupported StarLine command");
-  boolean toggle="arm".equals(field)||"ign".equals(field);
+  boolean toggle="arm".equals(field)||"ign".equals(field)||"webasto".equals(field);
   return obj("type",field,field,toggle?(action.endsWith("_on")?1:0):1);
  }
- static int pandoraCommand(String action){switch(action){case "guard_on":return 1;case "guard_off":return 2;case "autolaunch_on":return 4;case "autolaunch_off":return 8;default:throw new IllegalArgumentException("Invalid command");}}
+ // Extension reuses a start command only when a current remote run is observed.
+ static boolean extendAllowed(Vehicle v,long now){
+  if(v==null||!v.commands.contains("autolaunch_extend")||!Boolean.TRUE.equals(v.state.opt("remote_start")))return false;
+  if(v.state.has("remote_until")){long until=v.state.optLong("remote_until",0);long remaining=until-now/1000;return Boolean.TRUE.equals(v.state.opt("engine_running"))&&remaining>0&&remaining<=3000;}
+  return !v.state.has("engine_running")||Boolean.TRUE.equals(v.state.opt("engine_running"));
+ }
+ static JSONObject zontExtension(Vehicle v,long now)throws JSONException{
+  if(!extendAllowed(v,now)||!v.state.has("remote_until"))throw new IllegalArgumentException("No active remote start timer");
+  long remaining=v.state.optLong("remote_until")-now/1000;
+  return obj("device_id",Long.parseLong(v.id),"portname","auto-ignition","type","auto-ignition","value",obj("state","delay","time",remaining+600));
+ }
+ static int pandoraCommand(String action){switch(action){case "guard_on":return 1;case "guard_off":return 2;case "autolaunch_on":return 4;case "autolaunch_off":return 8;case "autolaunch_extend":return 4;case "trunk_open":return 35;case "search_on":return 23;case "heater_on":return 21;case "heater_off":return 22;default:throw new IllegalArgumentException("Invalid command");}}
 }
