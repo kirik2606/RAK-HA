@@ -28,6 +28,7 @@ final class DirectCloudApi implements AutoCloseable {
  }
  final String provider;volatile Call active;volatile boolean closed;JSONObject credentials;final Map<String,DirectCloudModel.Vehicle> vehicles=new java.util.concurrent.ConcurrentHashMap<>();final Map<String,PandoraStreamState> pandoraStates=new HashMap<>();
  final Map<String,Object> starlineControlCatalog=new HashMap<>();final Map<String,JSONObject> zontVoltageCache=new HashMap<>();long nextZontVoltage;final Map<String,Long> starlineControlCatalogUntil=new HashMap<>();
+ final Map<String,JSONObject> starlineObdCache=new HashMap<>();long nextStarlineObd;int starlineObdIndex;
  static final long STARLINE_CONTROL_TTL_MS=21600000L,STARLINE_CONTROL_RETRY_MS=3600000L;
  DirectCloudApi(String provider,JSONObject credentials)throws JSONException{
   if(!Arrays.asList(DirectCloudModel.PANDORA,DirectCloudModel.STARLINE,DirectCloudModel.ZONT).contains(provider))throw new IllegalArgumentException("Unknown provider");
@@ -218,6 +219,18 @@ final class DirectCloudApi implements AutoCloseable {
   if(controls==null)return raw;
   return new JSONObject(raw.toString()).put("controls",controls);
  }
+ void updateStarlineObd(Map<String,DirectCloudModel.Vehicle> result,List<String> candidates)throws Exception{
+  long elapsed=SystemClock.elapsedRealtime();
+  if(!candidates.isEmpty()&&elapsed>=nextStarlineObd){
+   String id=candidates.get(Math.floorMod(starlineObdIndex++,candidates.size()));nextStarlineObd=elapsed+600000;
+   try{JSONObject sample=DirectCloudModel.starlineObd(star("v3/device/"+numericId(id)+"/data",null),id,System.currentTimeMillis());
+    if(sample!=null)starlineObdCache.put(id,sample);else starlineObdCache.remove(id);
+   }catch(Failure e){if(e.auth||e.limited)throw e;starlineObdCache.remove(id);}
+   catch(Exception e){starlineObdCache.remove(id);}
+  }
+  starlineObdCache.keySet().retainAll(candidates);
+  for(String id:candidates){JSONObject sample=starlineObdCache.get(id);DirectCloudModel.Vehicle v=result.get(id);if(sample==null||v==null)continue;for(String key:new String[]{"starline_obd_at","fuel_level","fuel_percent","route"})if(sample.has(key))v.state.put(key,sample.get(key));}
+ }
  void updateZontVoltage(Map<String,DirectCloudModel.Vehicle> result)throws Exception{
   long elapsed=SystemClock.elapsedRealtime(),now=System.currentTimeMillis();
   if(!result.isEmpty()&&elapsed>=nextZontVoltage){
@@ -245,9 +258,11 @@ final class DirectCloudApi implements AutoCloseable {
    JSONObject data=star("v2/user/"+numericId(credentials.opt("account"))+"/user_info",null);
    JSONArray own=data.optJSONArray("devices"),shared=data.optJSONArray("shared_devices");
    if(own==null||shared==null)throw new Failure("Некорректный список StarLine",false,false);
+   List<String> obdCandidates=new ArrayList<>();
    for(JSONArray group:new JSONArray[]{own,shared})for(int i=0;i<group.length();i++){
-    JSONObject raw=group.optJSONObject(i);if(raw==null)continue;JSONObject commandSource=group==own?withStarlineControlCatalog(raw):raw;DirectCloudModel.Vehicle v=DirectCloudModel.starline(commandSource,group==own);if(v!=null&&!result.containsKey(v.id))result.put(v.id,v);
+    JSONObject raw=group.optJSONObject(i);if(raw==null)continue;JSONObject commandSource=group==own?withStarlineControlCatalog(raw):raw;DirectCloudModel.Vehicle v=DirectCloudModel.starline(commandSource,group==own);if(v!=null&&!result.containsKey(v.id)){result.put(v.id,v);if(DirectCloudModel.contains(raw.optJSONArray("functions"),"obd_params"))obdCandidates.add(v.id);}
    }
+   updateStarlineObd(result,obdCandidates);
   }else if(DirectCloudModel.ZONT.equals(provider)){
    JSONArray modern=zont("widget/v3/devices",null).optJSONArray("devices"),legacy=zont("devices",DirectCloudModel.obj("load_io",true)).optJSONArray("devices");
    if(modern==null||legacy==null)throw new Failure("Некорректный список ZONT",false,false);

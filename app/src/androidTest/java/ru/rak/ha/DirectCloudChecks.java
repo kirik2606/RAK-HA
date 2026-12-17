@@ -62,6 +62,11 @@ final class DirectCloudChecks {
   require(DirectCloudModel.zontVoltage(history,1100000).getDouble("value")==12.6&&DirectCloudModel.zontVoltage(history,1100000).getLong("at")==1060000);
   require(DirectCloudModel.zontVoltage(history,1800000)==null&&DirectCloudModel.zontVoltage(history,1000000)==null);
   require(DirectCloudModel.zontVoltage(new JSONObject("{\"ok\":true,\"ztc_state\":{\"voltage\":[[-60,12.6]]}}"),1100000)==null);
+  JSONObject obd=DirectCloudModel.starlineObd(new JSONObject("{\"data\":{\"device_id\":12,\"obd\":{\"fuel_litres\":23,\"fuel_percent\":45,\"mileage\":12345,\"ts\":1000}}}"),"12",1100000);
+  require(obd.getDouble("fuel_level")==23&&obd.getDouble("fuel_percent")==45&&obd.getLong("starline_obd_at")==1000000);
+  require(DirectCloudModel.starlineObd(new JSONObject("{\"data\":{\"device_id\":13,\"obd\":{\"ts\":1000}}}"),"12",1100000)==null);
+  DirectCloudModel.Vehicle dvr=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"controls\":[\"dvr\"],\"car_state\":{}}"),true);
+  require(DirectCloudModel.starlineCommand(dvr,"video_on").getInt("dvr")==1&&DirectCloudModel.starlineCommand(dvr,"video_off").getInt("dvr")==0);
   require(DirectCloudModel.starlineCommand(star,"guard_off").getInt("arm")==0);
   require(DirectCloudModel.starlineCommand(star,"autolaunch_on").getInt("ign_start")==1&&DirectCloudModel.starlineCommand(star,"autolaunch_off").getInt("ign_stop")==1);
   require(Boolean.FALSE.equals(star.state.opt("remote_start"))&&!star.state.has("engine_running"));

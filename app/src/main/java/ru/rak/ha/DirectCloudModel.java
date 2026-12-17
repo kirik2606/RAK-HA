@@ -6,7 +6,7 @@ import java.util.*;
 /** Typed projection of the RAK Car provider contracts. Unknown never becomes zero or off. */
 final class DirectCloudModel {
  static final String PANDORA="pandora",STARLINE="starline",ZONT="zont";
- static final String[] ACTIONS={"guard_on","guard_off","autolaunch_on","autolaunch_off","autolaunch_extend","trunk_open","search_on","search_off","heater_on","heater_off"};
+ static final String[] ACTIONS={"guard_on","guard_off","autolaunch_on","autolaunch_off","autolaunch_extend","trunk_open","search_on","search_off","heater_on","heater_off","video_on","video_off"};
  static final class Vehicle {
   final String id,name;final JSONObject state;final Set<String> commands;final Map<String,String> starControls;final long activity;
   Vehicle(String id,String name,JSONObject state,Set<String> commands){this(id,name,state,commands,Collections.emptyMap(),0);}
@@ -52,6 +52,7 @@ final class DirectCloudModel {
    if(ages!=null){String raw=PandoraStreamState.rawField(field);return ages.optLong(raw,0);}
    return v.state.optLong("provider_state_at",0);
   }
+  if(STARLINE.equals(provider)&&Arrays.asList("fuel_level","fuel_percent","odometer").contains(field))return v.state.optLong("starline_obd_at",0);
   if(ZONT.equals(provider)&&"battery_voltage".equals(field))return v.state.optLong("provider_voltage_at",0);
   return received;
  }
@@ -78,6 +79,16 @@ final class DirectCloudModel {
   for(String layer:new String[]{"can","heater"}){JSONObject nested=original.optJSONObject(layer);if(nested!=null){Iterator<String> it=nested.keys();while(it.hasNext()){String k=it.next();stats.put(k,nested.opt(k));}}}
   return stats;
  }
+ static JSONObject starlineObd(JSONObject response,String device,long now)throws JSONException{
+  JSONObject data=response.optJSONObject("data");if(data==null||!device.equals(id(data.opt("device_id"))))return null;
+  JSONObject obd=data.optJSONObject("obd");if(obd==null)return null;
+  long at=epochMillis(obd.opt("ts"));if(at<=0||at>now+30000)return null;
+  JSONObject values=obj("starline_obd_at",at);
+  number(values,"fuel_level",obd.opt("fuel_litres"),false,0,Double.MAX_VALUE);
+  number(values,"fuel_percent",obd.opt("fuel_percent"),false,0,100);
+  number(values,"route",obd.opt("mileage"),false,0,Double.MAX_VALUE);
+  return values;
+ }
  static long starlineActivity(JSONObject raw){Double seconds=numeric(raw.opt("ts_activity"),true);return seconds!=null&&seconds>0&&seconds<4102444800L?(long)(seconds*1000):0;}
  static boolean starlineFresh(long activity,long now){return activity>0&&now-activity>=-30000&&now-activity<=660000;}
  static Map<String,String> starlineControls(JSONObject raw,boolean owned){
@@ -91,6 +102,7 @@ final class DirectCloudModel {
   if(types.contains("ign_start")&&bool(car.opt("r_start"))!=null)out.put("autolaunch_extend","ign_start");
   if(types.contains("disarm_trunk"))out.put("trunk_open","disarm_trunk");
   if(types.contains("poke"))out.put("search_on","poke");
+  if(types.contains("dvr")){out.put("video_on","dvr");out.put("video_off","dvr");}
   if(types.contains("webasto")){out.put("heater_on","webasto");out.put("heater_off","webasto");}
   else{if(types.contains("webasto_on"))out.put("heater_on","webasto_on");if(types.contains("webasto_off"))out.put("heater_off","webasto_off");}
   return out;
@@ -208,7 +220,7 @@ final class DirectCloudModel {
  static JSONObject starlineCommand(Vehicle vehicle,String action)throws JSONException{
   String field=vehicle.starControls.get(action);
   if(field==null||!Arrays.asList(ACTIONS).contains(action))throw new IllegalArgumentException("Unsupported StarLine command");
-  boolean toggle="arm".equals(field)||"ign".equals(field)||"webasto".equals(field);
+  boolean toggle="arm".equals(field)||"ign".equals(field)||"webasto".equals(field)||"dvr".equals(field);
   return obj("type",field,field,toggle?(action.endsWith("_on")?1:0):1);
  }
  // Extension reuses a start command only when a current remote run is observed.
