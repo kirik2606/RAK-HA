@@ -15,7 +15,8 @@ gradle = (app / "build.gradle").read_text()
 version = re.search(r"versionName '([^']+)'", gradle).group(1)
 workflow = (root / ".github/workflows/build.yml").read_text()
 # Stable publication remains isolated from the signed, unpublished owner-review artifact.
-assert "v5.4.1 " in workflow and "RAK-HA-v5.4.1.apk" in workflow
+assert "refs/heads/rc/5.4.1" in workflow
+assert "RAK-HA-v${version}.apk" in workflow or "RAK-HA-v5.4.1.apk" in workflow
 if version == "5.4.2":
     assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
     assert "stable-review:" in workflow and "RAK-HA-v5.4.2.apk" in workflow
