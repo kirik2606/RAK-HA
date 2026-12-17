@@ -48,7 +48,7 @@ public final class WidgetCommand extends BroadcastReceiver {
      if(!explicit&&(!"on".equals(RakApiVehicle.value("connection",before.fields.optJSONObject("connection")))||!known(i,value))){
       message="Нет подтверждённого состояния HA";return;
      }
-     if(!explicit&&target(i,value)){message="По данным HA уже в нужном состоянии";return;}
+     if(target(i,value)){message="По данным HA уже в нужном состоянии";return;}
      if(!Boolean.TRUE.equals(session.commandCheck(action).opt("available"))){message="Сервер не разрешает команду";return;}
      if(!valid.getAsBoolean())return;
      RakApiSession.Offer offer=session.prepareConfirmedCommand(action,true);

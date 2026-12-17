@@ -1,0 +1,3 @@
+# RAK HA 5.4.2-rc.7 (126)
+
+Restore dynamic guard and engine buttons on the main dashboard and active/profile widgets. For Tecel (direct and bound HA), derive the explicit action from displayed known guard/RPM regardless of vehicle session; unknown readings never infer an action. No intermediate action selection dialog. Retain confirmation/hold policy, cloud and provider permissions, profile identity, server check and one-attempt behavior. HA worker rechecks known opposite state before execution. Other providers retain their own connection rules. RC6 compact status and custom sensor presentation unchanged; exact gateway/Car pins unchanged. Signed upgrade from RC6 and previous versions required. Live owner validation pending.

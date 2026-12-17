@@ -83,7 +83,7 @@ final class RakPresentationProbe {
         c.tecelEntity("binary_sensor","123","connection");c.tecelState("binary_sensor","123","connection","on","",java.time.Instant.now().toString());
         c.tecelEntity("sensor","123","rpm");c.tecelState("sensor","123","rpm","1200","RPM",java.time.Instant.now().toString());
         for(String action:new String[]{"guard_on","guard_off","autolaunch_off"}){c.tecelEntity("button","123",action);c.tecelState("button","123",action,"unknown","",java.time.Instant.now().toString());}
-        require(c.engineCommand()==3&&c.guardCommand()==-1,"running engine independent of unknown guard");
+        require(c.engineCommand()==3&&c.guardCommand()==1,"commands follow displayed engine and last-known guard");
         require(c.diagramFieldOld("sensor","rpm","1200")&&c.diagramFieldOld("binary_sensor","guard","on"),"unconfirmed cloud marks readings last-known");
         // Fixture has observed state, but no real subscription. Confirm that
         // live commands stay disabled until a simulated subscription ACK.
@@ -101,6 +101,7 @@ final class RakPresentationProbe {
         require(!c.explicitUnknownGuard("guard_off",1,-1,true),"unknown guard never sends on hold");
         c.tecelState("binary_sensor","123","connection","off","",java.time.Instant.now().toString());
         require(c.sourceReady()&&!c.metricStale()&&!c.diagramFieldOld("sensor","rpm","1200"),"closed vehicle session does not stale recent RPM");
+        require(c.engineCommand()==3&&c.guardCommand()==1,"closed session retains both displayed actions");
         require(!c.manualDirectAction(0)&&!c.manualTecelGuard(1),"synthetic ACK never authorizes command");
         times.put("rpm",at-120001L);
         require(c.diagramFieldOld("sensor","rpm","1200"),"RPM observation ages independently");

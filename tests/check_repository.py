@@ -113,7 +113,7 @@ assert "HIDE_OVERLAY_WINDOWS" in manifest and "setHideOverlayWindows(true)" in t
 assert "FLAG_WINDOW_IS_OBSCURED" in touch and "FLAG_WINDOW_IS_PARTIALLY_OBSCURED" in touch and "ACTION_CANCEL" in touch
 assert "touchGuard.dispatch" in main and "touchGuard.dispatch" in auth
 assert "SafeTouch.ProtectedDialog" in dialog and auth.count("new SafeTouch.ProtectedDialog(")==3
-assert "void showChoice()" in auth and "void showConfirmation()" in auth and "void showPin()" in auth
+assert "void showChoice()" not in auth and "void showConfirmation()" in auth and "void showPin()" in auth
 assert 'configure(hold&&!c.confirmOnly,confirm,sendNow)' in main
 assert 'SmsProtocol.body(' in main and 'SmsProfile.MODEL' in main
 assert 'SmsProtocol.body(' in (java / "SmsWidgetTransport.java").read_text()
@@ -365,7 +365,7 @@ assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expe
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 if is_candidate:
-    assert "refs/heads/dev/5.4.2-rc.6-clean-status" in workflow
+    assert "refs/heads/dev/5.4.2-rc.7-dynamic-controls" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
     assert current["rak_car"][0]["version"] == "2.0.1-rc.10"
@@ -544,8 +544,12 @@ assert 'controlDenied.contains(id)' in tecel
 assert '&&"Disconnected".equals(manualSessionStates.get(id))' not in tecel
 
 assert "confirmedCommandAvailable" in (java/"WidgetTecel.java").read_text() and "confirmedCommandAvailable" in profile_tecel
-assert "choose_guard" in widgets and "showChoice()" in auth
+assert "choose_guard" not in widgets and "showChoice()" not in auth
 assert "tecel_session_independent" in cloud and "LinkStatus.cloudColor" in cloud
 
 assert "independent&&(!archived||ProfileWidgetCommand.supported(route))" in widgets
 assert "LinkStatus.sessionLabel(v)" in cloud
+
+assert "void chooseHaManual(" not in cloud and "void chooseUnknown(" not in cloud
+assert "boolean enabled=k>=0&&usableCommand(k)" in cloud
+assert "desiredAction(group,actionStale,guard,commandEngine)" in widgets
