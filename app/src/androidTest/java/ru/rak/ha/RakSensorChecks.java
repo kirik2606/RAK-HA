@@ -135,6 +135,19 @@ final class RakSensorChecks {
     }
     static void run()throws Exception{
         catalogChecks();tecelChecks();
+        HashSet<String> hidden=new HashSet<>(),shown=new HashSet<>();
+        for(String id:new String[]{"sensor.rak_v1_battery_voltage","sensor.starline_12_latitude","sensor.tecel_12_longitude","binary_sensor.rak_v1_gps","binary_sensor.pandora_12_guard","sensor.rak_custom_test"})
+            require(SensorVisibility.visible(id,hidden,shown));
+        for(String id:new String[]{"sensor.rak_v1_satellites","sensor.rak_v1_sim_balance","sensor.rak_v1_driver_seat_heating","sensor.rak_extra_tecel_12_future_speed","sensor.rak_extra_new_metric","sensor.rak_v1_serial_no"})
+            require(!SensorVisibility.visible(id,hidden,shown));
+        SensorVisibility.choose("sensor.rak_extra_new_metric",true,hidden,shown);
+        require(SensorVisibility.visible("sensor.rak_extra_new_metric",hidden,shown));
+        require(!SensorVisibility.visible("sensor.rak_extra_next_metric",hidden,shown));
+        SensorVisibility.choose("sensor.rak_v1_battery_voltage",false,hidden,shown);
+        require(!SensorVisibility.visible("sensor.rak_v1_battery_voltage",hidden,shown));
+        SensorVisibility.choose("sensor.rak_v1_battery_voltage",true,hidden,shown);
+        require(SensorVisibility.visible("sensor.rak_v1_battery_voltage",hidden,shown));
+        require(SensorVisibility.visible("sensor.rak_v1_latitude",hidden,shown));
         require(!StartupCover.canClose(1199,true,true,true));
         require(StartupCover.canClose(1200,true,true,true));
         require(!StartupCover.canClose(1200,false,true,true));

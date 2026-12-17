@@ -490,7 +490,7 @@ final class CloudScreen {
  boolean rakPresentation(){return !a.demo()&&!OnlineSettings.direct(p)&&selected.startsWith("rak-v1:");}
  boolean sensorInventoryPresentation(){return rakPresentation()||!a.demo()&&OnlineSettings.direct(p)&&!selected.isEmpty();}
  String visibilityPref(){return "sensor_visibility:"+metricScope();}
- Set<String> hiddenSensors(){return new HashSet<>(p.getStringSet(visibilityPref(),Collections.emptySet()));}
+ Set<String> hiddenSensors(){return SensorVisibility.hidden(p,visibilityPref());}
  boolean missingSensor(String id){
   JSONObject current=states.get(id);
   if(current==null&&CustomSensors.custom(id))current=customSensors.state(id);
@@ -503,7 +503,7 @@ final class CloudScreen {
  boolean hiddenRakSensor(JSONObject e){
   if(!sensorInventoryPresentation())return false;
   String id=e.optString("entity_id");
-  return p.getStringSet(visibilityPref(),Collections.emptySet()).contains(id)
+  return !SensorVisibility.visible(p,visibilityPref(),id)
     ||ready&&p.getBoolean(visibilityPref()+":hide_missing",true)&&missingSensor(e);
  }
  boolean metricSettingsOpen(){return a.cloud==this&&a.resumed&&a.gate!=null&&!a.gate.locked&&!VehicleProfiles.drafting(p)&&((attached&&"cloud".equals(a.page))||"sensor_settings".equals(a.page));}
@@ -534,14 +534,14 @@ final class CloudScreen {
  }
  void sensorVisibility(){
   if(!sensorInventoryPresentation()||!metricSettingsOpen())return;
-  String scope=metricScope(),pref=visibilityPref();Set<String> hidden=hiddenSensors();
+  String scope=metricScope(),pref=visibilityPref();Set<String> hidden=hiddenSensors(),shown=SensorVisibility.shown(p,pref);
   LinkedHashSet<String> all=new LinkedHashSet<>();
   if(rakPresentation()){
    for(String key:RakApiVehicle.STATE)all.add(RakApiVehicle.id(key));
    for(String key:RakApiVehicle.LOCATION)all.add(RakApiVehicle.id(key));
    ArrayList<String> extraIds=new ArrayList<>();for(JSONObject e:entities.values())if(belongs(e)&&RakSensorCatalog.extra(e.optString("entity_id")))extraIds.add(e.optString("entity_id"));Collections.sort(extraIds);all.addAll(extraIds);
    for(CustomSensors.Definition d:customSensors.all())all.add(d.id);
-  }else{for(JSONObject e:displayEntities())if(dashboardSensor(e))all.add(e.optString("entity_id"));}
+  }else{for(JSONObject e:displayEntities())if(slotSensor(e))all.add(e.optString("entity_id"));}
   ArrayList<String> availableIds=new ArrayList<>(),availableLabels=new ArrayList<>(),unavailableIds=new ArrayList<>(),unavailableLabels=new ArrayList<>();
   for(String id:all){
    boolean extra=RakSensorCatalog.extra(id);JSONObject e=entities.get(id);
@@ -553,28 +553,28 @@ final class CloudScreen {
    else{availableIds.add(id);availableLabels.add(label+suffix);}
   }
   LinearLayout form=a.vertical();StyledToggle hideMissing=new StyledToggle(a);hideMissing.setText("Скрывать датчики без показаний");hideMissing.setChecked(p.getBoolean(pref+":hide_missing",true));form.addView(hideMissing);
-  form.addView(a.text("Недоступные датчики скрыты по умолчанию. Последние известные значения не удаляются.",13,MainActivity.MUTED));
+  form.addView(a.text("По умолчанию показаны основные датчики. Остальные можно включить вручную; показания и пользовательские карточки сохраняются.",13,MainActivity.MUTED));
   HashMap<String,StyledToggle> toggles=new HashMap<>();
-  for(int i=0;i<availableIds.size();i++){String id=availableIds.get(i);StyledToggle toggle=new StyledToggle(a);toggle.setText(availableLabels.get(i));toggle.setChecked(!hidden.contains(id));form.addView(toggle,new LinearLayout.LayoutParams(-1,-2));toggles.put(id,toggle);}
+  for(int i=0;i<availableIds.size();i++){String id=availableIds.get(i);StyledToggle toggle=new StyledToggle(a);toggle.setText(availableLabels.get(i));toggle.setChecked(SensorVisibility.visible(id,hidden,shown));form.addView(toggle,new LinearLayout.LayoutParams(-1,-2));toggles.put(id,toggle);}
   if(!unavailableIds.isEmpty()){
    Button more=a.button("Недоступные датчики ("+unavailableIds.size()+")",false);form.addView(more);more.setOnClickListener(v->showUnavailableSensors(pref,scope,unavailableIds,unavailableLabels));
   }else if(!ready)form.addView(a.text("После подключения список автоматически разделит доступные и недоступные датчики.",13,MainActivity.MUTED));
   new UiDialog(a).setTitle("Датчики автомобиля").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,k)->{
    if(!metricSettingsOpen()||!scope.equals(metricScope()))return;
-   Set<String> next=new HashSet<>(p.getStringSet(pref,Collections.emptySet()));
-   for(String id:availableIds){if(toggles.get(id).isChecked())next.remove(id);else next.add(id);}
-   p.edit().putStringSet(pref,next).putBoolean(pref+":hide_missing",hideMissing.isChecked()).apply();metricSettingsChanged();
+   Set<String> next=SensorVisibility.hidden(p,pref),enabled=SensorVisibility.shown(p,pref);
+   for(String id:availableIds)SensorVisibility.choose(id,toggles.get(id).isChecked(),next,enabled);
+   SensorVisibility.save(p,pref,next,enabled).putBoolean(pref+":hide_missing",hideMissing.isChecked()).apply();metricSettingsChanged();
   }).show();
  }
  void showUnavailableSensors(String pref,String scope,List<String> ids,List<String> labels){
   if(!metricSettingsOpen()||!scope.equals(metricScope()))return;
-  Set<String> hidden=new HashSet<>(p.getStringSet(pref,Collections.emptySet()));boolean[] enabled=new boolean[ids.size()];
-  for(int i=0;i<ids.size();i++)enabled[i]=!hidden.contains(ids.get(i));
+  Set<String> hidden=SensorVisibility.hidden(p,pref),shown=SensorVisibility.shown(p,pref);boolean[] enabled=new boolean[ids.size()];
+  for(int i=0;i<ids.size();i++)enabled[i]=SensorVisibility.visible(ids.get(i),hidden,shown);
   new UiDialog(a).setTitle("Недоступные датчики").setMessage("Сейчас эти датчики не передают показания. Выбор сохранится и будет применён, когда данные появятся.")
    .setMultiChoiceItems(labels.toArray(new String[0]),enabled,(d,i,on)->enabled[i]=on).setNegativeButton("Назад",null).setPositiveButton("Сохранить",(d,k)->{
-    if(!metricSettingsOpen()||!scope.equals(metricScope()))return;Set<String> next=new HashSet<>(p.getStringSet(pref,Collections.emptySet()));
-    for(int i=0;i<ids.size();i++){if(enabled[i])next.remove(ids.get(i));else next.add(ids.get(i));}
-    p.edit().putStringSet(pref,next).apply();
+    if(!metricSettingsOpen()||!scope.equals(metricScope()))return;Set<String> next=SensorVisibility.hidden(p,pref),selected=SensorVisibility.shown(p,pref);
+    for(int i=0;i<ids.size();i++)SensorVisibility.choose(ids.get(i),enabled[i],next,selected);
+    SensorVisibility.save(p,pref,next,selected).apply();metricSettingsChanged();
    }).show();
  }
  String slotPref(boolean car,int i){return "metric_slot:"+metricScope()+(car?"car:":"hero:")+i;}
@@ -740,7 +740,7 @@ final class CloudScreen {
  double[] mapCoordinates(){if(!a.demo()&&!OnlineSettings.direct(p)&&(!ready||!RakApiVehicle.available(rakCaps,"location_available")))return null;if(!a.demo()&&OnlineSettings.direct(p)&&(!ready||!fieldFresh("latitude")||!fieldFresh("longitude")))return null;JSONObject lat=states.get(exactSensor("latitude")),lon=states.get(exactSensor("longitude"));return lat==null||lon==null?null:VehicleMap.coordinates(lat.optString("state",""),lon.optString("state",""));}
  // Read-only inventory of every registered sensor for the selected vehicle.
  // Preserve the familiar top sections and map; append the restored groups below.
- boolean dashboardSensor(JSONObject e){String id=e.optString("entity_id");String[] m=metric(e);return belongs(e)&&("rak_v1".equals(e.optString("platform"))||m==null||!"6".equals(m[2]))&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."));}
+ boolean dashboardSensor(JSONObject e){return slotSensor(e);}
  static final String[] DASHBOARD_GROUPS={"Навигация","Безопасность и двери","Комфорт и обогрев","Показатели автомобиля","Температура","Мобильная связь","Дополнительные данные GPS","Другие датчики","Информация об автомобиле","Пользовательские датчики"};
  int dashboardGroup(String[] m){if(m==null)return 7;switch(Integer.parseInt(m[2])){case 0:return 3;case 1:return 4;case 2:return 5;case 3:return Arrays.asList("gps","satellites","latitude","longitude").contains(m[0])?0:6;case 4:return 1;case 5:return 2;case 6:return 8;default:return 7;}}
  int sensorGroup(JSONObject e){if(CustomSensors.custom(e.optString("entity_id")))return 9;return "tecel_extra".equals(e.optString("platform"))?e.optInt("catalog_group",7):dashboardGroup(metric(e));}

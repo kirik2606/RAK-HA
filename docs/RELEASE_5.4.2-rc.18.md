@@ -1,0 +1,3 @@
+# RAK HA 5.4.2-rc.18
+
+Compact default Android sensor inventory across direct providers and RAK HA gateway. Keep core vehicle metrics, temperatures, GSM, guard/locks/doors, ignition/remote start/engine running, GPS and latitude/longitude. Diagnostics, SIM, comfort, auxiliary GPS and unknown/new sensors opt-in. Custom formulas remain visible unless explicitly hidden. Explicit legacy hidden choices retained; old implicit show-all cannot distinguish manual opt-in from defaults. New per-sensor overrides are profile-scoped, including inactive-profile settings. Does not change dashboard slots, widget bindings, map, commands or raw sensor collection. No HA change.
