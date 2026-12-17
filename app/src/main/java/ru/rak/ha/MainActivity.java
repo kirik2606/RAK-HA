@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
   // Remove only the obsolete private copy, never the original image in the gallery.
   deleteFile("car_photo.jpg");
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);UiInsets.barAppearance(getWindow(),LIGHT);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-  receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){if(!VehicleProfiles.current(prefs,i.getStringExtra("vehicle_profile")))return;boolean ok=getResultCode()==RESULT_OK;if(ok){if(demo())return;if("controls".equals(page)&&status!=null)status.setText("SMS отправлена · ответ во входящих");if(cloud!=null)cloud.startBurst();}else banner("SMS не отправлена","Ошибка отправки: "+getResultCode(),false);}};
+  receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){if(!VehicleProfiles.current(prefs,i.getStringExtra("vehicle_profile")))return;boolean ok=getResultCode()==RESULT_OK;if(ok){if(demo())return;if("controls".equals(page)&&status!=null)status.setText("SMS отправлена · ответ во входящих");if(cloud!=null)cloud.startBurst();}else banner("SMS не отправлена","Проверьте мобильную связь и SIM-карту.",false);}};
   androidx.core.content.ContextCompat.registerReceiver(this,receiver,new IntentFilter(SENT),androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
   cloud=new CloudScreen(this);gate=new AppGate(this);if(!gate.enabled()){try{SecureStorage.prepare(this);}catch(Exception ignored){}}if(b!=null){cloud.metricsPage=b.getBoolean("hero_page",false);lastMainPage=b.getString("last_main_page","");ArrayList<String> trail=b.getStringArrayList("settings_trail");if(trail!=null)settingsTrail.addAll(trail);settingsProvider=b.getString("settings_provider","");editedProfile=b.getString("edited_profile","");connectionProfile=b.getString("connection_profile","");smsSettingsProfile=b.getString("sms_settings_profile","");}restorePage=b==null?defaultPage():b.getString("page",defaultPage());if("ru.rak.ha.OPEN_UPDATES".equals(getIntent().getAction()))restorePage="updates";if("ru.rak.ha.OPEN_VEHICLE".equals(getIntent().getAction())){rememberWidgetOpen(getIntent());restorePage=defaultPage();}if(gate.locked)gate.show();else restoreScreen();
  }
@@ -286,6 +286,8 @@ public class MainActivity extends Activity {
   if(!haConfigured())return smsConfigured()?"SMS · настроено":"Подключение не настроено";
   String source=OnlineSettings.label(OnlineSettings.source(prefs));
   if(!cloud.ready)return source+" · связь не проверена";
+  if(!OnlineSettings.direct(prefs)&&!RakApiVehicle.available(cloud.rakCaps,"vehicle_data_available"))return source+" · нет доступа к данным автомобиля";
+  if(cloud.independentTecel())return source+(cloud.sourceReady()?" · сервер подключён":" · связь не подтверждена");
   String state=cloud.stateOf("binary_sensor","connection");
   if("on".equals(state)&&!cloud.metricStale())return source+" · автомобиль на связи";
   if("off".equals(state))return source+" · автомобиль недоступен";

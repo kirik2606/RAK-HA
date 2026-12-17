@@ -81,7 +81,7 @@ final class ExternalSettings {
    new UiDialog(a).setTitle("Выберите автомобиль").setItems(names,(d,i)->save(credentials,cars.get(i))).setNegativeButton("Отмена",null).show();
   });
  }
- void failure(Exception e){String msg=e instanceof DirectCloudApi.Failure?e.getMessage():"Не удалось авторизоваться. Проверьте данные подключения.";clear();a.runOnUiThread(()->{busy.set(false);if(current()){stopWaiting(msg,true,true);a.notice(msg);}});}
+ void failure(Exception e){String msg=e instanceof DirectCloudApi.Failure?e.getMessage():"Не удалось авторизоваться. Проверьте данные подключения.";clear();a.runOnUiThread(()->{busy.set(false);if(current())stopWaiting(msg,true,true);});}
  void save(JSONObject credentials,DirectCloudModel.Vehicle car){if(!current()||!OnlineSettings.canSwitch(a))return;
   edit.confirm(provider,car.id,car.name,()->{if(!current()||!OnlineSettings.canSwitch(a))return;try{
    if(!edit.archived)a.cloud.pause();

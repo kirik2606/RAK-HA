@@ -369,6 +369,7 @@ final class RakPresentationProbe {
                             RakCommandJob job=new RakCommandJob(c,"autolaunch_on",2,manual);
                             c.rakCommand=job;c.beginAction(job.key);c.pendingAction.rakManualSession=manual;c.render();
                             require(c.pendingAction!=null&&WidgetCommand.appCommand.get(),"command waiting lock");
+                            require(VehicleProfiles.current(a.prefs,c.commandFeedback().getString("profile","")),"profile-bound command feedback");
                             require(!c.usableCommand(2)&&!c.usableCommand(0),"both command groups locked");
                             LinearLayout buttons=(LinearLayout)c.actions.getChildAt(0);
                             require(buttons.getChildCount()==2&&!buttons.getChildAt(0).isEnabled()&&!buttons.getChildAt(1).isEnabled(),"both actual buttons disabled");
@@ -391,6 +392,7 @@ final class RakPresentationProbe {
                             }
                             c.render();
                             require(c.completionGroup==0&&c.completionAt>0&&c.usableCommand(2),"completion animation and restored button");
+                            require(!c.commandFeedback().contains("profile"),"terminal outcome consumes receipt");
                         }
                         RakCommandJob denied=new RakCommandJob(c,"autolaunch_on",2,true);
                         c.rakCommand=denied;c.beginAction(denied.key);c.pendingAction.rakManualSession=true;
@@ -398,7 +400,7 @@ final class RakPresentationProbe {
                         c.rakCommandFinished(denied,"Команда заблокирована сервером");
                         require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"explicit rejection ends waiting once");
                         Object deniedBanner=a.actionBanner;c.actionTimeout.run();require(a.actionBanner==deniedBanner,"no timeout after rejection");
-                    }finally{c.states.put(rpm,saved);c.clearAction();a.dismissBanner();}
+                    }finally{c.states.put(rpm,saved);c.clearAction();c.forgetCommandFeedback();a.dismissBanner();}
                 }
                 // Shared spacing remains part of the current dynamic scenario UI.
                 LinearLayout spacing=a.vertical();

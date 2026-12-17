@@ -205,9 +205,10 @@ assert "final Runnable actionTimeout=this::onActionTimeout;" in cloud
 timeout_body = cloud.split("void onActionTimeout(){",1)[1].split("\n",1)[0]
 assert "if(rakCommand!=null)rakCommand.close();" in timeout_body
 assert "clearAction();" in timeout_body and timeout_body.index("rakCommand.close()") < timeout_body.index("clearAction()")
-assert 'if(manual&&active)a.banner("Выполнение не подтверждено"' in timeout_body
-assert 'pendingAction!=null&&pendingAction.manualGuard' in timeout_body
-assert "void endAction(boolean success,String title,String detail){if(pendingAction==null)return;clearAction();if(active)a.banner(title,detail,success);}" in cloud
+assert 'if(pendingAction==null)return;' in timeout_body
+assert 'forgetCommandFeedback();clearAction();' in timeout_body
+assert 'a.banner("Выполнение не подтверждено"' in timeout_body
+assert "void endAction(boolean success,String title,String detail){if(pendingAction==null)return;forgetCommandFeedback();clearAction();if(active&&a.resumed&&!a.gate.locked)a.banner(title,detail,success);}" in cloud
 assert "ui.postDelayed(demoWaitEnd,1400)" in cloud and "void detach(){resetWaitingVisual();" in cloud
 assert "void pause(){resetWaitingVisual();" in cloud
 # Fixed semantic status colors and direct, factual progress.
@@ -565,4 +566,10 @@ ha_finished=cloud.split("void rakCommandFinished(",1)[1].split("void resetSource
 assert "a.notice(result)" not in ha_finished
 assert 'endAction(false,"Команда не выполнена",result)' in ha_finished
 assert "actionTimeout.run();return;" in ha_finished
-assert "!a.demo()&&!OnlineSettings.direct(p)" in timeout_body
+assert "forgetCommandFeedback()" in timeout_body
+
+# RC9: one notification per ready version and one form error.
+assert "last_notified_ready_version" in updates
+assert "stopWaiting(msg,true,true);a.notice(msg)" not in external_settings
+assert "showInterruptedFeedback()" in cloud and "rememberCommandFeedback()" in cloud
+assert "Стоп означает отмену автозапуска" not in cloud
