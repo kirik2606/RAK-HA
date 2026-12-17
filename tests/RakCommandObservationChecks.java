@@ -14,6 +14,9 @@ public final class RakCommandObservationChecks {
         require(!RakCommandObservation.confirmed("autolaunch_off",before,after,"unknown"));
         require(!RakCommandObservation.confirmed("autolaunch_off","",after,"0"));
         require(!RakCommandObservation.confirmed("autolaunch_off",after,before,"0"));
+        require(!RakCommandObservation.confirmed("guard_off",before,before,"off"));
+        require(!RakCommandObservation.confirmed("autolaunch_on",before,after,"unknown"));
+        require(!RakCommandObservation.confirmed("autolaunch_on",before,before,"800"));
         System.out.println("Command observation checks passed");
     }
 }

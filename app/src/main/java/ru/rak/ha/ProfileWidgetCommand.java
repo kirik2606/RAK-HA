@@ -48,9 +48,14 @@ final class ProfileWidgetCommand {
       RakApiSession.Offer offer=session.prepareConfirmedCommand(verb,true);
       if(!valid.getAsBoolean())return;
       attempted=true;
-      JSONObject response=session.executeConfirmedCommand(offer,true);message=RakApiVehicle.result(response);
-      if("unknown".equals(response.optString("status"))&&response.has("attempt_id")&&route.current(c)){try{message=RakApiVehicle.result(session.commandStatus(verb,response.getString("attempt_id")));}catch(Exception ignored){}}
-      if(route.current(c))try{ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(RakApiVehicle.fields(session.state()),caps));}catch(Exception ignored){}
+       JSONObject response=session.executeConfirmedCommand(offer,true);String status=response.optString("status");
+       if("unknown".equals(status)&&response.has("attempt_id")&&valid.getAsBoolean()){try{status=session.commandStatus(verb,response.getString("attempt_id")).optString("status");}catch(Exception ignored){}}
+       if("blocked".equals(status)){message="Команда отклонена";return;}
+       message="Выполнение не подтверждено";
+       confirmed=WidgetCommand.observeHa(session,key,field,fields.optJSONObject(field),
+         ()->foreground.getAsBoolean()&&bound(c,id,route)&&!SecureStorage.deviceLocked(c)&&LegalScreen.accepted(settings)&&verifier.equals(settings.getString("app_pin_mac",""))&&ticket.equals(cache.getString("command_ticket",""))&&settings.getLong(BARRIER,0)==until,
+         after->ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(after,caps)));
+       if(confirmed)message=RakCommandObservation.label(key)+" · по данным HA";
      }
     }else if("tecel".equals(route.source)){
      ProfileTecelCommand.Outcome result=ProfileTecelCommand.run(c,route,index,valid);message=result.message;confirmed=result.confirmed;

@@ -573,3 +573,12 @@ assert "last_notified_ready_version" in updates
 assert "stopWaiting(msg,true,true);a.notice(msg)" not in external_settings
 assert "showInterruptedFeedback()" in cloud and "rememberCommandFeedback()" in cloud
 assert "Стоп означает отмену автозапуска" not in cloud
+
+# RC9: widgets share the same observed-state confirmation, no intermediate acceptance.
+widget_command=(java/"WidgetCommand.java").read_text()
+assert "RakCommandObservation.confirmed" in widget_command
+assert "WidgetCommand.observeHa" in profile_command
+assert "RakApiVehicle.result(response)" not in widget_command+profile_command
+assert "session.state()" in widget_command.split("static boolean observeHa(",1)[1].split("static void execute(",1)[0]
+assert "executeConfirmedCommand" not in widget_command.split("static boolean observeHa(",1)[1].split("static void execute(",1)[0]
+assert "resultSuccess?" in widgets and "Проверьте авто" in widgets
