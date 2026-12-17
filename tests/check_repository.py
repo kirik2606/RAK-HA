@@ -112,7 +112,10 @@ manifest = (app / "src/main/AndroidManifest.xml").read_text()
 assert "HIDE_OVERLAY_WINDOWS" in manifest and "setHideOverlayWindows(true)" in touch
 assert "FLAG_WINDOW_IS_OBSCURED" in touch and "FLAG_WINDOW_IS_PARTIALLY_OBSCURED" in touch and "ACTION_CANCEL" in touch
 assert "touchGuard.dispatch" in main and "touchGuard.dispatch" in auth
-assert "SafeTouch.ProtectedDialog" in dialog and auth.count("new SafeTouch.ProtectedDialog(")==3
+assert "SafeTouch.ProtectedDialog" in dialog and auth.count("new SafeTouch.ProtectedDialog(")==2
+for protected_method in ("showConfirmation", "showPin"):
+    protected_body=auth.split("void "+protected_method+"(){",1)[1]
+    assert protected_body.index("new SafeTouch.ProtectedDialog(") < protected_body.index("dialog.show()"), protected_method
 assert "void showChoice()" not in auth and "void showConfirmation()" in auth and "void showPin()" in auth
 assert 'configure(hold&&!c.confirmOnly,confirm,sendNow)' in main
 assert 'SmsProtocol.body(' in main and 'SmsProfile.MODEL' in main
@@ -549,7 +552,9 @@ assert "confirmedCommandAvailable" in (java/"WidgetTecel.java").read_text() and 
 assert "choose_guard" not in widgets and "showChoice()" not in auth
 assert "tecel_session_independent" in cloud and "LinkStatus.cloudColor" in cloud
 
-assert "independent&&(!archived||ProfileWidgetCommand.supported(route))" in widgets
+assert "boolean actionStale=independent?!valid||failed:stale;" in widgets
+assert widgets.count("archived&&!ProfileWidgetCommand.supported(route)?-1:allowedAction") == 3
+assert widgets.count("busy||i<0?read(c,id,kind):launch(c,id,ACTIONS[i],selected)") == 2
 assert "LinkStatus.sessionLabel(v)" in cloud
 
 assert "void chooseHaManual(" not in cloud and "void chooseUnknown(" not in cloud

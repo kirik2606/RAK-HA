@@ -102,6 +102,15 @@ final class RakPresentationProbe {
         c.tecelState("binary_sensor","123","connection","off","",java.time.Instant.now().toString());
         require(c.sourceReady()&&!c.metricStale()&&!c.diagramFieldOld("sensor","rpm","1200"),"closed vehicle session does not stale recent RPM");
         require(c.engineCommand()==3&&c.guardCommand()==1,"closed session retains both displayed actions");
+        require(VehicleWidgets.desiredAction(0,false,"on",1)==0
+                &&VehicleWidgets.desiredAction(0,false,"off",0)==1
+                &&VehicleWidgets.desiredAction(1,false,"on",1)==3
+                &&VehicleWidgets.desiredAction(1,false,"off",0)==2,
+                "widget actions match displayed guard and engine");
+        require(VehicleWidgets.desiredAction(0,false,"unknown",-1)==-1
+                &&VehicleWidgets.desiredAction(1,false,"unknown",-1)==-1
+                &&VehicleWidgets.desiredAction(0,true,"on",1)==-1,
+                "unknown or unavailable widget never guesses an action");
         require(!c.manualDirectAction(0)&&!c.manualTecelGuard(1),"synthetic ACK never authorizes command");
         times.put("rpm",at-120001L);
         require(c.diagramFieldOld("sensor","rpm","1200"),"RPM observation ages independently");
