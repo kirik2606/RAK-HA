@@ -269,6 +269,10 @@ final class CloudScreen {
    clearAction();WidgetCommand.appCommand.set(false);queue();return;
   }
   if(SystemClock.elapsedRealtime()>=action.deadline){actionTimeout.run();return;}
+  if(ExtraVehicleActions.known(job.key)){
+   endAction(false,"sent".equals(job.status)?"Команда принята HA":job.mayHaveExecuted&&!"blocked".equals(job.status)?"Выполнение не подтверждено":"Команда не выполнена",result);
+   if(rakLive!=null)rakLive.refresh();queue();return;
+  }
   // HA acceptance/unknown delivery is intermediate, not a user-facing outcome.
   if(job.mayHaveExecuted&&!"blocked".equals(job.status)){
    action.accepted=true;action.rakBaseline=job.baseline;action.rakStatus=job.status;

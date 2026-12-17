@@ -171,7 +171,7 @@ final class RakApiSession implements AutoCloseable {
     }
 
     private static String action(String action) {
-        if (!ACTIONS.contains(action)) throw new IllegalArgumentException("Unsupported vehicle action");
+        if (!ACTIONS.contains(action) && !RakApiVehicle.extraAction(action)) throw new IllegalArgumentException("Unsupported vehicle action");
         return action;
     }
     private static void requireConfirmation(boolean confirmed) {

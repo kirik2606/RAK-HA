@@ -23,13 +23,14 @@ final class ExtraVehicleActions {
  }
  static ArrayList<String> selected(CloudScreen c){return c.a.demo()?new ArrayList<>(demoSelection):parse(c.p.getString(PREF,"[]"));}
  static boolean supported(CloudScreen c,String key){
-  return known(key)&&(c.a.demo()||OnlineSettings.external(c.p)&&c.external!=null&&c.external.current()&&c.external.latest!=null&&c.external.latest.commands.contains(key));
+  return known(key)&&(c.a.demo()||!OnlineSettings.direct(c.p)&&RakApiVehicle.additionalCatalog(c.rakCaps,key,false)||OnlineSettings.external(c.p)&&c.external!=null&&c.external.current()&&c.external.latest!=null&&c.external.latest.commands.contains(key));
  }
  static boolean enabled(CloudScreen c,String key){
   if(!supported(c,key)||!c.attached||!c.ready||!c.active||!c.a.resumed||!"cloud".equals(c.a.page)||c.a.gate==null||c.a.gate.locked||VehicleProfiles.drafting(c.p)||!LegalScreen.accepted(c.p)||!c.waitingKey().isEmpty())return false;
   if(!"on".equals(c.stateOf("binary_sensor","connection")))return false;
   if(c.a.demo())return !"autolaunch_extend".equals(key)||c.engineCommand()==3;
-  if(c.external.busy||WidgetCommand.busy(c.a)||WidgetCommand.appCommand.get()||!c.tecelFresh()||DirectCloudApi.cooldown(c.external.provider)>0)return false;
+  if(!OnlineSettings.direct(c.p))return c.rakLive!=null&&c.rakCommand==null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&RakApiVehicle.additionalCatalog(c.rakCaps,key,true);
+  if(c.external==null||c.external.busy||WidgetCommand.busy(c.a)||WidgetCommand.appCommand.get()||!c.tecelFresh()||DirectCloudApi.cooldown(c.external.provider)>0)return false;
   if("starline".equals(c.external.provider)&&!DirectCloudModel.starlineFresh(c.external.latest.activity,System.currentTimeMillis()))return false;
   if("autolaunch_extend".equals(key))return c.engineCommand()==3&&c.fieldFresh(c.engineEvidence())&&c.fieldFresh("remote_start")&&DirectCloudModel.extendAllowed(c.external.latest,System.currentTimeMillis())&&(!"zont".equals(c.external.provider)||c.external.latest.state.has("remote_until"));
   return true;
@@ -72,8 +73,14 @@ final class ExtraVehicleActions {
    if(a.cloud!=c||a.demo()!=demo||!VehicleProfiles.current(c.p,profile)||generation!=c.gen||!device.equals(c.selected)||!enabled(c,key))return;
    if(demo){c.startWaitingVisual();c.demoWaitingKey=key;c.render();c.demoWaitEnd=()->{if(!key.equals(c.demoWaitingKey))return;c.demoWaitEnd=null;c.demoWaitingKey="";if(!a.demo()||!a.resumed||a.gate.locked||!c.attached)return;DemoSession.online(key);DemoSession.load(c);c.render();a.banner("Демо · выполнено",label(key),true);};c.ui.postDelayed(c.demoWaitEnd,1400);return;}
    c.checkRoute();if(!enabled(c,key)||generation!=c.gen)return;
-   synchronized(WidgetCommand.lock){if(!enabled(c,key))return;c.beginAction(key);}
-   c.external.additionalCommand(device,key,c.pendingAction);c.queue();
+   if(!OnlineSettings.direct(c.p)){
+    RakCommandJob job;try{job=new RakCommandJob(c,key,-1);}catch(RuntimeException e){a.banner("Команда не отправлена","Проверьте подключение HA",false);return;}
+    synchronized(WidgetCommand.lock){if(!enabled(c,key))return;c.rakCommand=job;c.beginAction(key);}
+    job.start();
+   }else{
+    synchronized(WidgetCommand.lock){if(!enabled(c,key))return;c.beginAction(key);}
+    c.external.additionalCommand(device,key,c.pendingAction);
+   }c.queue();
   };
   String note="Команда для выбранного автомобиля. Выполнение зависит от сигнализации.";
   if("autolaunch_extend".equals(key))note="Только при активном автозапуске. Не используйте в закрытом помещении. Для некоторых моделей повторная команда запуска продлевает работу двигателя.";
