@@ -186,6 +186,8 @@ final class DirectCloudApi implements AutoCloseable {
    }catch(Failure e){
     if(e.auth||e.limited)throw e;
     starlineControlCatalog.remove(id);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_RETRY_MS);
+   }catch(Exception e){
+    starlineControlCatalog.remove(id);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_RETRY_MS);
    }
   }
   JSONObject controls=starlineControlCatalog.get(id);

@@ -603,3 +603,9 @@ assert 'getBoolean(pref+\":hide_missing\",true)' in (java/"ArchivedSensorSetting
 assert 'star("device/"+id+"/ctrls_library",null)' in (java/"DirectCloudApi.java").read_text()
 assert "STARLINE_CONTROL_TTL_MS" in (java/"DirectCloudApi.java").read_text()
 assert "Данные по "+known+" из 6 зон · открытых не обнаружено" in cloud
+
+# RC10 -> stable candidate UX and transport regressions.
+assert 'Данные по "+known+" из 6 зон · открытых не обнаружено' in cloud
+assert 'extraActionsButton.setVisibility(ExtraVehicleActions.editorAvailable(this)?View.VISIBLE:View.GONE)' in cloud
+assert 'star("device/"+id+"/ctrls_library",null)' in (java/"DirectCloudApi.java").read_text()
+assert 'STARLINE_CONTROL_TTL_MS' in (java/"DirectCloudApi.java").read_text()
