@@ -365,15 +365,15 @@ final class RakPresentationProbe {
                     require(!baseline.isEmpty(),"command baseline");
                     a.dismissBanner();
                     try{
-                        for(boolean changes:new boolean[]{false,true}){
-                            RakCommandJob job=new RakCommandJob(c,"autolaunch_on",2);
-                            c.rakCommand=job;c.beginAction(job.key);c.render();
+                        for(boolean manual:new boolean[]{false,true})for(boolean changes:new boolean[]{false,true}){
+                            RakCommandJob job=new RakCommandJob(c,"autolaunch_on",2,manual);
+                            c.rakCommand=job;c.beginAction(job.key);c.pendingAction.rakManualSession=manual;c.render();
                             require(c.pendingAction!=null&&WidgetCommand.appCommand.get(),"command waiting lock");
                             require(!c.usableCommand(2)&&!c.usableCommand(0),"both command groups locked");
                             LinearLayout buttons=(LinearLayout)c.actions.getChildAt(0);
                             require(buttons.getChildCount()==2&&!buttons.getChildAt(0).isEnabled()&&!buttons.getChildAt(1).isEnabled(),"both actual buttons disabled");
-                            job.baseline=baseline;job.mayHaveExecuted=true;job.status="sent";
-                            c.rakCommandFinished(job,"synthetic accepted");c.render();
+                            job.baseline=baseline;job.mayHaveExecuted=true;job.status=changes?"sent":"unknown";
+                            c.rakCommandFinished(job,RakApiVehicle.result(new JSONObject().put("status",job.status)));c.render();
                             require(c.pendingAction!=null&&WidgetCommand.appCommand.get()&&a.actionBanner==null,"sent is not success or failure");
                             if(changes){
                                 String after=java.time.Instant.parse(baseline).plusMillis(1).toString();
@@ -385,11 +385,19 @@ final class RakPresentationProbe {
                                 a.dismissBanner();c.states.put(rpm,saved);
                             }else{
                                 c.actionTimeout.run();
-                                require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner==null,"silent timeout");
+                                require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"one terminal timeout warning");
+                                Object finalBanner=a.actionBanner;c.actionTimeout.run();
+                                require(a.actionBanner==finalBanner,"no duplicate timeout warning");a.dismissBanner();
                             }
                             c.render();
                             require(c.completionGroup==0&&c.completionAt>0&&c.usableCommand(2),"completion animation and restored button");
                         }
+                        RakCommandJob denied=new RakCommandJob(c,"autolaunch_on",2,true);
+                        c.rakCommand=denied;c.beginAction(denied.key);c.pendingAction.rakManualSession=true;
+                        denied.status="blocked";denied.mayHaveExecuted=true;
+                        c.rakCommandFinished(denied,"Команда заблокирована сервером");
+                        require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"explicit rejection ends waiting once");
+                        Object deniedBanner=a.actionBanner;c.actionTimeout.run();require(a.actionBanner==deniedBanner,"no timeout after rejection");
                     }finally{c.states.put(rpm,saved);c.clearAction();a.dismissBanner();}
                 }
                 // Shared spacing remains part of the current dynamic scenario UI.

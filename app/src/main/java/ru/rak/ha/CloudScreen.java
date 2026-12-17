@@ -76,7 +76,7 @@ final class CloudScreen {
   ui.postDelayed(demoWaitEnd,1400);
  }
  final Runnable actionTimeout=this::onActionTimeout;
- void onActionTimeout(){if(rakCommand!=null)rakCommand.close();boolean manual=pendingAction!=null&&pendingAction.manualGuard;boolean session=pendingAction!=null&&(pendingAction.rakManualSession||pendingAction.directManualSession);clearAction();if(session&&active)a.banner("Выполнение не подтверждено","Проверьте автомобиль; не повторяйте команду вслепую.",false);else if(manual&&active)a.banner("Выполнение не подтверждено","Tecel не сообщил новое состояние охраны. Проверьте автомобиль.",false);}
+ void onActionTimeout(){if(rakCommand!=null)rakCommand.close();boolean manual=pendingAction!=null&&pendingAction.manualGuard;boolean session=pendingAction!=null&&(pendingAction.rakManualSession||pendingAction.directManualSession||!a.demo()&&!OnlineSettings.direct(p));clearAction();if(session&&active)a.banner("Выполнение не подтверждено","Проверьте автомобиль; не повторяйте команду вслепую.",false);else if(manual&&active)a.banner("Выполнение не подтверждено","Tecel не сообщил новое состояние охраны. Проверьте автомобиль.",false);}
  boolean starlineDirect(){return !a.demo()&&"starline".equals(OnlineSettings.source(p));}
  String engineEvidence(){return starlineDirect()?"remote_start":OnlineSettings.external(p)&&fieldFresh("engine_running")?"engine_running":"rpm";}
  String confirmationEntity(String key){String sensor=key.startsWith("guard_")?"guard":engineEvidence(),domain="rpm".equals(sensor)?"sensor":"binary_sensor";String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+sensor)||id.endsWith("_"+sensor))){if(found!=null)return "";found=id;}}return found==null?"":found;}
@@ -257,13 +257,13 @@ final class CloudScreen {
   if(action==null||!active||!a.resumed||a.gate.locked||OnlineSettings.direct(p)||!job.access.current()||action.session!=gen||!action.key.equals(job.key)||!action.device.equals(selected)){
    clearAction();WidgetCommand.appCommand.set(false);queue();return;
   }
-  if(SystemClock.elapsedRealtime()>=action.deadline){clearAction();return;}
-  if(job.manualSession&&active)a.notice(result);
+  if(SystemClock.elapsedRealtime()>=action.deadline){actionTimeout.run();return;}
+  // HA acceptance/unknown delivery is intermediate, not a user-facing outcome.
   if(job.mayHaveExecuted&&!"blocked".equals(job.status)){
    action.accepted=true;action.rakBaseline=job.baseline;action.rakStatus=job.status;
    // Keep both command buttons locked until a new observed target state or the deadline.
    checkAction();if(pendingAction!=null&&rakLive!=null)rakLive.refresh();
-  }else{clearAction();}
+  }else{endAction(false,"Команда не выполнена",result);}
   queue();
  }
 

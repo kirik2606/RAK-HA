@@ -370,7 +370,7 @@ assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expe
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 if is_candidate:
-    assert "refs/heads/dev/5.4.2-rc.7-dynamic-controls" in workflow
+    assert "refs/heads/dev/5.4.2-rc.8-command-notice" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
     assert current["rak_car"][0]["version"] == "2.0.1-rc.10"
@@ -560,3 +560,9 @@ assert "LinkStatus.sessionLabel(v)" in cloud
 assert "void chooseHaManual(" not in cloud and "void chooseUnknown(" not in cloud
 assert "boolean enabled=k>=0&&usableCommand(k)" in cloud
 assert "desiredAction(group,actionStale,guard,commandEngine)" in widgets
+
+ha_finished=cloud.split("void rakCommandFinished(",1)[1].split("void resetSource(",1)[0]
+assert "a.notice(result)" not in ha_finished
+assert 'endAction(false,"Команда не выполнена",result)' in ha_finished
+assert "actionTimeout.run();return;" in ha_finished
+assert "!a.demo()&&!OnlineSettings.direct(p)" in timeout_body
