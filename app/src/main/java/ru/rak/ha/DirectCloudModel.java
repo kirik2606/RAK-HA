@@ -84,7 +84,15 @@ final class DirectCloudModel {
   toggle(state,"ignition_switch",bool(io.opt("ignition-state")),"EngineOn","EngineOff");
   for(String key:new String[]{"engine-state","doors","siren"}){Boolean value=bool(io.opt(key));if(value!=null)state.put("engine-state".equals(key)?"engine_running":key,value);}
   JSONObject auto=object(io,"auto-ignition");if(Boolean.TRUE.equals(auto.opt("available"))){engineCommands(commands);commands.add("autolaunch_extend");state.put("remote_start","enabled".equals(auto.opt("state"))&&Boolean.TRUE.equals(object(auto,"current_mode").opt("engine")));Double until=numeric(auto.opt("until"),false);if(until!=null&&until>0&&until<4102444800L)state.put("remote_until",until.longValue());}
-  if(io.opt("webasto") instanceof Boolean){commands.add("heater_on");commands.add("heater_off");}
+  if(Boolean.TRUE.equals(auto.opt("available"))){
+   JSONObject config=object(auto,"configuration"),mode=object(auto,"current_mode");
+   if(Boolean.TRUE.equals(config.opt("webasto"))){
+    state.put("zont_heater_port","auto-ignition");
+    if("disabled".equals(auto.opt("state"))&&Boolean.FALSE.equals(state.opt("engine_running")))state.put("zont_heater_session","idle");
+    else if(Arrays.asList("webasto","webasto-confirmed").contains(auto.opt("state"))&&Boolean.FALSE.equals(mode.opt("engine"))&&Boolean.TRUE.equals(mode.opt("webasto"))&&Boolean.FALSE.equals(state.opt("engine_running")))state.put("zont_heater_session","heater_only");
+   }
+  }else if(io.opt("webasto") instanceof Boolean)state.put("zont_heater_port","webasto");
+  if(state.has("zont_heater_port")){commands.add("heater_on");commands.add("heater_off");}
   JSONArray assignments=object(raw,"temperature_conf").optJSONArray("assignments"),readings=io.optJSONArray("temperature");
   if(assignments!=null&&readings!=null)for(int i=0;i<Math.min(assignments.length(),readings.length());i++){
    JSONObject reading=readings.optJSONObject(i);String slot=assignments.optString(i);
@@ -124,9 +132,18 @@ final class DirectCloudModel {
  static JSONObject zontCommand(String id,String action)throws JSONException{
   if(id(id).isEmpty()||!Arrays.asList(ACTIONS).contains(action))throw new IllegalArgumentException("Invalid command");
   if(action.startsWith("guard_"))return obj("device_id",Long.parseLong(id),"portname","guard-state","type","string","value",action.endsWith("_on")?"enabled":"disabled");
-  if(action.equals("heater_on")||action.equals("heater_off"))return obj("device_id",Long.parseLong(id),"portname","webasto","type","bool","value",action.equals("heater_on"));
   if(!action.equals("autolaunch_on")&&!action.equals("autolaunch_off"))throw new IllegalArgumentException("Unsupported ZONT command");
   return obj("device_id",Long.parseLong(id),"portname","auto-ignition","type","auto-ignition","value",obj("state",action.endsWith("_on")?"engine":"disabled"));
+ }
+ static boolean zontHeaterAllowed(Vehicle v,String action){
+  if(v==null||!Arrays.asList("heater_on","heater_off").contains(action)||!v.commands.contains(action))return false;
+  Object port=v.state.opt("zont_heater_port");
+  return "webasto".equals(port)||"auto-ignition".equals(port)&&Boolean.FALSE.equals(v.state.opt("engine_running"))&&(action.equals("heater_on")?"idle":"heater_only").equals(v.state.opt("zont_heater_session"));
+ }
+ static JSONObject zontHeaterCommand(Vehicle v,String action)throws JSONException{
+  if(!zontHeaterAllowed(v,action))throw new IllegalArgumentException("Heater-only action unavailable");
+  if("auto-ignition".equals(v.state.opt("zont_heater_port")))return obj("device_id",Long.parseLong(v.id),"portname","auto-ignition","type","auto-ignition","value",obj("state",action.equals("heater_on")?"webasto":"disabled"));
+  return obj("device_id",Long.parseLong(v.id),"portname","webasto","type","bool","value",action.equals("heater_on"));
  }
  static JSONObject starlineCommand(Vehicle vehicle,String action)throws JSONException{
   String field=vehicle.starControls.get(action);

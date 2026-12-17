@@ -32,6 +32,7 @@ final class ExtraVehicleActions {
   if(!OnlineSettings.direct(c.p))return c.rakLive!=null&&c.rakCommand==null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&RakApiVehicle.additionalCatalog(c.rakCaps,key,true);
   if(c.external==null||c.external.busy||WidgetCommand.busy(c.a)||WidgetCommand.appCommand.get()||!c.tecelFresh()||DirectCloudApi.cooldown(c.external.provider)>0)return false;
   if("starline".equals(c.external.provider)&&!DirectCloudModel.starlineFresh(c.external.latest.activity,System.currentTimeMillis()))return false;
+  if("zont".equals(c.external.provider)&&key.startsWith("heater_"))return DirectCloudModel.zontHeaterAllowed(c.external.latest,key);
   if("autolaunch_extend".equals(key))return c.engineCommand()==3&&c.fieldFresh(c.engineEvidence())&&c.fieldFresh("remote_start")&&DirectCloudModel.extendAllowed(c.external.latest,System.currentTimeMillis())&&(!"zont".equals(c.external.provider)||c.external.latest.state.has("remote_until"));
   return true;
  }
