@@ -396,9 +396,13 @@ public final class RakApiProbe extends Instrumentation {
                 checkedRoute(events, "local");
                 checkedRoute(events, "external");
                 require(both.same(RakApiProfiles.active(context)));
+                RakConnectionLog.clear(context);
                 try(RakApiSession session=RakApiSession.connect(context,both)){
                     require(!session.external()&&session.state().getJSONObject("fields").has("speed"));
                 }
+                events=diagnosticEvents(context);
+                require(routeStarted(events,"local")&&routeStarted(events,"external"));
+                require(event(events,"local","AUTH_PROVE","OK")&&!event(events,"external","AUTH_CHALLENGE","START"));
                 // A failed external address must not commit; the local route is still checked.
                 RakConnectionLog.clear(context);
                 boolean refused=false;
@@ -426,7 +430,7 @@ public final class RakApiProbe extends Instrumentation {
                 refused=false;
                 try(RakApiSession ignored=RakApiSession.connect(context,both.withAddresses(HTTP_ERROR,external))){}
                 catch(RakApiTransport.ConnectFailure failure){refused=failure.kind==RakApiTransport.Failure.SECURITY_OR_PROTOCOL;}
-                require(refused&&event(diagnosticEvents(context),"local","FALLBACK","DENIED")&&!routeStarted(diagnosticEvents(context),"external"));
+                require(refused&&event(diagnosticEvents(context),"local","FALLBACK","DENIED")&&!event(diagnosticEvents(context),"external","AUTH_CHALLENGE","START"));
                 // Save a real alternative port, prove the same server and restore original address.
                 RakApiIdentity.Profile alternate=RakApiProfiles.editAddresses(context,alternateOrigin,external);
                 require(alternateOrigin.equals(alternate.local)&&both.alias.equals(alternate.alias)&&both.clientId.equals(alternate.clientId));
@@ -458,13 +462,15 @@ public final class RakApiProbe extends Instrumentation {
                 }
                 require(both.same(RakApiProfiles.active(context)));
                 JSONArray events=diagnosticEvents(context);
-                require(event(events,"local","FALLBACK","NETWORK_FALLBACK"));
-                require(event(events,"external","AUTH_PROVE","OK"));
+                require(event(events,"local","FALLBACK","NETWORK_FALLBACK")||event(events,"local","FALLBACK","RACE_FALLBACK"));
+                require(event(events,"external","AUTH_PROVE","OK")&&!event(events,"local","AUTH_CHALLENGE","START"));
             } else if ("routes_restore".equals(mode)) {
                 RakApiIdentity.Profile both=RakApiProfiles.active(context);
+                RakConnectionLog.clear(context);
                 try(RakApiSession session=RakApiSession.connect(context,both)){
                     require(!session.external()&&session.state().getJSONObject("fields").has("speed"));
                 }
+                require(event(diagnosticEvents(context),"local","AUTH_PROVE","OK")&&!event(diagnosticEvents(context),"external","AUTH_CHALLENGE","START"));
                 local(RakApiProfiles.editAddresses(context,localOrigin,""));
             } else if ("presentation".equals(mode) || "restricted_presentation".equals(mode)) {
                 new RakPresentationProbe(this,context).run("restricted_presentation".equals(mode));

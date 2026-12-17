@@ -216,6 +216,10 @@ def main():
     run("migrate_profile", qr=encoded(migration_qr))
     await_ha_ready(admin)
     run("routes_prepare")
+    # Two anonymous probes per selected connection: keep the disposable fixture
+    # within the unchanged server admission window, without relaxing real limits.
+    time.sleep(61)
+    await_ha_ready(admin)
     run("routes_external")
     run("routes_restore")
     # Address checks now validate both origins. Separate the remaining suite from route admission.

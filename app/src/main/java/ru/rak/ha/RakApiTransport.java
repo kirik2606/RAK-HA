@@ -19,7 +19,7 @@ import javax.net.ssl.*;
 import okhttp3.*;
 import org.json.JSONObject;
 
-/** Sequential HTTPS JSON session. No transport retry or route change after session creation. */
+/** Parallel pre-auth route admission; sequential HTTPS requests on the selected session. No command replay. */
 final class RakApiTransport implements AutoCloseable {
     enum Failure { NETWORK, SECURITY_OR_PROTOCOL, ENDPOINT, CLOSED }
     static final class ConnectFailure extends IOException {
@@ -30,6 +30,7 @@ final class RakApiTransport implements AutoCloseable {
         final boolean forbidden;
         Refused(boolean forbidden){super(forbidden?"RAK HA forbidden":"RAK HA unavailable");this.forbidden=forbidden;}
     }
+    static final long LOCAL_PRIORITY_MS=200;
     private static final MediaType JSON=MediaType.get("application/json; charset=utf-8");
     private static final ThreadPoolExecutor CLEANUP=new ThreadPoolExecutor(1,1,15,TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(8),r->{Thread t=new Thread(r,"rak-session-close");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
@@ -78,7 +79,7 @@ final class RakApiTransport implements AutoCloseable {
             .dns(host->{
                 List<InetAddress> addresses=Dns.SYSTEM.lookup(host);
                 if(!external)for(InetAddress ip:addresses)if(!RakApiWire.localAddress(ip)){
-                    localRejected=true;trace.event(LAN_POLICY,DENIED);throw new UnknownHostException("Not a local address");
+                    synchronized(lifecycle){localRejected=true;}trace.event(LAN_POLICY,DENIED);throw new UnknownHostException("Not a local address");
                 }
                 return addresses;
             })
@@ -86,9 +87,9 @@ final class RakApiTransport implements AutoCloseable {
                 @Override public void dnsStart(Call call,String domain){if(!numeric)trace.begin(DNS);}
                 @Override public void dnsEnd(Call call,String domain,List<InetAddress> addresses){if(!numeric)trace.event(DNS,OK);}
                 @Override public void connectStart(Call call,InetSocketAddress address,Proxy proxy){trace.begin(TCP);}
-                @Override public void secureConnectStart(Call call){tcpConnected=true;tlsStarted=true;trace.event(TCP,OK);trace.begin(TLS);}
+                @Override public void secureConnectStart(Call call){synchronized(lifecycle){if(closed){call.cancel();return;}tcpConnected=true;tlsStarted=true;}trace.event(TCP,OK);trace.begin(TLS);}
                 @Override public void secureConnectEnd(Call call,Handshake handshake){trace.event(TLS,OK);}
-                @Override public void connectEnd(Call call,InetSocketAddress address,Proxy proxy,Protocol protocol){tcpConnected=true;trace.event(TCP,OK);}
+                @Override public void connectEnd(Call call,InetSocketAddress address,Proxy proxy,Protocol protocol){synchronized(lifecycle){if(closed){call.cancel();return;}tcpConnected=true;}trace.event(TCP,OK);}
             });
         if(!external){
             X509TrustManager trust=new PinTrust(pin,trace);
@@ -107,9 +108,13 @@ final class RakApiTransport implements AutoCloseable {
         return open(origin,external,serverId,spki,new RakConnectionLog.Trace(context,external));
     }
     private static RakApiTransport open(String origin,boolean external,String serverId,String spki,RakConnectionLog.Trace trace)throws Exception{
+        return open(origin,external,serverId,spki,trace,null);
+    }
+    private static RakApiTransport open(String origin,boolean external,String serverId,String spki,RakConnectionLog.Trace trace,RouteAttempt attempt)throws Exception{
         RakApiTransport t=null;
         try{
             t=new RakApiTransport(origin,external,serverId,spki,trace);
+            if(attempt!=null)attempt.register(t);
             if(!external&&trace.localPermissionMissing()){
                 trace.begin(LAN_PERMISSION);throw new ConnectFailure(Failure.NETWORK);
             }
@@ -118,12 +123,17 @@ final class RakApiTransport implements AutoCloseable {
             if(!(created.opt("api_version") instanceof Integer)||created.getInt("api_version")!=2||
                !(created.opt("expires_in") instanceof Integer)||created.getInt("expires_in")!=60||created.length()!=3)
                 throw new ProtocolException("Invalid session response");
-            t.token=RakApiWire.nonce(RakApiIdentity.string(created,"session"));
+            String createdToken=RakApiWire.nonce(RakApiIdentity.string(created,"session"));
+            synchronized(t.lifecycle){
+                if(t.closed)throw new ConnectFailure(Failure.CLOSED);
+                t.token=createdToken;
+            }
             trace.event(SESSION,OK);trace.begin(SERVER_INFO);
             JSONObject info=t.exchange("server.info",null);
             if(!(info.opt("api_version") instanceof Integer)||info.getInt("api_version")!=2||
                 !serverId.equals(info.opt("server_id")))throw new ProtocolException("Unexpected API or server identity");
-            trace.ok();t.verified=true;return t;
+            synchronized(t.lifecycle){if(t.closed)throw new ConnectFailure(Failure.CLOSED);t.verified=true;}
+            trace.ok();return t;
         }catch(Exception e){
             Failure kind=e instanceof ConnectFailure?((ConnectFailure)e).kind:
                     t!=null&&!t.tcpConnected&&!t.tlsStarted&&!t.localRejected&&t.token==null&&preconnectNetwork(e)
@@ -131,7 +141,7 @@ final class RakApiTransport implements AutoCloseable {
             if(!external&&kind==Failure.NETWORK&&trace.localPermissionMissing()&&trace.stage()!=LAN_PERMISSION)
                 trace.begin(LAN_PERMISSION);
             trace.fail(e);
-            ConnectFailure safe=new ConnectFailure(kind);trace.attach(safe);if(t!=null)t.close();throw safe;
+            ConnectFailure safe=new ConnectFailure(kind);trace.attach(safe);if(t!=null)t.close(attempt!=null);throw safe;
         }
     }
     static RakApiTransport openPreferred(String local,String external,String serverId,String spki)throws Exception{
@@ -155,6 +165,96 @@ final class RakApiTransport implements AutoCloseable {
             trace.fail(failure);trace.attach(failure);throw failure;
         }
         return open(context,external,true,serverId,spki);
+    }
+    // Only established pairings race. QR admission and explicit address edits retain their
+    // stricter single-route validation. Both candidates are anonymous until one is selected.
+    private static final class RouteAttempt implements Callable<RouteResult> {
+        final String origin,serverId,spki;final boolean external;final RakConnectionLog.Trace trace;
+        private RakApiTransport transport;private boolean abandoned,finished;
+        RouteAttempt(Context context,String origin,boolean external,String serverId,String spki){
+            this.origin=origin;this.external=external;this.serverId=serverId;this.spki=spki;
+            trace=new RakConnectionLog.Trace(context,external);
+        }
+        synchronized void register(RakApiTransport t)throws ConnectFailure{
+            if(abandoned){t.close(true);throw new ConnectFailure(Failure.CLOSED);}
+            transport=t;
+        }
+        @Override public RouteResult call(){
+            RakApiTransport channel=null;Exception failure=null;
+            try{channel=open(origin,external,serverId,spki,trace,this);}
+            catch(Exception e){failure=e;}
+            synchronized(this){
+                finished=true;
+                if(abandoned&&channel!=null){channel.close(true);channel=null;failure=new ConnectFailure(Failure.CLOSED);}
+                return new RouteResult(this,channel,failure);
+            }
+        }
+        // Do not race past an in-progress TLS/server identity check or a known failure.
+        // Lock with the socket event callbacks so a late TCP connection cannot claim this route.
+        synchronized boolean abandonBeforeConnection(){
+            if(finished||abandoned)return false;
+            if(transport==null){abandoned=true;return true;}
+            synchronized(transport.lifecycle){
+                if(transport.closed||transport.tcpConnected||transport.tlsStarted||transport.localRejected||
+                        transport.token!=null||transport.verified)return false;
+                abandoned=true;transport.close(true);return true;
+            }
+        }
+        synchronized void abandonUnless(RakApiTransport winner){
+            if(winner!=null&&transport==winner)return;
+            abandoned=true;if(transport!=null)transport.close(true);
+        }
+    }
+    private static final class RouteResult {
+        final RouteAttempt attempt;final RakApiTransport channel;final Exception failure;
+        RouteResult(RouteAttempt attempt,RakApiTransport channel,Exception failure){
+            this.attempt=attempt;this.channel=channel;this.failure=failure;
+        }
+        boolean networkFailure(){return failure instanceof ConnectFailure&&((ConnectFailure)failure).kind==Failure.NETWORK;}
+        RakApiTransport requireChannel()throws Exception{
+            if(channel!=null)return channel;
+            throw failure!=null?failure:new ConnectFailure(Failure.CLOSED);
+        }
+    }
+    static RakApiTransport openRaced(Context context,String local,String external,String serverId,String spki)throws Exception{
+        if(local==null||local.isEmpty()||external==null||external.isEmpty())
+            return openPreferred(context,local,external,serverId,spki);
+        RouteAttempt lan=new RouteAttempt(context,local,false,serverId,spki);
+        RouteAttempt wan=new RouteAttempt(context,external,true,serverId,spki);
+        ExecutorService workers=Executors.newFixedThreadPool(2,r->{Thread t=new Thread(r,"rak-route-probe");t.setDaemon(true);return t;});
+        CompletionService<RouteResult> results=new ExecutorCompletionService<>(workers);
+        RakApiTransport winner=null;
+        try{
+            results.submit(lan);results.submit(wan);
+            RouteResult first=results.take().get();
+            if(first.attempt==lan){
+                if(first.channel!=null){winner=first.channel;return winner;}
+                if(!first.networkFailure()){lan.trace.event(FALLBACK,DENIED);return first.requireChannel();}
+                lan.trace.event(FALLBACK,NETWORK_FALLBACK);
+                winner=results.take().get().requireChannel();return winner;
+            }
+            // An external failure cannot prevent an otherwise valid local session.
+            if(first.channel==null){
+                RouteResult localResult=results.take().get();
+                if(localResult.channel!=null){winner=localResult.channel;return winner;}
+                if(!localResult.networkFailure()){lan.trace.event(FALLBACK,DENIED);return localResult.requireChannel();}
+                lan.trace.event(FALLBACK,NETWORK_FALLBACK);return first.requireChannel();
+            }
+            // The WAN has passed HTTPS and server.info. Give a still-connecting LAN a short
+            // preference window, but never treat certificate/API/identity refusal as offline.
+            Future<RouteResult> preferred=results.poll(LOCAL_PRIORITY_MS,TimeUnit.MILLISECONDS);
+            if(preferred==null&&lan.abandonBeforeConnection()){
+                lan.trace.event(FALLBACK,RACE_FALLBACK);winner=first.channel;return winner;
+            }
+            RouteResult localResult=(preferred==null?results.take():preferred).get();
+            if(localResult.channel!=null){winner=localResult.channel;return winner;}
+            if(!localResult.networkFailure()){lan.trace.event(FALLBACK,DENIED);return localResult.requireChannel();}
+            lan.trace.event(FALLBACK,NETWORK_FALLBACK);winner=first.channel;return winner;
+        }catch(InterruptedException e){Thread.currentThread().interrupt();throw new ConnectFailure(Failure.CLOSED);}
+        finally{
+            lan.abandonUnless(winner);wan.abandonUnless(winner);
+            workers.shutdownNow();
+        }
     }
     private static boolean preconnectNetwork(Throwable cause){
         boolean network=false;
@@ -255,7 +355,8 @@ final class RakApiTransport implements AutoCloseable {
             IOException safe=new IOException("RAK HA request interrupted; outcome may be unknown");trace.attach(safe);close();throw safe;
         }
     }
-    @Override public void close(){
+    @Override public void close(){close(false);}
+    private void close(boolean async){
         final String session;final int id;final Call pending;
         synchronized(lifecycle){
             if(closed)return;
@@ -269,7 +370,7 @@ final class RakApiTransport implements AutoCloseable {
             }catch(Exception ignored){/* no retry, session expires on server */}
             finally{client.dispatcher().cancelAll();client.connectionPool().evictAll();client.dispatcher().executorService().shutdownNow();}
         };
-        if(Looper.myLooper()!=Looper.getMainLooper()&&pending==null)dispose.run();
+        if(!async&&Looper.myLooper()!=Looper.getMainLooper()&&pending==null)dispose.run();
         else try{CLEANUP.execute(dispose);}catch(RejectedExecutionException ignored){client.dispatcher().cancelAll();client.connectionPool().evictAll();}
     }
     private static final class PinTrust implements X509TrustManager {

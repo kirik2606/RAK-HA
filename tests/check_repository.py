@@ -412,6 +412,13 @@ identity=(java/"RakApiIdentity.java").read_text()
 assert "/api/rak_ha/v2/" in wire and "/api/rak_ha/v1/" not in wire
 assert "SSLEngine" not in transport and "newWebSocket" not in transport and "X-RAK-Session" in transport
 assert "retryOnConnectionFailure(false)" in transport and "followRedirects(false)" in transport
+# Route race is restricted to anonymous admission. Pairing/address edits and auth stay single-route.
+assert "LOCAL_PRIORITY_MS=200" in transport and "newFixedThreadPool(2" in transport
+assert "results.submit(lan);results.submit(wan)" in transport and "lan.abandonBeforeConnection()" in transport
+assert "lan.abandonUnless(winner);wan.abandonUnless(winner)" in transport
+assert "RakApiTransport.openRaced(" in (java/"RakApiSession.java").read_text()
+assert "RakApiTransport.openPreferred(" in identity
+assert "AUTH_CHALLENGE" not in transport and "RACE_FALLBACK" in transport
 assert 'json.getInt("pairing_version") != 2' in identity
 
 

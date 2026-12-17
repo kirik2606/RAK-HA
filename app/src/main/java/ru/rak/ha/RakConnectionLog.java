@@ -17,7 +17,7 @@ import java.util.UUID;
 final class RakConnectionLog {
     private static final int LIMIT = 65536;
     enum Stage { ROUTE, ADDRESS_REQUIRED, URL, LAN_POLICY, LAN_PERMISSION, DNS, TCP, TLS, HTTP, SESSION, SERVER_KEY, SERVER_INFO, AUTH_CHALLENGE, AUTH_PROVE, CAPABILITIES, PAIR_BEGIN, PAIR_PROVE, FALLBACK, TELEMETRY }
-    enum Code { START, OK, SKIPPED, FAILED, DENIED, TIMEOUT, HTTP_STATUS, FORBIDDEN, UNAVAILABLE, NETWORK_FALLBACK }
+    enum Code { START, OK, SKIPPED, FAILED, DENIED, TIMEOUT, HTTP_STATUS, FORBIDDEN, UNAVAILABLE, NETWORK_FALLBACK, RACE_FALLBACK }
     enum ErrorClass { NONE, DNS, TCP, NO_ROUTE, TIMEOUT, TLS, CERTIFICATE, SECURITY, PROTOCOL, IO, INVALID, INTERRUPTED, OTHER }
     private static File file(Context c, boolean old) {
         return new File(c.getNoBackupFilesDir(), old ? "rak-connect.previous.jsonl" : "rak-connect.jsonl");

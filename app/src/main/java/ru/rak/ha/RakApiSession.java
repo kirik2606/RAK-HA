@@ -28,7 +28,7 @@ final class RakApiSession implements AutoCloseable {
     }
 
     static RakApiSession connect(Context context, RakApiIdentity.Profile profile) throws Exception {
-        RakApiTransport channel = RakApiTransport.openPreferred(context,profile.local, profile.external, profile.serverId, profile.spki);
+        RakApiTransport channel = RakApiTransport.openRaced(context,profile.local, profile.external, profile.serverId, profile.spki);
         return authenticate(context, profile, channel);
     }
 
