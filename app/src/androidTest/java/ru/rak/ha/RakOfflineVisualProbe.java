@@ -98,10 +98,10 @@ final class RakOfflineVisualProbe {
                 require(ExtraVehicleActions.selected(a.cloud).equals(java.util.Arrays.asList("trunk_open","autolaunch_extend","heater_on")));
                 require(!ExtraVehicleActions.enabled(a.cloud,"autolaunch_extend"));
                 require(ExtraVehicleActions.enabled(a.cloud,"trunk_open"));
-                android.widget.LinearLayout first=(android.widget.LinearLayout)a.cloud.actions.getChildAt(0);
+                android.widget.LinearLayout fixedRow=(android.widget.LinearLayout)a.cloud.actions.getChildAt(0);
                 android.widget.LinearLayout second=(android.widget.LinearLayout)a.cloud.actions.getChildAt(1);
                 android.widget.LinearLayout third=(android.widget.LinearLayout)a.cloud.actions.getChildAt(2);
-                require(first.getChildCount()==2&&second.getChildCount()==2&&third.getChildCount()==1);
+                require(fixedRow.getChildCount()==2&&second.getChildCount()==2&&third.getChildCount()==1);
                 require("Открыть багажник".contentEquals(((android.widget.Button)second.getChildAt(0)).getText()));
                 require(!second.getChildAt(1).isEnabled()&&second.getChildAt(1).getAlpha()<1f);
                 for(View tile:new View[]{second.getChildAt(0),second.getChildAt(1),third.getChildAt(0)}){
