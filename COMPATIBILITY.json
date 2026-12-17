@@ -842,12 +842,12 @@
         "37.0"
       ],
       "previous_apk": "5.4.2-rc.10",
-      "backward_compatibility": "Stable-version candidate only. Keeps RC5 legacy behavior; new HA capabilities require Integration RC6. StarLine/Pandora provider fixes are in RAK Car Integration 2.0.1 candidate. Exact CI and signed upgrade from RC10 are required; physical vehicle and post-update foreground behavior require owner acceptance.",
+      "backward_compatibility": "Signed review candidate only. RAK HA Integration 2.0.4rc6 and RAK Car Integration 2.0.1-rc.11 are prereleases; stable v5.4.2 publication is blocked until matching stable integration releases exist and exact signed upgrade/CI gates pass. Physical vehicle and post-update foreground behavior require owner acceptance.",
       "rak_car": [
         {
-          "version": "2.0.1",
-          "revision": "caa410d96a65c3ccf2dd7bffe16cd66e4dfb0646",
-          "verification": "Offline regression, repository validation and HA Core package smoke passed on this exact candidate SHA; physical vehicle not exercised."
+          "version": "2.0.1-rc.11",
+          "revision": "10bdaf6ae823e4c1900610032c4120c27ee7b964",
+          "verification": "Candidate only. No stable RAK Car Integration 2.0.1 release exists yet; do not publish stable app release until the matching stable integration is released and tested."
         }
       ]
     }

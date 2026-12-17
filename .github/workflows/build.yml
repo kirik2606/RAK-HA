@@ -666,11 +666,10 @@ curl --fail --location --silent --show-error --output "$upgrade/previous-rc9.apk
           for kind in release upgrade; do
             (cd "$RUNNER_TEMP/rak-build/$kind"; sha256sum --check SHA256SUMS; test "$(cat source-sha)" = "$GITHUB_SHA")
           done
-                     if [ "${{ matrix.previous }}" = '5.4.2-rc.10' ]; then
-             (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous-rc10.sha256)
-             cp "$RUNNER_TEMP/rak-build/upgrade/previous-rc10.apk" "$RUNNER_TEMP/rak-previous.apk"
-           elif [ "${{ matrix.previous }}" = '5.4.2-rc.9' ]; then
-if [ "${{ matrix.previous }}" = '5.4.2-rc.9' ]; then
+          if [ "${{ matrix.previous }}" = '5.4.2-rc.10' ]; then
+            (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous-rc10.sha256)
+            cp "$RUNNER_TEMP/rak-build/upgrade/previous-rc10.apk" "$RUNNER_TEMP/rak-previous.apk"
+          elif [ "${{ matrix.previous }}" = '5.4.2-rc.9' ]; then
             (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous-rc9.sha256)
             cp "$RUNNER_TEMP/rak-build/upgrade/previous-rc9.apk" "$RUNNER_TEMP/rak-previous.apk"
           elif [ "${{ matrix.previous }}" = '5.4.2-rc.8' ]; then
