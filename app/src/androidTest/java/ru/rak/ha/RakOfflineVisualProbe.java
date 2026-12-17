@@ -34,7 +34,7 @@ final class RakOfflineVisualProbe {
         finally{finished.set(true);watchdog.interrupt();}
         if(error.get()!=null)throw new AssertionError("Offline UI: "+stage,error.get());
     }
-    static boolean click(View v,String label){if(v instanceof android.widget.Button&&label.contentEquals(((android.widget.Button)v).getText()))return v.performClick();if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(click(g.getChildAt(i),label))return true;}return false;}
+    static boolean click(View v,String label){if(v instanceof android.widget.CompoundButton&&label.contentEquals(((android.widget.CompoundButton)v).getText())){android.widget.CompoundButton toggle=(android.widget.CompoundButton)v;boolean before=toggle.isChecked();toggle.performClick();return toggle.isChecked()!=before;}if(v instanceof android.widget.Button&&label.contentEquals(((android.widget.Button)v).getText()))return v.performClick();if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(click(g.getChildAt(i),label))return true;}return false;}
     static boolean clickDialog(MainActivity a,String label){for(android.app.Dialog d:new java.util.ArrayList<>(a.dialogs))if(d.isShowing()&&click(d.getWindow().getDecorView(),label))return true;return false;}
     static View described(View v,String label){
         if(label.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;
