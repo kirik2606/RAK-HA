@@ -484,11 +484,12 @@ jobs:
     # Integration checks use debug/test APKs and no release secrets.
     needs: [release-needed, safety-and-lint]
     if: needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'
-    name: android-api-v2 (API ${{ matrix.api }}, Integration ${{ matrix.server }})
+    name: android-api-v2 (API ${{ matrix.api }}, Integration ${{ matrix.server }}${{ matrix.extra_candidate && ' candidate' || '' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
       RAK_SERVER_VERSION: ${{ matrix.server }}
+      RAK_EXTRA_ACTION_CANDIDATE: ${{ matrix.extra_candidate && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix:
@@ -505,6 +506,10 @@ jobs:
           - api: '37.0'
             server: '2.0.4rc5'
             revision: 61dc3b3919b4a66e596c098a8570b95f680ac3f7
+          - api: 35
+            server: '2.0.4rc5'
+            revision: 357778f06aedf2aa9459658707dae8cff9b87f43
+            extra_candidate: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

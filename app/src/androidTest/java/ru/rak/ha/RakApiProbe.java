@@ -259,6 +259,24 @@ public final class RakApiProbe extends Instrumentation {
                 RakApiProfiles.savePending(context,candidate);
                 result.putString("code",candidate.code);
                 result.putString("client_id",candidate.profile.clientId);
+            } else if ("rak_car_extra".equals(mode)) {
+                try(RakApiSession session=RakApiSession.connect(context,RakApiProfiles.active(context))){
+                    JSONObject caps=session.capabilities();
+                    require(RakApiVehicle.additionalCatalog(caps,"autolaunch_extend",false));
+                    require(!RakApiVehicle.additionalCatalog(caps,"autolaunch_extend",true));
+                    require(RakApiVehicle.additionalCatalog(caps,"trunk_open",true));
+                    require(!RakApiVehicle.additionalCatalog(caps,"search_off",false));
+                    require(!session.commandCheck("autolaunch_extend").getBoolean("available"));
+                    require(session.commandCheck("trunk_open").getBoolean("available"));
+                    RakApiSession.Offer offer=session.prepareConfirmedCommand("trunk_open",true);
+                    JSONObject sent=session.executeConfirmedCommand(offer,true);
+                    require("sent".equals(sent.getString("status")));
+                    require("sent".equals(session.commandStatus("trunk_open",sent.getString("attempt_id")).getString("status")));
+                    boolean refused=false;
+                    try{session.executeConfirmedCommand(offer,true);}catch(IllegalStateException expected){refused=true;}
+                    require(refused);
+                    session.finish();
+                }
             } else if ("rak_car_fresh".equals(mode)||"rak_car_stale".equals(mode)) {
                 new RakCarReadProbe(this,context).run("rak_car_stale".equals(mode));
             } else if ("reject_old_qr".equals(mode)) {
