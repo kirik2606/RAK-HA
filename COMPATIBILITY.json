@@ -1069,6 +1069,39 @@
           "verification": "Exact candidate pin, offline and HA gates; no real vehicle contacted."
         }
       ]
+    },
+    "5.4.2-rc.19": {
+      "version_code": 138,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.4rc5",
+          "revision": "61dc3b3919b4a66e596c098a8570b95f680ac3f7"
+        },
+        {
+          "version": "2.0.4rc6",
+          "revision": "304c5f64613ff6e981e94839b1d0e2b5944febd6"
+        },
+        {
+          "version": "2.0.4rc7",
+          "revision": "d38295394e44cdae1de5571ec156376fd854a2f7"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2-rc.14",
+      "backward_compatibility": "Cumulative RC18 features with parallel verified HA route admission and 200 ms LAN priority window. Existing network reconnect and auth policy unchanged.",
+      "rak_car": [
+        {
+          "version": "2.0.1-rc.19",
+          "revision": "10fb8632d741a63f0cf830faec9821795ffa47bc",
+          "verification": "Exact candidate pin, offline and HA gates; no real vehicle contacted."
+        }
+      ]
     }
   }
 }
