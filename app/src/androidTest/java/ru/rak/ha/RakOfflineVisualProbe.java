@@ -92,7 +92,7 @@ final class RakOfflineVisualProbe {
                 require(clickDialog(a,"Продлить автозапуск"));
                 require(clickDialog(a,"Открыть багажник"));
                 require(clickDialog(a,"Включить предпусковой подогреватель"));
-                View move=dialogControl(a,"Выше: Открыть багажник");
+                View move=dialogControl(a,"Переместить выше: Открыть багажник");
                 require(move!=null&&move.performClick());
                 require(clickDialog(a,"Сохранить"));
                 require(ExtraVehicleActions.selected(a.cloud).equals(java.util.Arrays.asList("trunk_open","autolaunch_extend","heater_on")));
