@@ -173,6 +173,23 @@ final class DirectCloudApi implements AutoCloseable {
  JSONObject pandoraLogin(String username,String password)throws Exception{
   return PandoraAuth.login((path,body,headers)->request(url(PANDORA_API,path),body,headers).object(),username,password);
  }
+ // Alive is a session activation/token check: HTTP 200 need not have a JSON body.
+ void pandoraAlive()throws Exception{
+  if(closed||cooldown(provider)>0)throw new Failure("Подключение недоступно",false,cooldown(provider)>0);
+  Request req=new Request.Builder().url(url(PANDORA_API,"api/iamalive")).post(form("access_token",secret(credentials,"token"))).build();
+  Call call=HTTP.newCall(req);active=call;
+  if(closed){call.cancel();throw new Failure("Подключение закрыто",false,false);}
+  try(Response response=call.execute()){
+   int code=response.code();
+   if(code==429){limit(retryAfter(response.header("Retry-After")));throw new Failure("Сервис ограничил запросы",false,true);}
+   if(code==401||code==403)throw new Failure("Требуется повторная авторизация",true,false);
+   if(code!=200)throw new Failure("Pandora отклонила Alive",false,false);
+  }finally{if(active==call)active=null;}
+ }
+ static boolean pandoraCommandAck(JSONObject reply,String id){
+  if(!reply.isNull("error_text")&&!reply.optString("error_text","").isEmpty())return false;
+  JSONObject actions=reply.optJSONObject("action_result");return actions!=null?"sent".equals(actions.opt(id)):"success".equals(reply.opt("status"));
+ }
  JSONArray pandoraDevices()throws Exception{return request(url(PANDORA_API,"api/devices","access_token",secret(credentials,"token")),null,Collections.emptyMap()).array();}
  PandoraWakePolicy.Outcome wakePandora(String id)throws Exception{
   DirectCloudModel.Vehicle known=vehicles.get(id);
@@ -299,8 +316,8 @@ final class DirectCloudApi implements AutoCloseable {
   if("autolaunch_extend".equals(action)&&!DirectCloudModel.extendAllowed(v,System.currentTimeMillis()))throw new Failure("Автозапуск не активен",false,false);
   if(DirectCloudModel.STARLINE.equals(provider)){if(!DirectCloudModel.starlineFresh(v.activity,System.currentTimeMillis()))throw new Failure("Данные StarLine устарели",false,false);JSONObject payload=DirectCloudModel.starlineCommand(v,action);renewStar();if(!DirectCloudModel.starlineFresh(v.activity,System.currentTimeMillis()))throw new Failure("Данные StarLine устарели",false,false);return starAsync(id,starAsyncPayload(payload));}
   if(DirectCloudModel.ZONT.equals(provider)){zont("set_io_port","autolaunch_extend".equals(action)?DirectCloudModel.zontExtension(v,System.currentTimeMillis()):action.startsWith("heater_")?DirectCloudModel.zontHeaterCommand(v,action):DirectCloudModel.zontCommand(id,action));return false; }
-  JSONObject reply=request(url(PANDORA_API,"api/devices/command","access_token",secret(credentials,"token")),form("id",id,"command",String.valueOf(DirectCloudModel.pandoraCommand(action))),Collections.emptyMap()).object();
-  JSONObject actions=reply.optJSONObject("action_result");return actions!=null&&"sent".equals(actions.opt(id));
+  JSONObject reply=request(url(PANDORA_API,"api/devices/command"),form("id",id,"command",String.valueOf(DirectCloudModel.pandoraCommand(action)),"access_token",secret(credentials,"token")),Collections.emptyMap()).object();
+  return pandoraCommandAck(reply,id);
  }
  @Override public void close(){closed=true;Call call=active;if(call!=null)call.cancel();}
 }

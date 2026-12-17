@@ -17,13 +17,13 @@ final class PandoraLiveSocket implements AutoCloseable {
   if(closed||!current.getAsBoolean()||socket!=null)return;
   long cooldown=DirectCloudApi.cooldown(api.provider);if(cooldown>0){ui.postDelayed(reconnect,cooldown);return;}
   try{
-   Request req=new Request.Builder().url(DirectCloudApi.url(DirectCloudApi.PANDORA_API,"api/v4/updates/ws","access_token",DirectCloudApi.secret(api.credentials,"token"))).build();
+   Request req=new Request.Builder().url(DirectCloudApi.url(DirectCloudApi.PANDORA_API,"api/v5/updates/ws","access_token",DirectCloudApi.secret(api.credentials,"token"))).build();
    lastFrame=SystemClock.elapsedRealtime();
    socket=WS.newWebSocket(req,new WebSocketListener(){
     @Override public void onOpen(WebSocket ws,Response response){ui.post(()->{if(!valid(ws)){ws.cancel();return;}lastFrame=SystemClock.elapsedRealtime();});}
     @Override public void onMessage(WebSocket ws,String text){if(text.length()>262144){ws.cancel();return;}ui.post(()->{
      if(!valid(ws))return;lastFrame=SystemClock.elapsedRealtime();
-     try{DirectCloudModel.Vehicle v=api.pushPandora(device,text);if(v!=null){retryMs=5000;data.accept(v);}}catch(Exception ignored){}
+     try{org.json.JSONObject frame=new org.json.JSONObject(text);if("command".equals(frame.optString("type"))){org.json.JSONObject detail=frame.optJSONObject("data");if(detail!=null&&device.equals(DirectCloudModel.id(detail.opt("dev_id"))))android.util.Log.d("RAK-Pandora","Command result frame received");return;}DirectCloudModel.Vehicle v=api.pushPandora(device,text);if(v!=null){retryMs=5000;data.accept(v);}}catch(Exception ignored){}
     });}
     @Override public void onClosing(WebSocket ws,int code,String reason){ws.close(1000,null);ui.post(()->failed(ws,0,0));}
     @Override public void onClosed(WebSocket ws,int code,String reason){ui.post(()->failed(ws,0,0));}

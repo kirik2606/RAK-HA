@@ -22,9 +22,10 @@ final class PandoraStreamState {
  }
  private void merge(JSONObject patch,boolean ws)throws JSONException{merge(patch,ws,0,linkRevision);}
  private void merge(JSONObject patch,boolean ws,long httpLink,long readRevision)throws JSONException{
-  long stamp=DirectCloudModel.epochMillis(patch.opt("state_utc"));
+  long stamp=DirectCloudModel.epochMillis(patch.opt("state_utc"));if(ws&&stamp==0)stamp=DirectCloudModel.epochMillis(patch.opt("state"));
   String connection=ws?"online_mode":"online";
   Boolean online=DirectCloudModel.bitBoolean(patch.opt(connection));
+   if(ws&&online==null&&patch.opt(connection) instanceof Number){double mode=((Number)patch.opt(connection)).doubleValue();if(Double.isFinite(mode)&&mode==Math.floor(mode)&&mode>=0)online=mode>0;}
   // Connectivity is not physical telemetry. Never infer offline from missing keys.
   long link=DirectCloudModel.epochMillis(patch.opt("online_utc"));if(!ws&&httpLink>link)link=httpLink;
   long oldLink=DirectCloudModel.epochMillis(times.opt("online"));
