@@ -9,9 +9,9 @@ import org.json.*;
 /** Profile-local layout and explicit, single-attempt foreground actions. */
 final class ExtraVehicleActions {
  static final String PREF="dashboard_extra_actions_v1";
- static final String[] IDS={"autolaunch_extend","trunk_open","search_on","search_off","heater_on","heater_off","trunk_close","heater_extend","preheat_on","preheat_off","fan_on","fan_off","video_on","video_off","comfort_on","comfort_off","alarm_on","alarm_off"};
- static final String[] LABELS={"Продлить автозапуск","Открыть багажник","Поиск автомобиля","Остановить поиск автомобиля","Включить предпусковой подогреватель","Выключить предпусковой подогреватель","Закрыть багажник","Продлить работу отопителя","Включить предпусковой подогрев","Выключить предпусковой подогрев","Включить вентиляцию","Выключить вентиляцию","Включить видеорегистратор","Выключить видеорегистратор","Включить сезонный комфорт","Выключить сезонный комфорт","Включить тревогу","Выключить тревогу"};
- static final int[] ICONS={2,7,8,9,5,6,7,2,5,6,5,6,8,9,5,6,8,9};
+ static final String[] IDS={"autolaunch_extend","trunk_open","search_on","search_off","heater_on","heater_off","trunk_close","heater_extend","preheat_on","preheat_off","fan_on","fan_off","video_on","video_off","comfort_on","comfort_off","alarm_on","alarm_off","siren_on","siren_off","autolaunch_combined"};
+ static final String[] LABELS={"Продлить автозапуск","Открыть багажник","Поиск автомобиля","Остановить поиск автомобиля","Включить предпусковой подогреватель","Выключить предпусковой подогреватель","Закрыть багажник","Продлить работу отопителя","Включить предпусковой подогрев","Выключить предпусковой подогрев","Включить вентиляцию","Выключить вентиляцию","Включить видеорегистратор","Выключить видеорегистратор","Включить сезонный комфорт","Выключить сезонный комфорт","Включить тревогу","Выключить тревогу","Включить сирену","Выключить сирену","Двигатель + подогреватель"};
+ static final int[] ICONS={2,7,8,9,5,6,7,2,5,6,5,6,8,9,5,6,8,9,8,9,2};
  static final ArrayList<String> demoSelection=new ArrayList<>();
  static boolean known(String key){return Arrays.asList(IDS).contains(key);}
  static int index(String key){return Arrays.asList(IDS).indexOf(key);}
@@ -39,6 +39,7 @@ final class ExtraVehicleActions {
   if("tecel".equals(OnlineSettings.source(c.p)))return c.tecel!=null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&c.tecel.confirmedCommandAvailable(c.selected,key)&&(!"autolaunch_extend".equals(key)||c.engineCommand()==3);
   if(c.external==null||c.external.busy||WidgetCommand.busy(c.a)||WidgetCommand.appCommand.get()||!c.tecelFresh()||DirectCloudApi.cooldown(c.external.provider)>0)return false;
   if("starline".equals(c.external.provider)&&!DirectCloudModel.starlineFresh(c.external.latest.activity,System.currentTimeMillis()))return false;
+  if("zont".equals(c.external.provider)&&(key.startsWith("siren_")||"autolaunch_combined".equals(key)))return DirectCloudModel.zontExtraAllowed(c.external.latest,key);
   if("zont".equals(c.external.provider)&&key.startsWith("heater_"))return DirectCloudModel.zontHeaterAllowed(c.external.latest,key);
   if("autolaunch_extend".equals(key))return c.engineCommand()==3&&c.fieldFresh(c.engineEvidence())&&c.fieldFresh("remote_start")&&DirectCloudModel.extendAllowed(c.external.latest,System.currentTimeMillis())&&(!"zont".equals(c.external.provider)||c.external.latest.state.has("remote_until"));
   return true;
@@ -103,6 +104,7 @@ final class ExtraVehicleActions {
   };
   String note="Команда для выбранного автомобиля. Выполнение зависит от сигнализации.";
   if("autolaunch_extend".equals(key))note="Только при активном автозапуске. Не используйте в закрытом помещении. Для некоторых моделей повторная команда запуска продлевает работу двигателя.";
+  if("autolaunch_combined".equals(key))note="Запуск двигателя и подогревателя по настройкам ZONT. Не используйте в закрытом помещении.";
   if("trunk_open".equals(key)&&!demo&&"starline".equals(OnlineSettings.source(c.p)))note="Снять багажник с охраны; открытие крышки зависит от подключения.";
   if(hold)send.run();else new UiDialog(a).setTitle(label(key)+"?").setMessage(c.display(device)+" · "+note).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->send.run()).show();
  }

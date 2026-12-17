@@ -76,10 +76,14 @@ final class DirectCloudChecks {
   require(DirectCloudModel.starlineCommand(active,"trunk_open").getInt("disarm_trunk")==1);
   require(DirectCloudModel.starlineCommand(active,"search_on").getInt("poke")==1);
   require(DirectCloudModel.starlineCommand(active,"heater_off").getInt("webasto")==0);
-  DirectCloudModel.Vehicle timer=DirectCloudModel.zont(new JSONObject("{\"id\":12,\"devtype\":\"ZTC-700\",\"io\":{\"engine-state\":true,\"auto-ignition\":{\"available\":true,\"state\":\"enabled\",\"current_mode\":{\"engine\":true},\"until\":1300},\"webasto\":false}}"),new JSONObject("{\"online\":true}"));
-  require(DirectCloudModel.zontExtension(timer,1000000).getJSONObject("value").getInt("time")==900);
+  DirectCloudModel.Vehicle timer=DirectCloudModel.zont(new JSONObject("{\"id\":12,\"devtype\":\"ZTC-700\",\"firmware_version\":[1,236],\"io\":{\"engine-state\":true,\"auto-ignition\":{\"available\":true,\"state\":\"enabled\",\"current_mode\":{\"engine\":true},\"until\":1250},\"webasto\":false}}"),new JSONObject("{\"online\":true}"));
+  require(DirectCloudModel.zontExtension(timer,1000000).getJSONObject("value").getInt("time")==300);
   require(!DirectCloudModel.extendAllowed(timer,1300000)&&!timer.commands.contains("search_off"));
   JSONObject modernHeaterRaw=new JSONObject("{\"id\":12,\"devtype\":\"ZTC-700\",\"io\":{\"engine-state\":false,\"auto-ignition\":{\"available\":true,\"state\":\"disabled\",\"configuration\":{\"engine\":true,\"webasto\":true},\"current_mode\":{\"engine\":false,\"webasto\":false}}}}");
+  require(!DirectCloudModel.extendAllowed(timer,950000));
+  DirectCloudModel.Vehicle combined=DirectCloudModel.zont(new JSONObject("{\"id\":12,\"devtype\":\"ZTC-700\",\"firmware_version\":[1,241],\"io\":{\"siren\":false,\"engine-state\":false,\"auto-ignition\":{\"available\":true,\"state\":\"disabled\",\"configuration\":{\"engine\":true,\"webasto\":true}}}}"),new JSONObject("{\"online\":true}"));
+  require(DirectCloudModel.zontExtraAllowed(combined,"autolaunch_combined")&&"enabled".equals(DirectCloudModel.zontExtraCommand(combined,"autolaunch_combined").getJSONObject("value").getString("state")));
+  require(DirectCloudModel.zontExtraCommand(combined,"siren_on").getBoolean("value")&&!DirectCloudModel.zontExtraCommand(combined,"siren_off").getBoolean("value"));
   JSONObject modernOnline=new JSONObject("{\"online\":true}");
   DirectCloudModel.Vehicle heater=DirectCloudModel.zont(modernHeaterRaw,modernOnline);
   require(DirectCloudModel.zontHeaterAllowed(heater,"heater_on")&&!DirectCloudModel.zontHeaterAllowed(heater,"heater_off"));

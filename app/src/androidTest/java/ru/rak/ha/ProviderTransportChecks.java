@@ -8,7 +8,7 @@ final class ProviderTransportChecks {
   require(TecelModel.extraCapability(new org.json.JSONArray("[\"TrunkClose\"]"),"TrunkClose"));
   require(!TecelModel.extraCapability(new JSONObject("{\"TrunkClose\":{\"enabled\":true,\"allowed\":false}}"),"TrunkClose"));
   require(!TecelModel.extraCapability(new JSONObject("{\"opaque\":{}}"),"TrunkClose"));
-  require(ExtraVehicleActions.IDS.length==18&&ExtraVehicleActions.LABELS.length==18&&ExtraVehicleActions.ICONS.length==18);
+  require(ExtraVehicleActions.IDS.length==21&&ExtraVehicleActions.LABELS.length==21&&ExtraVehicleActions.ICONS.length==21);
   JSONObject payload=DirectCloudApi.starAsyncPayload(new JSONObject("{\"type\":\"arm\",\"arm\":0}"));
   require(payload.length()==2&&payload.getInt("value")==0);
   String id="ABCDEFGHIJKLMNOPQRSTUVWXYZ123456";
