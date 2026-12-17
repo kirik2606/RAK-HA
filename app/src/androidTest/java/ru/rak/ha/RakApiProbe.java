@@ -46,7 +46,10 @@ public final class RakApiProbe extends Instrumentation {
     private static void authDenied(JSONArray events) throws Exception {
         require(event(events, "local", "AUTH_CHALLENGE", "FORBIDDEN")
                 || event(events, "local", "AUTH_PROVE", "FORBIDDEN"));
-        require(!routeStarted(events, "external"));
+        // Anonymous route admission is allowed; authorization must never fall back.
+        require(!event(events,"external","AUTH_CHALLENGE","START")
+                &&!event(events,"external","AUTH_PROVE","START")
+                &&!event(events,"external","CAPABILITIES","START"));
     }
 
     private static void checkedRoute(JSONArray events, String route) throws Exception {
@@ -319,7 +322,9 @@ public final class RakApiProbe extends Instrumentation {
                 try (RakApiSession ignored = RakApiSession.connect(context, candidate)) { }
                 catch (RakApiTransport.Refused failure) { rejected = failure.forbidden; }
                 require(rejected && RakApiProfiles.awaitingApproval(SecureStorage.prefs(context)));
-                authDenied(diagnosticEvents(context));
+                JSONArray events=diagnosticEvents(context);
+                authDenied(events);
+                require(!routeStarted(events,"external")); // Only one address configured.
             } else if ("read".equals(mode)) {
                 RakApiIdentity.Profile candidate = RakApiProfiles.pending(context);
                 local(candidate);
@@ -593,7 +598,9 @@ public final class RakApiProbe extends Instrumentation {
                         profile.withAddresses(localOrigin,EXTERNAL))) { }
                 catch (RakApiTransport.Refused failure) { refused = failure.forbidden; }
                 require(refused);
-                authDenied(diagnosticEvents(context));
+                JSONArray events=diagnosticEvents(context);
+                require(routeStarted(events,"local")&&routeStarted(events,"external"));
+                authDenied(events);
                 require(profile.same(RakApiProfiles.active(context)));
             } else throw new IllegalArgumentException("Invalid isolated mode");
             result.putString("probe", "PASS");
