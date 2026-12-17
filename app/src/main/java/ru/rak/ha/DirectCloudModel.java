@@ -45,7 +45,7 @@ final class DirectCloudModel {
   Map<String,String> out=new HashMap<>();JSONObject car=object(raw,"car_state");
   if(!owned||!contains(raw.optJSONArray("functions"),"state"))return out;
   Set<String> types=new HashSet<>();Object controls=raw.opt("controls");
-  if(controls instanceof JSONArray){JSONArray items=(JSONArray)controls;for(int i=0;i<items.length();i++){JSONObject item=items.optJSONObject(i);if(item!=null&&item.opt("type") instanceof String)types.add(item.optString("type"));}}
+  if(controls instanceof JSONArray){JSONArray items=(JSONArray)controls;for(int i=0;i<items.length();i++){Object value=items.opt(i);if(value instanceof String)types.add((String)value);else if(value instanceof JSONObject&&((JSONObject)value).opt("type") instanceof String)types.add(((JSONObject)value).optString("type"));}}
   else if(controls instanceof JSONObject){JSONObject items=(JSONObject)controls;Iterator<String> it=items.keys();while(it.hasNext()){String k=it.next();if(items.opt(k) instanceof JSONObject)types.add(k);}}
   String[][] mapping={{"guard_on","arm","arm_start"},{"guard_off","arm","arm_stop"},{"autolaunch_on","ign","ign_start"},{"autolaunch_off","ign","ign_stop"}};
   for(String[] m:mapping){Object observed=m[0].startsWith("guard_")?car.opt("arm"):car.has("r_start")?car.opt("r_start"):car.opt("ign");if(bool(observed)==null)continue;if(types.contains(m[1]))out.put(m[0],m[1]);else if(types.contains(m[2]))out.put(m[0],m[2]);}

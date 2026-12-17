@@ -161,7 +161,33 @@ final class CloudScreen {
  void switchHero(){if(hero!=null)hero.setPage(metricsPage?1:0);updateHeroDots();}
  void updateHeroDots(){if(heroDots==null)return;heroDots.setText(metricsPage?"•  ━  Датчики":"━  •  Автомобиль");heroDots.setContentDescription((metricsPage?"Датчики":"Автомобиль")+" · следующая карточка, свайп в любую сторону");}
  void detach(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();closeService();cancelMetricHolds();heroLayoutKey="";heroCards.clear();heroIcons.clear();heroValues.clear();heroLabels.clear();heroAge=null;stopStartup();displayedMetrics.clear();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
- void resume(){if(!LegalScreen.accepted(p))return;if(attached){ui.removeCallbacks(serviceTick);ui.post(serviceTick);}if(a.demo()){active=true;DemoSession.load(this);queue();return;}long now=SystemClock.elapsedRealtime();boolean reload=interruptedStartup||pausedAt>=0&&now-pausedAt>=RESUME_COVER_IDLE_MS;pausedAt=-1;interruptedStartup=false;if(reload)showStartup();boolean wasActive=active;active=true;if(wasActive)checkRoute();else routeKey=networkKey();startRouteMonitor();ui.removeCallbacks(networkWatch);ui.post(networkWatch);if(rakLive==null&&!blocked)connect();}
+ void resume(){
+  if(!LegalScreen.accepted(p))return;
+  if(attached){ui.removeCallbacks(serviceTick);ui.post(serviceTick);}
+  if(a.demo()){active=true;DemoSession.load(this);queue();return;}
+  long now=SystemClock.elapsedRealtime();boolean reload=interruptedStartup||pausedAt>=0&&now-pausedAt>=RESUME_COVER_IDLE_MS;pausedAt=-1;interruptedStartup=false;if(reload)showStartup();
+  boolean wasActive=active;active=true;if(wasActive)checkRoute();else routeKey=networkKey();
+  startRouteMonitor();ui.removeCallbacks(networkWatch);ui.post(networkWatch);
+  if(blocked)return;
+  // A package update or foreground transition can leave an old session object
+  // alive after its first read/socket was interrupted. Refresh it, or rebuild
+  // the transport if it is no longer usable. Never replay a vehicle command.
+  if(rakLive!=null){
+   if(!rakLive.current()||!rakLive.running()){disconnect("Переподключение после возврата");if(!blocked)connect();}
+   else rakLive.refresh();
+   return;
+  }
+  if(tecel!=null){
+   try{tecel.refresh();}catch(Exception e){disconnect("Переподключение Tecel");if(!blocked)connect();}
+   return;
+  }
+  if(external!=null){
+   if(!external.current()){disconnect("Переподключение облака");if(!blocked)connect();}
+   else external.refresh();
+   return;
+  }
+  connect();
+ }
  void pause(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();ui.removeCallbacks(serviceTick);if(serviceScreen!=null){serviceScreen.close();serviceScreen=null;}if(serviceBanner!=null)serviceBanner.hide();cancelMetricHolds();if(pausedAt<0)pausedAt=SystemClock.elapsedRealtime();if(startup!=null&&!startup.disposed&&!startup.closing)interruptedStartup=true;stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;stopRouteMonitor();clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  Network activeNetwork(){try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);return manager.getActiveNetwork();}catch(Exception e){return null;}}
  final Runnable routeChanged=this::onRouteChanged;
@@ -447,12 +473,20 @@ final class CloudScreen {
  boolean sensorInventoryPresentation(){return rakPresentation()||!a.demo()&&OnlineSettings.direct(p)&&!selected.isEmpty();}
  String visibilityPref(){return "sensor_visibility:"+metricScope();}
  Set<String> hiddenSensors(){return new HashSet<>(p.getStringSet(visibilityPref(),Collections.emptySet()));}
- boolean missingSensor(JSONObject e){JSONObject s=displayState(e.optString("entity_id"));return s==null||!valid(s.optString("state",""));}
+ boolean missingSensor(String id){
+  JSONObject current=states.get(id);
+  if(current==null&&CustomSensors.custom(id))current=customSensors.state(id);
+  if(current==null)return true;
+  String quality=current.optString("quality","");
+  if("unavailable".equals(quality)||"unknown".equals(quality)||"invalid".equals(quality))return true;
+  JSONObject s=displayState(id);return s==null||!valid(s.optString("state",""));
+ }
+ boolean missingSensor(JSONObject e){return e==null||missingSensor(e.optString("entity_id"));}
  boolean hiddenRakSensor(JSONObject e){
   if(!sensorInventoryPresentation())return false;
   String id=e.optString("entity_id");
   return p.getStringSet(visibilityPref(),Collections.emptySet()).contains(id)
-    ||ready&&p.getBoolean(visibilityPref()+":hide_missing",false)&&missingSensor(e);
+    ||ready&&p.getBoolean(visibilityPref()+":hide_missing",true)&&missingSensor(e);
  }
  boolean metricSettingsOpen(){return a.cloud==this&&a.resumed&&a.gate!=null&&!a.gate.locked&&!VehicleProfiles.drafting(p)&&((attached&&"cloud".equals(a.page))||"sensor_settings".equals(a.page));}
  void metricSettingsChanged(){if("sensor_settings".equals(a.page))sensorSettings();else render();}
@@ -483,25 +517,46 @@ final class CloudScreen {
  void sensorVisibility(){
   if(!sensorInventoryPresentation()||!metricSettingsOpen())return;
   String scope=metricScope(),pref=visibilityPref();Set<String> hidden=hiddenSensors();
-  ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();
+  LinkedHashSet<String> all=new LinkedHashSet<>();
   if(rakPresentation()){
-   for(String key:RakApiVehicle.STATE)ids.add(RakApiVehicle.id(key));
-   for(String key:RakApiVehicle.LOCATION)ids.add(RakApiVehicle.id(key));
-   ArrayList<String> extraIds=new ArrayList<>();for(JSONObject e:entities.values())if(belongs(e)&&RakSensorCatalog.extra(e.optString("entity_id")))extraIds.add(e.optString("entity_id"));Collections.sort(extraIds);ids.addAll(extraIds);for(CustomSensors.Definition d:customSensors.all())ids.add(d.id);
-  }else{for(JSONObject e:displayEntities())if(dashboardSensor(e))ids.add(e.optString("entity_id"));Collections.sort(ids);}
-  boolean[] checked=new boolean[ids.size()+1];labels.add("Скрывать датчики без известных показаний");checked[0]=p.getBoolean(pref+":hide_missing",false);
-  for(int i=0;i<ids.size();i++){String id=ids.get(i);boolean extra=RakSensorCatalog.extra(id);JSONObject e=entities.get(id);
+   for(String key:RakApiVehicle.STATE)all.add(RakApiVehicle.id(key));
+   for(String key:RakApiVehicle.LOCATION)all.add(RakApiVehicle.id(key));
+   ArrayList<String> extraIds=new ArrayList<>();for(JSONObject e:entities.values())if(belongs(e)&&RakSensorCatalog.extra(e.optString("entity_id")))extraIds.add(e.optString("entity_id"));Collections.sort(extraIds);all.addAll(extraIds);
+   for(CustomSensors.Definition d:customSensors.all())all.add(d.id);
+  }else{for(JSONObject e:displayEntities())if(dashboardSensor(e))all.add(e.optString("entity_id"));}
+  ArrayList<String> availableIds=new ArrayList<>(),availableLabels=new ArrayList<>(),unavailableIds=new ArrayList<>(),unavailableLabels=new ArrayList<>();
+  for(String id:all){
+   boolean extra=RakSensorCatalog.extra(id);JSONObject e=entities.get(id);
    if(e==null)e=CustomSensors.custom(id)?customSensors.entity(id):snapshot.entities.get(id);
    String key=rakPresentation()&&!extra&&!CustomSensors.custom(id)?RakApiVehicle.field(id):id;String[] spec=extra||CustomSensors.custom(id)?null:rakPresentation()?metricSpec(key):e==null?null:metric(e);
-   String suffix=!ready?" · нет текущих данных":e==null?" · не получен":missingSensor(e)?" · нет показаний":"";
-   labels.add((spec!=null?spec[1]:e!=null?label(e,states.get(id)):key)+suffix);checked[i+1]=!hidden.contains(id);
+   String label=spec!=null?spec[1]:e!=null?label(e,states.get(id)):key;
+   String suffix=!ready?" · нет текущих данных":e==null&&states.get(id)==null?" · не получен":missingSensor(id)?" · нет показаний":"";
+   if(ready&&missingSensor(id)){unavailableIds.add(id);unavailableLabels.add(label+suffix);}
+   else{availableIds.add(id);availableLabels.add(label+suffix);}
   }
-  new UiDialog(a).setTitle("Датчики автомобиля").setMessage("Включённые датчики показываются в списке. Временное отсутствие показаний не означает отсутствие оборудования. Настройка не отключает чтение, карту, виджеты или защиту команд.")
-   .setMultiChoiceItems(labels.toArray(new String[0]),checked,(d,i,on)->checked[i]=on)
-   .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,k)->{
-    if(!metricSettingsOpen()||!scope.equals(metricScope()))return;
-    Set<String> next=new HashSet<>(hidden);for(int i=0;i<ids.size();i++){next.remove(ids.get(i));if(!checked[i+1])next.add(ids.get(i));}
-    p.edit().putStringSet(pref,next).putBoolean(pref+":hide_missing",checked[0]).apply();metricSettingsChanged();
+  LinearLayout form=a.vertical();StyledToggle hideMissing=new StyledToggle(a);hideMissing.setText("Скрывать датчики без показаний");hideMissing.setChecked(p.getBoolean(pref+":hide_missing",true));form.addView(hideMissing);
+  form.addView(a.text("Недоступные датчики скрыты по умолчанию. Последние известные значения не удаляются.",13,MainActivity.MUTED));
+  HashMap<String,StyledToggle> toggles=new HashMap<>();
+  for(int i=0;i<availableIds.size();i++){String id=availableIds.get(i);StyledToggle toggle=new StyledToggle(a);toggle.setText(availableLabels.get(i));toggle.setChecked(!hidden.contains(id));form.addView(toggle,new LinearLayout.LayoutParams(-1,-2));toggles.put(id,toggle);}
+  if(!unavailableIds.isEmpty()){
+   Button more=a.button("Недоступные датчики ("+unavailableIds.size()+")",false);form.addView(more);more.setOnClickListener(v->showUnavailableSensors(pref,scope,unavailableIds,unavailableLabels));
+  }else if(!ready)form.addView(a.text("После подключения список автоматически разделит доступные и недоступные датчики.",13,MainActivity.MUTED));
+  new UiDialog(a).setTitle("Датчики автомобиля").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,k)->{
+   if(!metricSettingsOpen()||!scope.equals(metricScope()))return;
+   Set<String> next=new HashSet<>(p.getStringSet(pref,Collections.emptySet()));
+   for(String id:availableIds){if(toggles.get(id).isChecked())next.remove(id);else next.add(id);}
+   p.edit().putStringSet(pref,next).putBoolean(pref+":hide_missing",hideMissing.isChecked()).apply();metricSettingsChanged();
+  }).show();
+ }
+ void showUnavailableSensors(String pref,String scope,List<String> ids,List<String> labels){
+  if(!metricSettingsOpen()||!scope.equals(metricScope()))return;
+  Set<String> hidden=new HashSet<>(p.getStringSet(pref,Collections.emptySet()));boolean[] enabled=new boolean[ids.size()];
+  for(int i=0;i<ids.size();i++)enabled[i]=!hidden.contains(ids.get(i));
+  new UiDialog(a).setTitle("Недоступные датчики").setMessage("Сейчас эти датчики не передают показания. Выбор сохранится и будет применён, когда данные появятся.")
+   .setMultiChoiceItems(labels.toArray(new String[0]),enabled,(d,i,on)->enabled[i]=on).setNegativeButton("Назад",null).setPositiveButton("Сохранить",(d,k)->{
+    if(!metricSettingsOpen()||!scope.equals(metricScope()))return;Set<String> next=new HashSet<>(p.getStringSet(pref,Collections.emptySet()));
+    for(int i=0;i<ids.size();i++){if(enabled[i])next.remove(ids.get(i));else next.add(ids.get(i));}
+    p.edit().putStringSet(pref,next).apply();
    }).show();
  }
  String slotPref(boolean car,int i){return "metric_slot:"+metricScope()+(car?"car:":"hero:")+i;}

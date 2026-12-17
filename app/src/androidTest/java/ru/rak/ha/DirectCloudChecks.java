@@ -43,6 +43,10 @@ final class DirectCloudChecks {
   require("Close".equals(star.state.opt("central_lock"))&&"derived_from_guard".equals(star.state.opt("central_lock_source")));
   require(star.commands.contains("guard_off")&&!star.state.has("rpm")&&!star.state.has("engine_running"));
   require(DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"car_state\":{\"arm\":true}}"),false).commands.isEmpty());
+  DirectCloudModel.Vehicle starCatalog=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\",\"controls\"],\"controls\":{\"disarm_trunk\":{\"title\":\"Trunk\"},\"poke\":{\"title\":\"Search\"}},\"car_state\":{\"arm\":false}}"),true);
+  require(starCatalog.commands.contains("trunk_open")&&starCatalog.commands.contains("search_on"));
+  DirectCloudModel.Vehicle starStringCatalog=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\",\"controls\"],\"controls\":[\"disarm_trunk\",\"poke\"],\"car_state\":{\"arm\":false}}"),true);
+  require(starStringCatalog.commands.contains("trunk_open")&&starStringCatalog.commands.contains("search_on"));
   DirectCloudModel.Vehicle zont=DirectCloudModel.zont(new JSONObject("{\"id\":12,\"devtype\":\"ZTC-700\",\"io\":{\"guard-state\":\"disabled\",\"engine-state\":false,\"auto-ignition\":{\"available\":true}}}"),new JSONObject("{\"online\":true}"));
   require("Open".equals(zont.state.opt("central_lock"))&&Boolean.FALSE.equals(zont.state.opt("engine_running"))&&zont.commands.contains("autolaunch_on"));
   require(DirectCloudModel.zont(new JSONObject("{\"id\":12,\"widget_type\":\"heating\"}"),new JSONObject())==null);

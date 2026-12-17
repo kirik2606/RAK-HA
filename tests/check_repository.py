@@ -589,3 +589,17 @@ assert "resultSuccess?" in widgets and "Проверьте авто" in widgets
 
 assert "5.4.2-rc.8" in workflow and "previous-rc8.sha256" in workflow
 assert "5.4.2-rc.9" in workflow and "previous-rc9.sha256" in workflow
+
+# RC10 -> stable candidate: foreground resume refreshes live sessions and retries dead ones.
+assert "if(external!=null){" in cloud and "else external.refresh();" in cloud
+assert "else rakLive.refresh();" in cloud and "tecel.refresh();" in cloud
+assert "boolean running()" in (java/"RakDashboard.java").read_text()
+assert "extraActionsButton.setVisibility(View.GONE)" in main
+assert "ExtraVehicleActions.editorAvailable(this)?View.VISIBLE:View.GONE" in cloud
+assert "editorAvailable(CloudScreen c)" in extra_actions
+assert "surface.setStroke" in extra_actions and "Переместить выше" in extra_actions
+assert 'getBoolean(visibilityPref()+\":hide_missing\",true)' in cloud
+assert 'getBoolean(pref+\":hide_missing\",true)' in (java/"ArchivedSensorSettings.java").read_text()
+assert 'star("device/"+id+"/ctrls_library",null)' in (java/"DirectCloudApi.java").read_text()
+assert "STARLINE_CONTROL_TTL_MS" in (java/"DirectCloudApi.java").read_text()
+assert "Данные по "+known+" из 6 зон · открытых не обнаружено" in cloud

@@ -27,6 +27,8 @@ final class DirectCloudApi implements AutoCloseable {
   JSONArray array()throws Failure{if(!(value instanceof JSONArray))throw new Failure("Неожиданный список устройств",false,false);return (JSONArray)value;}
  }
  final String provider;volatile Call active;volatile boolean closed;JSONObject credentials;final Map<String,DirectCloudModel.Vehicle> vehicles=new LinkedHashMap<>();
+ final Map<String,JSONObject> starlineControlCatalog=new HashMap<>();final Map<String,Long> starlineControlCatalogUntil=new HashMap<>();
+ static final long STARLINE_CONTROL_TTL_MS=21600000L,STARLINE_CONTROL_RETRY_MS=3600000L;
  DirectCloudApi(String provider,JSONObject credentials)throws JSONException{
   if(!Arrays.asList(DirectCloudModel.PANDORA,DirectCloudModel.STARLINE,DirectCloudModel.ZONT).contains(provider))throw new IllegalArgumentException("Unknown provider");
   this.provider=provider;this.credentials=new JSONObject(credentials.toString());
@@ -172,6 +174,24 @@ final class DirectCloudApi implements AutoCloseable {
  }
  JSONArray pandoraDevices()throws Exception{return request(url(PANDORA_API,"api/devices","access_token",secret(credentials,"token")),null,Collections.emptyMap()).array();}
  JSONObject pandoraUpdates()throws Exception{return request(url(PANDORA_API,"api/updates","ts","-1","access_token",secret(credentials,"token")),null,Collections.emptyMap()).object();}
+ JSONObject withStarlineControlCatalog(JSONObject raw)throws Exception{
+  String id=DirectCloudModel.id(raw.opt("device_id"));
+  if(id.isEmpty()||!DirectCloudModel.contains(raw.optJSONArray("functions"),"controls"))return raw;
+  long now=SystemClock.elapsedRealtime();Long until=starlineControlCatalogUntil.get(id);
+  if(until==null||now>=until){
+   try{
+    JSONObject response=star("device/"+id+"/ctrls_library",null);JSONObject controls=response.optJSONObject("controls");
+    if(controls!=null){starlineControlCatalog.put(id,controls);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_TTL_MS);}
+    else{starlineControlCatalog.remove(id);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_RETRY_MS);}
+   }catch(Failure e){
+    if(e.auth||e.limited)throw e;
+    starlineControlCatalog.remove(id);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_RETRY_MS);
+   }
+  }
+  JSONObject controls=starlineControlCatalog.get(id);
+  if(controls==null)return raw;
+  return new JSONObject(raw.toString()).put("controls",controls);
+ }
  List<DirectCloudModel.Vehicle> read()throws Exception{
   if(!provider.equals(credentials.opt("provider")))throw new Failure("Подключение другого производителя",true,false);
   LinkedHashMap<String,DirectCloudModel.Vehicle> result=new LinkedHashMap<>();
@@ -180,7 +200,7 @@ final class DirectCloudApi implements AutoCloseable {
    JSONArray own=data.optJSONArray("devices"),shared=data.optJSONArray("shared_devices");
    if(own==null||shared==null)throw new Failure("Некорректный список StarLine",false,false);
    for(JSONArray group:new JSONArray[]{own,shared})for(int i=0;i<group.length();i++){
-    JSONObject raw=group.optJSONObject(i);if(raw==null)continue;DirectCloudModel.Vehicle v=DirectCloudModel.starline(raw,group==own);if(v!=null&&!result.containsKey(v.id))result.put(v.id,v);
+    JSONObject raw=group.optJSONObject(i);if(raw==null)continue;JSONObject commandSource=group==own?withStarlineControlCatalog(raw):raw;DirectCloudModel.Vehicle v=DirectCloudModel.starline(commandSource,group==own);if(v!=null&&!result.containsKey(v.id))result.put(v.id,v);
    }
   }else if(DirectCloudModel.ZONT.equals(provider)){
    JSONArray modern=zont("widget/v3/devices",null).optJSONArray("devices"),legacy=zont("devices",DirectCloudModel.obj("load_io",true)).optJSONArray("devices");

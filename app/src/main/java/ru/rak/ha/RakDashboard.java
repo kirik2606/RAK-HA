@@ -10,12 +10,17 @@ final class RakDashboard implements AutoCloseable {
     final CloudScreen c;
     final RakApiVehicle.Access access;
     private volatile boolean cancelled;
+    private volatile boolean running;
     private volatile RakApiSession session;
     private final AtomicBoolean refresh=new AtomicBoolean();
     RakDashboard(CloudScreen c) { this.c=c; access=new RakApiVehicle.Access(c.a,c.selected); }
-    void start() { new Thread(this::run,"rak-live").start(); }
+    void start() {
+        running = true;
+        new Thread(() -> { try { run(); } finally { running = false; } }, "rak-live").start();
+    }
     void refresh() { refresh.set(true); }
     boolean current() { return !cancelled && access.current(); }
+    boolean running() { return running && !cancelled; }
     private void check() throws IOException { if(!current())throw new IOException("RAK feed cancelled"); }
     private void post(JSONObject caps,JSONObject state,JSONObject location,JSONObject catalog,boolean external,boolean full)throws Exception{
         JSONObject cp=new JSONObject(caps.toString()), st=new JSONObject(state.toString()), lo=new JSONObject(location.toString());

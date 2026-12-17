@@ -25,6 +25,12 @@ final class ExtraVehicleActions {
  static boolean supported(CloudScreen c,String key){
   return known(key)&&(c.a.demo()||!OnlineSettings.direct(c.p)&&RakApiVehicle.additionalCatalog(c.rakCaps,key,false)||OnlineSettings.external(c.p)&&c.external!=null&&c.external.current()&&c.external.latest!=null&&c.external.latest.commands.contains(key));
  }
+ static boolean editorAvailable(CloudScreen c){
+  if(c.a.demo()||!selected(c).isEmpty())return true;
+  if(!c.ready)return false;
+  for(String key:IDS)if(supported(c,key))return true;
+  return false;
+ }
  static boolean enabled(CloudScreen c,String key){
   if(!supported(c,key)||!c.attached||!c.ready||!c.active||!c.a.resumed||!"cloud".equals(c.a.page)||c.a.gate==null||c.a.gate.locked||VehicleProfiles.drafting(c.p)||!LegalScreen.accepted(c.p)||!c.waitingKey().isEmpty())return false;
   if(!"on".equals(c.stateOf("binary_sensor","connection")))return false;
@@ -36,9 +42,9 @@ final class ExtraVehicleActions {
   if("autolaunch_extend".equals(key))return c.engineCommand()==3&&c.fieldFresh(c.engineEvidence())&&c.fieldFresh("remote_start")&&DirectCloudModel.extendAllowed(c.external.latest,System.currentTimeMillis())&&(!"zont".equals(c.external.provider)||c.external.latest.state.has("remote_until"));
   return true;
  }
- static String signature(CloudScreen c){StringBuilder s=new StringBuilder("|extra:");for(String k:selected(c))s.append(k).append(':').append(enabled(c,k)).append(';');return s.toString();}
+ static String signature(CloudScreen c){StringBuilder s=new StringBuilder("|extra:").append(editorAvailable(c)).append(':');for(String k:IDS)s.append(k).append(':').append(supported(c,k)).append(':').append(enabled(c,k)).append(';');for(String k:selected(c))s.append("selected:").append(k).append(';');return s.toString();}
  static void edit(CloudScreen c){
-  MainActivity a=c.a;if(!c.attached||a.gate==null||a.gate.locked||VehicleProfiles.drafting(c.p)||!a.resumed)return;
+  MainActivity a=c.a;if(!editorAvailable(c)||!c.attached||a.gate==null||a.gate.locked||VehicleProfiles.drafting(c.p)||!a.resumed)return;
   String profile=VehicleProfiles.token(c.p),device=c.selected;boolean demo=a.demo();int generation=c.gen;
   ArrayList<String> chosen=selected(c);LinearLayout content=a.vertical();
   Runnable redraw=new Runnable(){public void run(){
@@ -48,7 +54,17 @@ final class ExtraVehicleActions {
    for(String k:ordered){
     LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);StyledToggle toggle=new StyledToggle(a);toggle.setText(label(k)+(supported(c,k)?"":" · недоступно"));toggle.setChecked(chosen.contains(k));row.addView(toggle,new LinearLayout.LayoutParams(0,-2,1));
     toggle.setOnCheckedChangeListener((v,on)->{if(on&&!chosen.contains(k))chosen.add(k);else if(!on)chosen.remove(k);run();});
-    int pos=chosen.indexOf(k);if(pos>=0){for(int direction:new int[]{-1,1}){Button move=a.button(direction<0?"↑":"↓",false);move.setContentDescription((direction<0?"Выше: ":"Ниже: ")+label(k));move.setEnabled(pos+direction>=0&&pos+direction<chosen.size());row.addView(move,new LinearLayout.LayoutParams(a.dp(48),-2));move.setOnClickListener(v->{int at=chosen.indexOf(k),to=at+direction;if(at>=0&&to>=0&&to<chosen.size()){Collections.swap(chosen,at,to);run();}});}}
+    int pos=chosen.indexOf(k);if(pos>=0){for(int direction:new int[]{-1,1}){
+     boolean canMove=pos+direction>=0&&pos+direction<chosen.size();
+     Button move=a.button(direction<0?"↑":"↓",false);move.setContentDescription((direction<0?"Переместить выше: ":"Переместить ниже: ")+label(k));
+     move.setTextSize(20);move.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);move.setTextColor(canMove?MainActivity.ACCENT:MainActivity.MUTED);
+     android.graphics.drawable.GradientDrawable surface=a.panel(DesignTokens.tint(MainActivity.PANEL,canMove?MainActivity.ACCENT:MainActivity.MUTED,canMove?16:7),DesignTokens.BUTTON);
+     surface.setStroke(a.dp(1),canMove?DesignTokens.tint(MainActivity.BORDER,MainActivity.ACCENT,65):MainActivity.BORDER);
+     move.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(a.ripple()),surface,null));
+     move.setMinHeight(a.dp(48));move.setPadding(a.dp(4),0,a.dp(4),0);move.setEnabled(canMove);move.setAlpha(canMove?1f:.88f);
+     LinearLayout.LayoutParams orderLp=new LinearLayout.LayoutParams(a.dp(48),a.dp(48));orderLp.leftMargin=a.dp(5);row.addView(move,orderLp);
+     move.setOnClickListener(v->{int at=chosen.indexOf(k),to=at+direction;if(at>=0&&to>=0&&to<chosen.size()){Collections.swap(chosen,at,to);run();}});
+    }}
     content.addView(row,new LinearLayout.LayoutParams(-1,-2));
    }
   }};redraw.run();
