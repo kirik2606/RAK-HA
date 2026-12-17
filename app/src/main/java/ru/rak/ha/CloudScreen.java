@@ -400,7 +400,11 @@ final class CloudScreen {
  long fieldAt(String device,String key){HashMap<String,Long> fields=tecelFields.get(device);Long at=fields==null?null:fields.get(key);return at==null?0:at;}
  boolean fieldFresh(String key){
   if(!a.demo()&&"zont".equals(OnlineSettings.source(p))&&"battery_voltage".equals(key)){long at=external==null||external.latest==null?0:external.latest.state.optLong("provider_voltage_at",0),age=System.currentTimeMillis()-at;if(at<=0||age<0||age>660000)return false;}
-  if(!a.demo()&&"pandora".equals(OnlineSettings.source(p))&&!"connection".equals(key)&&(external==null||external.latest==null||!DirectCloudModel.pandoraFresh(external.latest,System.currentTimeMillis())))return false;
+  if(!a.demo()&&"pandora".equals(OnlineSettings.source(p))&&!"connection".equals(key)){
+   if(external==null||external.latest==null)return false;
+   long now=System.currentTimeMillis(),stamp=DirectCloudModel.measuredAt(external.latest,"pandora",key,0);
+   if(stamp<=0||now<stamp-30000||now-stamp>180000)return false;
+  }
   if(starlineDirect()&&Arrays.asList("guard","connection","remote_start","central_lock").contains(key)&&(external==null||external.latest==null||!DirectCloudModel.starlineFresh(external.latest.activity,System.currentTimeMillis())))return false;long at=fieldAt(selected,key);return VehicleSafety.fresh(at,SystemClock.elapsedRealtime())&&(!OnlineSettings.external(p)||SystemClock.elapsedRealtime()-at<360000);}
  String tecelFreshnessSignature(){StringBuilder signature=new StringBuilder(selected);Map<String,Long> fields=tecelFields.get(selected);if(fields!=null)for(String key:new TreeSet<>(fields.keySet()))signature.append(':').append(key).append('=').append(independentTecel()?LinkStatus.observationRecent(fieldAt(selected,key),SystemClock.elapsedRealtime()):fieldFresh(key));return signature.toString();}
  long[] criticalTimes(){long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();return new long[]{fieldFresh("guard")?VehicleSafety.wallTime(fieldAt(selected,"guard"),now,wall):0,fieldFresh("rpm")?VehicleSafety.wallTime(fieldAt(selected,"rpm"),now,wall):0,fieldFresh("connection")?VehicleSafety.wallTime(fieldAt(selected,"connection"),now,wall):0};}

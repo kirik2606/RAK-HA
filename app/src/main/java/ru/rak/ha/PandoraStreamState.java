@@ -17,7 +17,7 @@ final class PandoraStreamState {
   if(stats==null)return;JSONObject flat=DirectCloudModel.pandoraStats(stats);merge(flat,false);
  }
  private void merge(JSONObject patch,boolean ws)throws JSONException{
-  long stamp=DirectCloudModel.epochMillis(patch.opt("state_utc")),previous=ages.optLong("bit_state_1");
+  long stamp=DirectCloudModel.epochMillis(patch.opt("state_utc"));
   String connection=ws?"online_mode":"online";
   Boolean online=DirectCloudModel.bitBoolean(patch.opt(connection));
   // Connectivity is not physical telemetry. Never infer offline from missing keys.

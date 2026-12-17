@@ -842,12 +842,12 @@
         "37.0"
       ],
       "previous_apk": "5.4.2-rc.10",
-      "backward_compatibility": "RC11: reconnect, wakeup, provider telemetry timing and catalog parity; retained RC5 support and exact RC6 integration pin.",
+      "backward_compatibility": "RC11: reconnect, Pandora wakeup/WebSocket with HTTP fallback, StarLine asynchronous commands and provider parity; retained RC5 support and exact RC6 integration pin.",
       "rak_car": [
         {
-          "version": "2.0.1-rc.13",
-          "revision": "33cf4d2372357b0997f920f3b3c41ac178d291c0",
-          "verification": "Exact candidate pin. Provider parity regression and HA package checks required; physical vehicle not yet verified."
+          "version": "2.0.1-rc.14",
+          "revision": "7172f9c701228f531afd7726e73532e726ed5dfd",
+          "verification": "Exact candidate pin. Async StarLine and Pandora push/wakeup regression gates required; no physical vehicle contacted."
         }
       ]
     }

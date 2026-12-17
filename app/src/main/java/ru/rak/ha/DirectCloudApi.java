@@ -241,7 +241,13 @@ final class DirectCloudApi implements AutoCloseable {
    JSONArray devices=pandoraDevices();JSONObject updates=pandoraUpdates(),stats=DirectCloudModel.object(updates,"stats"),times=DirectCloudModel.object(updates,"time");
    for(int i=0;i<devices.length();i++){JSONObject raw=devices.optJSONObject(i);if(raw==null)continue;DirectCloudModel.Vehicle v=seedPandora(raw,stats.optJSONObject(DirectCloudModel.id(raw.opt("id"))),times.optJSONObject(DirectCloudModel.id(raw.opt("id"))));if(v!=null)result.put(v.id,v);}
   }
-  vehicles.keySet().retainAll(result.keySet());vehicles.putAll(result);return new ArrayList<>(result.values());
+  synchronized(this){
+   if(DirectCloudModel.PANDORA.equals(provider)){
+    pandoraStates.keySet().retainAll(result.keySet());
+    for(String id:result.keySet())result.put(id,pandoraStates.get(id).vehicle());
+   }
+   vehicles.keySet().retainAll(result.keySet());vehicles.putAll(result);return new ArrayList<>(result.values());
+  }
  }
  synchronized DirectCloudModel.Vehicle seedPandora(JSONObject raw,JSONObject stats,JSONObject times)throws JSONException{
   String id=DirectCloudModel.id(raw.opt("id"));
