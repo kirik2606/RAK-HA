@@ -57,5 +57,37 @@ final class DirectCloudChecks {
   JSONObject raw=new JSONObject("{\"functions\":[\"state\"],\"car_state\":{\"arm\":false},\"controls\":{\"arm_stop\":{\"title\":\"fixture\"}}}");require(DirectCloudModel.starlineControls(raw,true).size()==1&&"arm_stop".equals(DirectCloudModel.starlineControls(raw,true).get("guard_off"))&&DirectCloudModel.starlineControls(raw,false).isEmpty());raw.remove("controls");require(DirectCloudModel.starlineControls(raw,true).isEmpty());
   require("enabled".equals(DirectCloudModel.zontCommand("12","guard_on").getString("value")));
   require(DirectCloudModel.pandoraCommand("autolaunch_off")==8);
+  require(star.commands.contains("autolaunch_extend")&&!DirectCloudModel.extendAllowed(star,1000000));
+  DirectCloudModel.Vehicle active=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"controls\":[{\"type\":\"ign_start\"},{\"type\":\"disarm_trunk\"},{\"type\":\"poke\"},{\"type\":\"webasto\"}],\"car_state\":{\"r_start\":true}}"),true);
+  require(DirectCloudModel.extendAllowed(active,1000000)&&!active.commands.contains("search_off"));
+  require(DirectCloudModel.starlineCommand(active,"autolaunch_extend").getInt("ign_start")==1);
+  require(DirectCloudModel.starlineCommand(active,"trunk_open").getInt("disarm_trunk")==1);
+  require(DirectCloudModel.starlineCommand(active,"search_on").getInt("poke")==1);
+  require(DirectCloudModel.starlineCommand(active,"heater_off").getInt("webasto")==0);
+  DirectCloudModel.Vehicle timer=DirectCloudModel.zont(new JSONObject("{\"id\":12,\"devtype\":\"ZTC-700\",\"io\":{\"engine-state\":true,\"auto-ignition\":{\"available\":true,\"state\":\"enabled\",\"current_mode\":{\"engine\":true},\"until\":1300},\"webasto\":false}}"),new JSONObject("{\"online\":true}"));
+  require(DirectCloudModel.zontExtension(timer,1000000).getJSONObject("value").getInt("time")==900);
+  require(!DirectCloudModel.extendAllowed(timer,1300000)&&!timer.commands.contains("search_off"));
+  JSONObject modernHeaterRaw=new JSONObject("{\"id\":12,\"devtype\":\"ZTC-700\",\"io\":{\"engine-state\":false,\"auto-ignition\":{\"available\":true,\"state\":\"disabled\",\"configuration\":{\"engine\":true,\"webasto\":true},\"current_mode\":{\"engine\":false,\"webasto\":false}}}}");
+  JSONObject modernOnline=new JSONObject("{\"online\":true}");
+  DirectCloudModel.Vehicle heater=DirectCloudModel.zont(modernHeaterRaw,modernOnline);
+  require(DirectCloudModel.zontHeaterAllowed(heater,"heater_on")&&!DirectCloudModel.zontHeaterAllowed(heater,"heater_off"));
+  require("webasto".equals(DirectCloudModel.zontHeaterCommand(heater,"heater_on").getJSONObject("value").getString("state")));
+  JSONObject heaterIo=modernHeaterRaw.getJSONObject("io"),heaterAuto=heaterIo.getJSONObject("auto-ignition");
+  heaterAuto.put("state","webasto");heaterAuto.getJSONObject("current_mode").put("webasto",true);
+  heater=DirectCloudModel.zont(modernHeaterRaw,modernOnline);
+  require(DirectCloudModel.zontHeaterAllowed(heater,"heater_off")&&"disabled".equals(DirectCloudModel.zontHeaterCommand(heater,"heater_off").getJSONObject("value").getString("state")));
+  heaterAuto.getJSONObject("current_mode").put("engine",true);
+  heater=DirectCloudModel.zont(modernHeaterRaw,modernOnline);
+  require(!DirectCloudModel.zontHeaterAllowed(heater,"heater_on")&&!DirectCloudModel.zontHeaterAllowed(heater,"heater_off"));
+  DirectCloudModel.Vehicle legacyHeater=DirectCloudModel.zont(new JSONObject("{\"id\":12,\"devtype\":\"ZTC-100\",\"io\":{\"webasto\":true}}"),modernOnline);
+  require(!DirectCloudModel.zontHeaterCommand(legacyHeater,"heater_off").getBoolean("value"));
+  require(DirectCloudModel.pandoraCommand("autolaunch_extend")==4&&DirectCloudModel.pandoraCommand("trunk_open")==35&&DirectCloudModel.pandoraCommand("search_on")==23&&DirectCloudModel.pandoraCommand("heater_on")==21&&DirectCloudModel.pandoraCommand("heater_off")==22);
+  require(ExtraVehicleActions.parse("[\"heater_off\",\"bad\",\"trunk_open\",\"heater_off\"]").equals(java.util.Arrays.asList("heater_off","trunk_open")));
+  JSONObject caps=new JSONObject("{\"additional_action_catalog_version\":1,\"commands_available\":true,\"permissions\":[\"vehicle.read\",\"command.autolaunch_extend\"],\"additional_actions\":[{\"id\":\"autolaunch_extend\",\"available\":false},{\"id\":\"trunk_open\",\"available\":true}]}");
+  require(RakApiVehicle.additionalCatalog(caps,"autolaunch_extend",false)&&!RakApiVehicle.additionalCatalog(caps,"autolaunch_extend",true)&&!RakApiVehicle.additionalCatalog(caps,"trunk_open",false));
+  caps.getJSONArray("additional_actions").getJSONObject(0).put("available",true);
+  require(RakApiVehicle.additionalCatalog(caps,"autolaunch_extend",true));
+  caps.getJSONArray("additional_actions").put(new JSONObject().put("id","autolaunch_extend").put("available",true));
+  require(!RakApiVehicle.additionalCatalog(caps,"autolaunch_extend",true));
  }
 }

@@ -341,6 +341,14 @@ def main():
         expect("POST", path, 200, token=admin, body={"state": old["state"], "attributes": {**old["attributes"], "quality": "stale", "last_known": True, "field_observed_at": (datetime.now(timezone.utc)-timedelta(hours=24)).isoformat()}})
     run("rak_car_stale")
     assert_press_counts(counts, "rak_car_read_only")
+    if os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1":
+        phone_car = submit(admin, menu(admin, entry_car, "phones"), {"client": proof_car["client_id"]}, OPTIONS)
+        assert submit(admin, phone_car, {"permissions": ["vehicle_read", "command_autolaunch_extend", "command_trunk_open"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+        before_extra = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
+        run("rak_car_extra")
+        after_extra = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
+        assert after_extra == {**before_extra, "rak-only:trunk_open": 1}
+        assert_press_counts(counts, "rak_car_extra_bound_source_only")
 
 
 if __name__ == "__main__":

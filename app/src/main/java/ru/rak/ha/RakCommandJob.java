@@ -32,7 +32,11 @@ final class RakCommandJob implements AutoCloseable {
             session=s;if(!valid())return;
             JSONObject caps=s.capabilities();
             if(!RakApiVehicle.permittedCommand(caps,action)||!RakApiVehicle.available(caps,"vehicle_data_available")){message="Нет разрешения на команду";return;}
-            JSONObject fields=RakApiVehicle.fields(s.state());
+            boolean extra=RakApiVehicle.extraAction(key);
+            JSONObject fields=null;
+            if(extra){if(!RakApiVehicle.additionalCatalog(caps,key,true)){message="Действие недоступно";return;}}
+            else{
+            fields=RakApiVehicle.fields(s.state());
             String guard=RakApiVehicle.value("guard",fields.optJSONObject("guard"));
             int rpm=VehicleSafety.rpm(RakApiVehicle.value("rpm",fields.optJSONObject("rpm")));
             int actual=expected<2?("on".equals(guard)?1:"off".equals(guard)?0:-1):rpm<0?-1:rpm>0?3:2;
@@ -43,11 +47,12 @@ final class RakCommandJob implements AutoCloseable {
             if(!eligible){
                 message="Состояние HA изменилось · выберите действие заново";return;
             }
+            }
             if(!Boolean.TRUE.equals(s.commandCheck(action).opt("available"))){message="Сервер не разрешает команду";return;}
             if(!valid())return;
             RakApiSession.Offer offer=s.prepareConfirmedCommand(action,true);
             if(!valid())return;
-            baseline=RakApiVehicle.observed(fields.optJSONObject(expected<2?"guard":"rpm"));
+            if(!extra)baseline=RakApiVehicle.observed(fields.optJSONObject(expected<2?"guard":"rpm"));
             executing=true;mayHaveExecuted=true;status="unknown";
             JSONObject result=s.executeConfirmedCommand(offer,true);
             status=result.optString("status","unknown");

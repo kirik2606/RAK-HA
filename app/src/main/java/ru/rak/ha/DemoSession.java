@@ -13,7 +13,7 @@ final class DemoSession {
  static void put(String domain,String key,String value,String unit){values.put(key,new String[]{domain,value,unit});}
  static void binary(String key,boolean on){put("binary_sensor",key,on?"on":"off","");}
  static boolean on(String key){return values.containsKey(key)&&"on".equals(values.get(key)[1]);}
- static void reset(){values.clear();inbox.clear();
+ static void reset(){values.clear();inbox.clear();ExtraVehicleActions.demoSelection.clear();
   for(String k:new String[]{"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk","central_lock","alarm","ignition","parking_brake"})binary(k,false);
   binary("guard",true);binary("connection",true);binary("gps",true);binary("engine_block",false);binary("service_mode",false);binary("search",false);
   put("sensor","battery_voltage","12.5","В");put("sensor","rpm","0","об/мин");put("sensor","speed","0","км/ч");put("sensor","temperature","18","°C");put("sensor","outside_temperature","8","°C");put("sensor","engine_temperature","25","°C");put("sensor","fuel_level","63","%");put("sensor","odometer","48520","км");put("sensor","gsm_level","4","");put("sensor","satellites","14","");put("sensor","latitude","55.7522","");put("sensor","longitude","37.6156","");put("sensor","driver_seat_heating","0","");put("sensor","gnss_speed","0","км/ч");put("sensor","altitude","150","м");put("sensor","azimuth","90","°");put("sensor","sim_vendor","Демо-оператор","");put("sensor","sim_balance","150","руб.");put("sensor","serial_no","DEMO","");
@@ -21,7 +21,7 @@ final class DemoSession {
  static void ensure(){if(values.isEmpty())reset();}
  static void engine(boolean on){binary("ignition",on);put("sensor","rpm",on?"850":"0","об/мин");put("sensor","engine_temperature",on?"64":"25","°C");put("sensor","battery_voltage",on?"14.2":"12.5","В");}
  static void guard(boolean on){binary("guard",on);binary("central_lock",!on);}
- static void online(String key){ensure();switch(key){case "guard_on":guard(true);break;case "guard_off":guard(false);break;case "autolaunch_on":engine(true);break;case "autolaunch_off":engine(false);break;}}
+ static void online(String key){ensure();switch(key){case "guard_on":guard(true);break;case "guard_off":guard(false);break;case "autolaunch_on":engine(true);break;case "autolaunch_off":engine(false);break;case "trunk_open":binary("trunk",true);break;case "search_on":binary("search",true);break;case "search_off":binary("search",false);break;case "heater_on":binary("heater",true);break;case "heater_off":binary("heater",false);break;}}
  static String sms(String code){ensure();switch(code){case "822#":guard(true);break;case "823#":guard(false);break;case "835#":case "834#":engine(true);break;case "836#":engine(false);break;case "828#On":binary("trunk",true);break;case "824#On":binary("alarm",true);break;case "824#Off":binary("alarm",false);break;case "832#":put("sensor","driver_seat_heating","1","");break;case "833#":put("sensor","driver_seat_heating","0","");break;case "825#On":binary("engine_block",true);break;case "825#Off":binary("engine_block",false);break;case "829#On":binary("service_mode",true);break;case "829#Off":binary("service_mode",false);break;case "827#On":binary("search",true);break;case "827#Off":binary("search",false);break;}
   String raw="842#".equals(code)?"Баланс SIM-карты: 150 руб.":"Команда "+code+" выполнена.";inbox.add(0,raw);if(inbox.size()>100)inbox.remove(100);return raw;
  }

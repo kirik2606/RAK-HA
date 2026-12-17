@@ -20,6 +20,18 @@ final class ExternalCloudSession implements AutoCloseable {
  void command(String id,String key){if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}busy=true;c.ui.removeCallbacks(poll);
   new Thread(()->{try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{c.ui.post(()->{busy=false;if(!current())return;if(c.pendingAction!=null&&SystemClock.elapsedRealtime()+5000<c.pendingAction.deadline)c.ui.postDelayed(()->read(true),5000);else schedule("starline".equals(provider)?300000:120000);});}},"external-command").start();
  }
+ void additionalCommand(String id,String key,CloudScreen.PendingAction pending){
+  if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}
+  busy=true;c.ui.removeCallbacks(poll);
+  new Thread(()->{
+   boolean acknowledged=false;
+   try{if(current()&&LegalScreen.accepted(c.p)&&!SecureStorage.deviceLocked(c.a))acknowledged=api.send(id,key);}catch(Exception ignored){/* Never retry an uncertain command. */}
+   final boolean accepted=acknowledged;
+   c.ui.post(()->{busy=false;if(!current())return;if(c.pendingAction==pending){
+    c.endAction(false,accepted?"Команда принята сервером":"Результат не подтверждён",accepted?"Выполнение автомобилем не подтверждено.":"Проверьте автомобиль перед повторной командой.");
+   }schedule("zont".equals(provider)||"starline".equals(provider)?300000:120000);c.queue();});
+  },"external-additional-command").start();
+ }
  void publishWidget(){if(current()&&latest!=null)WidgetExternal.publish(c.a,latest,c.last);}
  @Override public void close(){if(closed)return;closed=true;active.decrementAndGet();c.ui.removeCallbacks(poll);api.close();}
 }
