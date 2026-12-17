@@ -908,6 +908,35 @@
           "verification": "Exact candidate pin, offline checks and real HA synthetic gates required; no physical vehicle contacted."
         }
       ]
+    },
+    "5.4.2-rc.14": {
+      "version_code": 133,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.4rc5",
+          "revision": "61dc3b3919b4a66e596c098a8570b95f680ac3f7"
+        },
+        {
+          "version": "2.0.4rc6",
+          "revision": "304c5f64613ff6e981e94839b1d0e2b5944febd6"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2-rc.13",
+      "backward_compatibility": "Pandora Connect v5 protocol candidate, retains RC13 all-source reads.",
+      "rak_car": [
+        {
+          "version": "2.0.1-rc.16",
+          "revision": "ec5ae115e7598c8205781546cf0335134700e7d6",
+          "verification": "Exact candidate pin, offline and HA gates; no real vehicle contacted."
+        }
+      ]
     }
   }
 }

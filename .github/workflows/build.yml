@@ -147,35 +147,35 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-candidate-aligned.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.2-rc.13.apk "$RUNNER_TEMP/rak-candidate-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.2-rc.14.apk "$RUNNER_TEMP/rak-candidate-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2-rc.13.apk | tee "$RUNNER_TEMP/rak-candidate-cert.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.2-rc.14.apk | tee "$RUNNER_TEMP/rak-candidate-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-candidate-cert.txt"
-          cp docs/RELEASE_5.4.2-rc.13.md RAK-HA-v5.4.2-rc.13.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.13-licenses.md" RAK-HA-v5.4.2-rc.13-licenses.md
-          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.13-sbom.json" RAK-HA-v5.4.2-rc.13-sbom.json
-          sha256sum RAK-HA-v5.4.2-rc.13.apk RAK-HA-v5.4.2-rc.13.md RAK-HA-v5.4.2-rc.13-licenses.md RAK-HA-v5.4.2-rc.13-sbom.json > RAK-HA-v5.4.2-rc.13-SHA256SUMS
+          cp docs/RELEASE_5.4.2-rc.14.md RAK-HA-v5.4.2-rc.14.md
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.14-licenses.md" RAK-HA-v5.4.2-rc.14-licenses.md
+          cp "$RUNNER_TEMP/rak-build/release/RAK-HA-v5.4.2-rc.14-sbom.json" RAK-HA-v5.4.2-rc.14-sbom.json
+          sha256sum RAK-HA-v5.4.2-rc.14.apk RAK-HA-v5.4.2-rc.14.md RAK-HA-v5.4.2-rc.14-licenses.md RAK-HA-v5.4.2-rc.14-sbom.json > RAK-HA-v5.4.2-rc.14-SHA256SUMS
       - name: Publish immutable GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-stable-candidate" --jq .object.sha)" = "$GITHUB_SHA"
-          if gh release view v5.4.2-rc.13 >/dev/null 2>&1; then
-            echo '::error::v5.4.2-rc.13 already exists. Publish corrections as a new RC version; do not overwrite assets.'
+          if gh release view v5.4.2-rc.14 >/dev/null 2>&1; then
+            echo '::error::v5.4.2-rc.14 already exists. Publish corrections as a new RC version; do not overwrite assets.'
             exit 1
           fi
           # Wait for the two exact, validated installable server releases; no older tag substitution.
           for attempt in $(seq 1 60); do
-            if gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null && gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.15 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null; then break; fi
+            if gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null && gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.16 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null; then break; fi
             sleep 10
           done
           test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.4rc6 --jq .sha)" = '304c5f64613ff6e981e94839b1d0e2b5944febd6'
-          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.1-rc.15 --jq .sha)" = 'be443385b1e11b147fb3fddabb443466761525f3'
+          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.1-rc.16 --jq .sha)" = 'ec5ae115e7598c8205781546cf0335134700e7d6'
           gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.4rc6 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_ha-2.0.4rc6.zip")' >/dev/null
-          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.15 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
+          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.1-rc.16 | jq -e '(.prerelease and (.draft | not)) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/5.4.2-stable-candidate" --jq .object.sha)" = "$GITHUB_SHA"
-          gh release create v5.4.2-rc.13 RAK-HA-v5.4.2-rc.13.apk RAK-HA-v5.4.2-rc.13.md RAK-HA-v5.4.2-rc.13-licenses.md RAK-HA-v5.4.2-rc.13-sbom.json RAK-HA-v5.4.2-rc.13-SHA256SUMS --title 'RAK HA v5.4.2-rc.13' --notes-file docs/RELEASE_5.4.2-rc.13.md --target "$GITHUB_SHA" --prerelease --latest=false
+          gh release create v5.4.2-rc.14 RAK-HA-v5.4.2-rc.14.apk RAK-HA-v5.4.2-rc.14.md RAK-HA-v5.4.2-rc.14-licenses.md RAK-HA-v5.4.2-rc.14-sbom.json RAK-HA-v5.4.2-rc.14-SHA256SUMS --title 'RAK HA v5.4.2-rc.14' --notes-file docs/RELEASE_5.4.2-rc.14.md --target "$GITHUB_SHA" --prerelease --latest=false
 
   safety-and-lint:
     needs: release-needed
@@ -387,6 +387,11 @@ jobs:
           rc11_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.2-rc.11" | jq -er 'select(.prerelease and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.2-rc.11.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
           printf '%s  previous-rc11.apk\n' "${rc11_digest#sha256:}" > "$upgrade/previous-rc11.sha256"
           (cd "$upgrade"; sha256sum --check previous-rc11.sha256)
+          curl --fail --location --silent --show-error --output "$upgrade/previous-rc13.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.2-rc.13/RAK-HA-v5.4.2-rc.13.apk'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.2-rc.13" --jq .sha)" = 'f9c63045c13f2609403fa5f2394885fd2b82db7e'
+          rc13_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.2-rc.13" | jq -er 'select(.prerelease and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.2-rc.13.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
+          printf '%s  previous-rc13.apk\n' "${rc13_digest#sha256:}" > "$upgrade/previous-rc13.sha256"
+          (cd "$upgrade"; sha256sum --check previous-rc13.sha256)
           curl --fail --location --silent --show-error --output "$upgrade/previous-rc10.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.2-rc.10/RAK-HA-v5.4.2-rc.10.apk'
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.2-rc.10" --jq .sha)" = '138da98cfeeefd2b2a2415a99595a3a94f6957d7'
           rc10_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.2-rc.10" | jq -er 'select(.prerelease and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.2-rc.10.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
@@ -398,7 +403,7 @@ jobs:
           printf '%s  previous-rc9.apk\n' "${rc9_digest#sha256:}" > "$upgrade/previous-rc9.sha256"
           (cd "$upgrade"; sha256sum --check previous-rc9.sha256)
           printf '%s\n' "$GITHUB_SHA" > "$upgrade/source-sha"
-          (cd "$upgrade"; sha256sum probe-unsigned.apk previous.apk previous.sha256 previous-current.apk previous-current.sha256 previous-stable.apk previous-rc.apk previous-rc.sha256 previous-rc2.apk previous-rc2.sha256 previous-rc3.apk previous-rc3.sha256 previous-rc4.apk previous-rc4.sha256 previous-rc5.apk previous-rc5.sha256 previous-rc6.apk previous-rc6.sha256 previous-rc7.apk previous-rc7.sha256 previous-rc8.apk previous-rc8.sha256 previous-rc9.apk previous-rc9.sha256 previous-rc10.apk previous-rc10.sha256 previous-rc11.apk previous-rc11.sha256 source-sha > SHA256SUMS)
+          (cd "$upgrade"; sha256sum probe-unsigned.apk previous.apk previous.sha256 previous-current.apk previous-current.sha256 previous-stable.apk previous-rc.apk previous-rc.sha256 previous-rc2.apk previous-rc2.sha256 previous-rc3.apk previous-rc3.sha256 previous-rc4.apk previous-rc4.sha256 previous-rc5.apk previous-rc5.sha256 previous-rc6.apk previous-rc6.sha256 previous-rc7.apk previous-rc7.sha256 previous-rc8.apk previous-rc8.sha256 previous-rc9.apk previous-rc9.sha256 previous-rc10.apk previous-rc10.sha256 previous-rc11.apk previous-rc11.sha256 previous-rc13.apk previous-rc13.sha256 source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: needs.release-needed.outputs.scope != 'docs'
         with:
@@ -636,7 +641,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [29, 35, 36, '37.0']
-        previous: ['5.4.2-rc.11', '5.4.2-rc.10', '5.4.2-rc.9', '5.4.2-rc.8', '5.4.2-rc.7', '5.4.2-rc.6', '5.4.2-rc.5', '5.4.2-rc.4', '5.4.2-rc.3', '5.4.2-rc.2', '5.4.2-rc.1', '5.4.1', '5.4.0', '5.3.0']
+        previous: ['5.4.2-rc.13', '5.4.2-rc.11', '5.4.2-rc.10', '5.4.2-rc.9', '5.4.2-rc.8', '5.4.2-rc.7', '5.4.2-rc.6', '5.4.2-rc.5', '5.4.2-rc.4', '5.4.2-rc.3', '5.4.2-rc.2', '5.4.2-rc.1', '5.4.1', '5.4.0', '5.3.0']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -655,7 +660,10 @@ jobs:
           for kind in release upgrade; do
             (cd "$RUNNER_TEMP/rak-build/$kind"; sha256sum --check SHA256SUMS; test "$(cat source-sha)" = "$GITHUB_SHA")
           done
-          if [ "${{ matrix.previous }}" = '5.4.2-rc.11' ]; then
+          if [ "${{ matrix.previous }}" = '5.4.2-rc.13' ]; then
+            (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous-rc13.sha256)
+            cp "$RUNNER_TEMP/rak-build/upgrade/previous-rc13.apk" "$RUNNER_TEMP/rak-previous.apk"
+          elif [ "${{ matrix.previous }}" = '5.4.2-rc.11' ]; then
             (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous-rc11.sha256)
             cp "$RUNNER_TEMP/rak-build/upgrade/previous-rc11.apk" "$RUNNER_TEMP/rak-previous.apk"
           elif [ "${{ matrix.previous }}" = '5.4.2-rc.10' ]; then
