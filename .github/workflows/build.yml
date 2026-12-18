@@ -343,11 +343,14 @@ jobs:
           mapfile -t probes < <(find app/build/outputs/apk/androidTest/release -name '*.apk' -type f)
           test "${#probes[@]}" -eq 1
           cp "${probes[0]}" "$upgrade/probe-unsigned.apk"
-          if [ "$RAK_UPGRADE_MODE" = 'candidate' ]; then
+          if [ "$RAK_UPGRADE_MODE" = 'candidate' ] || [ "$RAK_UPGRADE_MODE" = 'full' ]; then
             python3 tests/ci_upgrade_plan.py stage "$upgrade"
             printf '%s\n' "$GITHUB_SHA" > "$upgrade/source-sha"
             (cd "$upgrade"; sha256sum probe-unsigned.apk source-sha previous-*.apk previous-*.sha256 > SHA256SUMS)
             exit 0
+          fi
+          echo "Unsupported upgrade mode: $RAK_UPGRADE_MODE" >&2
+          exit 1            exit 0
           fi
           test "$RAK_UPGRADE_MODE" = 'full'
           curl --fail --location --silent --show-error --output "$upgrade/previous.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.0/RAK-HA-v5.4.0.apk'
