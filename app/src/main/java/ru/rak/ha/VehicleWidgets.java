@@ -101,9 +101,9 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
     int icon=i<0?(group==0?R.drawable.ic_lock:R.drawable.ic_engine):ICONS[i];if(pending)icon=ICONS[pendingIndex];else if(queued||failed)icon=R.drawable.ic_widget_refresh;
     boolean spin=pending&&MotionUi.enabled();v.setViewVisibility(BUTTON_ICONS[group],spin?View.GONE:View.VISIBLE);v.setViewVisibility(spinners[group],spin?View.VISIBLE:View.GONE);if(Build.VERSION.SDK_INT>=31){float glyph=Math.max(18,Math.min(56,Math.min(bh*(horizontal?.46f:.42f),bw*.38f)));v.setViewLayoutWidth(spinners[group],glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);v.setViewLayoutHeight(spinners[group],glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);}
     v.setImageViewResource(BUTTON_ICONS[group],icon);v.setInt(BUTTON_ICONS[group],"setColorFilter",pending?colors.accent:result?(resultSuccess?colors.accent:colors.warn):failed?colors.warn:reading?colors.accent:i<0?colors.muted:colors.accent);
-    v.setTextColor(BUTTON_LABELS[group],colors.text);v.setTextViewText(BUTTON_LABELS[group],pending?"Ожидание…":label+" · "+boundName);
+    v.setTextColor(BUTTON_LABELS[group],colors.text);v.setTextViewText(BUTTON_LABELS[group],pending?"Ожидание…":label);
     v.setViewVisibility(BUTTON_LABELS[group],height<62||bh<42?View.GONE:View.VISIBLE);
-    v.setContentDescription(BUTTONS[group],pending?"Ожидание выполнения":i<0?label+" · "+boundName+" · обновить состояние":label+" · "+boundName);
+    v.setContentDescription(BUTTONS[group],pending?"Ожидание выполнения":i<0?label+" · обновить состояние":label);
     v.setInt(BUTTONS[group],"setBackgroundResource",pending?waiting:result?(resultSuccess?success:waiting):normal);
     v.setOnClickPendingIntent(BUTTONS[group],busy||i<0?read(c,id,kind):launch(c,id,ACTIONS[i],selected));
    }}
