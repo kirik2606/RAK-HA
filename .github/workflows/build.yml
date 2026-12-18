@@ -857,7 +857,7 @@ jobs:
             bash tests/check_emulator_ready.sh "${{ matrix.api }}"
             bash tests/test_visual_smoke.sh
 
-  sync-main-5-4-1:
+  sync-main-5-4-2:
     # One-time owner-approved fast-forward after exact stable publication. No force and no overwrite of a moved main.
     needs: [build]
     if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/rc/5.4.2' && github.event_name != 'pull_request'
