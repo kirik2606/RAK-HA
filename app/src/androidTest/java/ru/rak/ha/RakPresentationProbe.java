@@ -160,6 +160,18 @@ final class RakPresentationProbe {
         SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p),before=VehicleProfiles.token(p),cipher=p.getString("rak_pair_cipher","");
         int count=VehicleProfiles.ids(p).size();
         a.cloud.pause();a.dismissBanner();
+        a.settings();OnlineSettings.show(a);
+        require(RakOfflineVisualProbe.clickEntry(a.root,"Изменить источник"),"replace source picker");
+        pressDialog(a,OnlineSettings.connectionLabels(new String[]{"starline"})[0]);
+        require("external_settings".equals(a.page),"replacement opens StarLine form");
+        android.widget.EditText replacementLogin=RakOfflineVisualProbe.editText(a.root,"Логин");
+        require(replacementLogin!=null,"replacement login field");replacementLogin.setText("synthetic-login");
+        require(a.handleInternalBack(),"dirty replacement asks before exit");
+        pressDialog(a,"Продолжить настройку");
+        require("external_settings".equals(a.page)&&"synthetic-login".contentEquals(replacementLogin.getText()),"continuing preserves draft text");
+        require(a.handleInternalBack(),"can leave dirty replacement");
+        pressDialog(a,"Выйти");
+        require("online_settings".equals(a.page)&&VehicleProfiles.current(p,before)&&cipher.equals(p.getString("rak_pair_cipher",""))&&"ha".equals(OnlineSettings.source(p)),"abandoned replacement preserves the existing HA pair");
         String[] providers={"pandora","starline","zont"};
         String[] names={"Pandora","StarLine","ZONT"};
         for(int i=0;i<providers.length;i++){
@@ -260,6 +272,55 @@ final class RakPresentationProbe {
         require(VehicleProfiles.ids(p).size()==count,"created profiles removed");
         };
     }
+    /** Bound system widget -> inflated RemoteViews -> genuine PendingIntent -> cancel. No command sent. */
+    private void widgetHostCancel(MainActivity a)throws Exception {
+        android.appwidget.AppWidgetManager manager=android.appwidget.AppWidgetManager.getInstance(a);
+        android.appwidget.AppWidgetHost host=new android.appwidget.AppWidgetHost(a,0x52414B);
+        Instrumentation.ActivityMonitor monitor=instrumentation.addMonitor(WidgetActionActivity.class.getName(),null,false);
+        int[] id={android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID};
+        android.appwidget.AppWidgetHostView[] hosted={null};
+        try{
+            ui(()->{
+                id[0]=host.allocateAppWidgetId();
+                android.content.ComponentName provider=new android.content.ComponentName(a,VehicleWidgets.Large.class);
+                require(manager.bindAppWidgetIdIfAllowed(id[0],provider),"bind synthetic system widget");
+                android.appwidget.AppWidgetProviderInfo info=manager.getAppWidgetInfo(id[0]);
+                require(info!=null&&provider.equals(info.provider)&&WidgetBinding.owns(a,id[0]),"system owns bound widget");
+                hosted[0]=host.createView(a,id[0],info);
+                a.bannerHost.addView(hosted[0],new FrameLayout.LayoutParams(a.dp(260),a.dp(240)));
+            });
+            instrumentation.waitForIdleSync();
+            // The provider may enqueue its initial read when the widget is bound.
+            long settled=SystemClock.elapsedRealtime()+20000;
+            while((WidgetRead.running.get()||WidgetRead.queued(a))&&SystemClock.elapsedRealtime()<settled)Thread.sleep(100);
+            ui(()->{
+                require(!WidgetRead.running.get()&&!WidgetRead.queued(a),"new widget is idle after its initial read");
+                a.cloud.publishWidget();
+                hosted[0].updateAppWidget(VehicleWidgets.layout(a,id[0],0,260,240));
+                View guard=hosted[0].findViewById(R.id.widget_guard_action),engine=hosted[0].findViewById(R.id.widget_engine_action);
+                require(guard!=null&&engine!=null&&"Автозапуск".contentEquals(engine.getContentDescription()),"hosted action label and touch target");
+                require(engine.performClick(),"real widget PendingIntent");
+            });
+            android.app.Activity got=instrumentation.waitForMonitorWithTimeout(monitor,10000);
+            require(got instanceof WidgetActionActivity,"widget opened its actual confirmation activity");
+            WidgetActionActivity action=(WidgetActionActivity)got;
+            long waiting=SystemClock.elapsedRealtime()+8000;
+            AtomicBoolean dialogShown=new AtomicBoolean();
+            while(SystemClock.elapsedRealtime()<waiting){
+                ui(()->dialogShown.set(action.dialog!=null&&action.dialog.isShowing()));if(dialogShown.get())break;Thread.sleep(70);
+            }
+            ui(()->{
+                require(action.dialog!=null&&action.dialog.isShowing()&&!action.submitted,"widget tap is not an implicit command");
+                View decor=action.dialog.getWindow().getDecorView();
+                require(findText(decor,"Запустить двигатель?")!=null&&findButton(decor,"Подтвердить")!=null,"widget exact confirmation");
+                android.widget.Button cancel=findButton(decor,"Отмена");
+                require(cancel!=null&&cancel.performClick()&&action.isFinishing()&&!action.submitted,"widget cancel submits nothing");
+            });
+        }finally{
+            instrumentation.removeMonitor(monitor);
+            ui(()->{if(hosted[0]!=null&&hosted[0].getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)hosted[0].getParent()).removeView(hosted[0]);if(id[0]!=android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID)host.deleteAppWidgetId(id[0]);});
+        }
+    }
     void run(boolean restricted)throws Exception {
         // Pairing and legal acceptance have already been established by the synthetic harness.
         require(RakApiProfiles.configured(SecureStorage.prefs(context)),"paired");
@@ -275,6 +336,12 @@ final class RakPresentationProbe {
                 Thread.sleep(200);
             }
             require(ready.get(),"dashboard live");
+            if(!restricted){
+                widgetHostCancel(a);ready.set(false);
+                long restored=SystemClock.elapsedRealtime()+30000;
+                while(SystemClock.elapsedRealtime()<restored){ui(()->ready.set(a.cloud.ready&&a.cloud.attached&&a.resumed&&"cloud".equals(a.page)));if(ready.get())break;Thread.sleep(200);}
+                require(ready.get(),"dashboard restored after widget cancel");
+            }
             ui(()->{
                 CloudScreen c=a.cloud;
                 require(c.diagram!=null&&c.actions!=null,"native dashboard");

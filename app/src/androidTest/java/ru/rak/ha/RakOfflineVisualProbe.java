@@ -45,6 +45,101 @@ final class RakOfflineVisualProbe {
         for(android.app.Dialog d:new java.util.ArrayList<>(a.dialogs))if(d.isShowing()){View v=described(d.getWindow().getDecorView(),label);if(v!=null)return v;}
         return null;
     }
+    static View textView(View view,String label){
+        if(view instanceof android.widget.TextView&&label.contentEquals(((android.widget.TextView)view).getText()))return view;
+        if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++){View found=textView(group.getChildAt(i),label);if(found!=null)return found;}}
+        return null;
+    }
+    static boolean clickEntry(View root,String label){
+        View view=textView(root,label);
+        while(view!=null){if(view.isClickable())return view.performClick();android.view.ViewParent parent=view.getParent();view=parent instanceof View?(View)parent:null;}
+        return false;
+    }
+    static android.widget.EditText editText(View v,String hint){
+        if(v instanceof android.widget.EditText&&(hint==null||hint.contentEquals(((android.widget.EditText)v).getHint())))return (android.widget.EditText)v;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){android.widget.EditText found=editText(g.getChildAt(i),hint);if(found!=null)return found;}}
+        return null;
+    }
+    static View shownDialog(MainActivity a){
+        for(android.app.Dialog d:a.dialogs)if(d.isShowing())return d.getWindow().getDecorView();
+        throw new AssertionError("Expected app dialog");
+    }
+    MainActivity launch(){
+        return (MainActivity)instrumentation.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+    void declineFreshLegal(){
+        MainActivity declined=launch();
+        instrumentation.waitForIdleSync();
+        ui("decline-first-use",()->{
+            require("legal_accept".equals(declined.page));
+            require(click(declined.root,"Не принимаю — выйти"));
+            require(declined.isFinishing()&&!LegalScreen.accepted(declined.prefs)&&!declined.demo());
+        });
+        instrumentation.waitForIdleSync();
+    }
+    void await(String stage,java.util.function.BooleanSupplier condition)throws Exception{
+        long until=SystemClock.elapsedRealtime()+12000;
+        while(SystemClock.elapsedRealtime()<until){
+            AtomicBoolean pass=new AtomicBoolean();ui(stage,()->pass.set(condition.getAsBoolean()));if(pass.get())return;Thread.sleep(70);
+        }
+        throw new AssertionError("Timed out: "+stage);
+    }
+    static HoldButton engine(MainActivity a){
+        android.widget.LinearLayout row=(android.widget.LinearLayout)a.cloud.actions.getChildAt(0);
+        return (HoldButton)row.getChildAt(0);
+    }
+    static void touch(HoldButton button,long down,int action,float x,float y){
+        android.view.MotionEvent e=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
+        try{button.dispatchTouchEvent(e);}finally{e.recycle();}
+    }
+    void demoActions(MainActivity a)throws Exception{
+        ui("demo-tap-confirm-cancel",()->{
+            require(engine(a).isEnabled()&&"Автозапуск".contentEquals(engine(a).getText()));
+            require(engine(a).performClick());require(clickDialog(a,"Отмена"));
+            require(a.cloud.waitingKey().isEmpty()&&"Автозапуск".contentEquals(engine(a).getText()));
+            require(engine(a).performClick());require(clickDialog(a,"Подтвердить"));
+            require("autolaunch_on".equals(a.cloud.waitingKey())&&!engine(a).isEnabled());
+        });
+        await("demo-start-result",()->a.cloud.waitingKey().isEmpty()&&"Отменить запуск".contentEquals(engine(a).getText()));
+        await("demo-control-focus",()->engine(a).hasWindowFocus()&&engine(a).getWidth()>0&&engine(a).getHeight()>0);
+        ui("demo-hold-cancel",()->{
+            HoldButton b=engine(a);long down=SystemClock.uptimeMillis();float x=b.getWidth()/2f,y=b.getHeight()/2f;
+            touch(b,down,android.view.MotionEvent.ACTION_DOWN,x,y);require(b.tracking);
+            touch(b,down,android.view.MotionEvent.ACTION_CANCEL,x,y);require(!b.tracking&&a.cloud.waitingKey().isEmpty());
+        });
+        ui("demo-hold-start",()->{
+            HoldButton b=engine(a);long down=SystemClock.uptimeMillis();
+            touch(b,down,android.view.MotionEvent.ACTION_DOWN,b.getWidth()/2f,b.getHeight()/2f);require(b.tracking);
+        });
+        await("demo-hold-sends-once",()->"autolaunch_off".equals(a.cloud.waitingKey())&&a.dialogs.isEmpty());
+        await("demo-stop-result",()->a.cloud.waitingKey().isEmpty()&&"Автозапуск".contentEquals(engine(a).getText()));
+    }
+    void firstSmsCar(MainActivity a){
+        require(click(a.dashboardPanes.controls,"Подключить мой автомобиль")&&"onboarding".equals(a.page));
+        for(String label:VehicleProfiles.SETUP_LABELS)require(textView(a.root,label)!=null);
+        require(clickEntry(a.root,VehicleProfiles.SETUP_LABELS[1]));
+        require(clickDialog(a,"Отмена")&&"onboarding".equals(a.page)&&!VehicleProfiles.drafting(a.prefs));
+        require(clickEntry(a.root,VehicleProfiles.SETUP_LABELS[5])&&"sms_settings".equals(a.page)&&VehicleProfiles.drafting(a.prefs));
+        require(click(a.root,"Сохранить настройки")&&a.smsPhoneField.getError()!=null);
+        require(click(a.root,"Выбрать производителя и модель")&&clickDialog(a,SmsProtocol.name(SmsProtocol.TEC)));
+        a.smsPhoneField.setText("+12025550123");
+        android.widget.EditText pin=editText(a.root,"Введите код");require(pin!=null);pin.setText("1234");
+        require(click(a.root,"Сохранить настройки")&&a.draftFinishDialog!=null);
+        android.widget.EditText name=editText(shownDialog(a),null);require(name!=null);name.setText("Синтетический автомобиль");
+        require(clickDialog(a,"Готово")&&"controls".equals(a.page)&&!a.demo()&&!VehicleProfiles.drafting(a.prefs)&&a.smsConfigured());
+        String id=VehicleProfiles.active(a.prefs),token=VehicleProfiles.token(a.prefs);
+        require(VehicleProfiles.ids(a.prefs).size()==1&&"Синтетический автомобиль".equals(VehicleProfiles.label(a.prefs,id)));
+        a.settings();
+        require(clickEntry(a.root,"Мои автомобили")&&"vehicle_profiles".equals(a.page));
+        require(clickEntry(a.root,"Добавить автомобиль")&&clickDialog(a,VehicleProfiles.SETUP_LABELS[5])&&"sms_settings".equals(a.page));
+        require(a.handleInternalBack()&&clickDialog(a,"Отменить добавление")&&VehicleProfiles.current(a.prefs,token)&&VehicleProfiles.ids(a.prefs).size()==1);
+        require("vehicle_profiles".equals(a.page));
+        View trash=described(a.root,"Удалить автомобиль Синтетический автомобиль");require(trash!=null&&trash.performClick());
+        require(clickDialog(a,"Отмена")&&VehicleProfiles.current(a.prefs,token)&&VehicleProfiles.ids(a.prefs).size()==1);
+        trash=described(a.root,"Удалить автомобиль Синтетический автомобиль");require(trash!=null&&trash.performClick());
+        require(clickDialog(a,"Удалить")&&"no_vehicles".equals(a.page)&&VehicleProfiles.ids(a.prefs).isEmpty());
+        require(clickEntry(a.root,"Демонстрационный режим")&&a.demo()&&"cloud".equals(a.page));
+    }
     void safeFrame(MainActivity a){
         if(android.os.Build.VERSION.SDK_INT<35)return;
         require(a.bannerHost!=null&&a.bannerHost.getWidth()>0&&a.bannerHost.getHeight()>0);
@@ -63,7 +158,8 @@ final class RakOfflineVisualProbe {
         boolean first=!LegalScreen.accepted(SecureStorage.prefs(context));
         require(java.util.Arrays.asList("system","light","dark","amoled").contains(theme));
         require(SecureStorage.prefs(context).edit().putString("theme_mode",theme).commit());
-        MainActivity a=(MainActivity)instrumentation.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        if(first)declineFreshLegal();
+        MainActivity a=launch();
         try{
             if(first){instrumentation.waitForIdleSync();ui("accept-legal",()->{require("legal_accept".equals(a.page));require(click(a.root,"Принимаю условия"));});}
             AtomicBoolean ready=new AtomicBoolean();
@@ -102,6 +198,7 @@ final class RakOfflineVisualProbe {
                 require(readyEmpty instanceof android.widget.TextView&&"Нет доступных параметров".contentEquals(((android.widget.TextView)readyEmpty).getText()));
             });
             instrumentation.waitForIdleSync();
+            demoActions(a);
             ui("additional-button-editor",()->{
                 DemoSession.engine(false);DemoSession.load(a.cloud);a.cloud.render();
                 View editor=described(a.getWindow().getDecorView(),"Настройка кнопок управления");
@@ -142,8 +239,20 @@ final class RakOfflineVisualProbe {
                 java.util.ArrayList<View> found=new java.util.ArrayList<>();
                 a.root.findViewsWithText(found,"Обратная связь",View.FIND_VIEWS_WITH_TEXT);
                 require(!found.isEmpty());
-                a.aboutPage();require("about".equals(a.page));found.clear();
+                require(a.handleInternalBack()&&"settings".equals(a.page));
+                require(clickEntry(a.root,"О приложении")&&"about".equals(a.page));found.clear();
+                require(("Версия "+AppUpdates.version(a)).contentEquals(a.screenSubtitle.getText()));
+                require(textView(a.root,"Версия "+AppUpdates.version(a)+" · MIT")!=null);
                 a.root.findViewsWithText(found,"Обратная связь",View.FIND_VIEWS_WITH_TEXT);require(found.isEmpty());
+                require(clickEntry(a.root,"Условия использования")&&"legal".equals(a.page));
+                for(String label:java.util.Arrays.asList("Политика конфиденциальности","Политика безопасности","Лицензии проекта и интеграции","Лицензии библиотек")){
+                    require(clickEntry(a.root,label));
+                    View doc=shownDialog(a).findViewWithTag("legal_text");
+                    require(doc instanceof android.widget.TextView&&((android.widget.TextView)doc).isTextSelectable()&&((android.widget.TextView)doc).getText().length()>80);
+                    require(clickDialog(a,"Закрыть")&&"legal".equals(a.page));
+                }
+                require(a.handleInternalBack()&&"about".equals(a.page));
+                require(a.handleInternalBack()&&"settings".equals(a.page));
             });
             instrumentation.waitForIdleSync();
             ui(()->safeFrame(a));
@@ -167,7 +276,8 @@ final class RakOfflineVisualProbe {
             });
             ui("non-secret-form-restore",()->{ConnectionFormState form=new ConnectionFormState();form.begin("synthetic:one");android.widget.EditText login=new android.widget.EditText(a),secret=new android.widget.EditText(a);form.attach("login",login);form.secret(secret);login.setText("synthetic-login");secret.setText("synthetic-secret");require(form.dirty());android.os.Bundle bundle=new android.os.Bundle();form.save(bundle);android.os.Bundle safe=bundle.getBundle("connection_form");require(safe!=null&&!safe.containsKey("password")&&!safe.toString().contains("synthetic-secret"));ConnectionFormState restored=new ConnectionFormState();restored.restore(bundle);restored.begin("synthetic:one");require("synthetic-login".equals(restored.value("login","")));restored.begin("synthetic:two");require("".equals(restored.value("login","")));});
             ui("sms-phone-and-contact",()->{require("+7 (900) 123-45-67".equals(SmsPhoneInput.format("89001234567")));require("+79001234567".equals(SmsPhoneInput.contact("900 123 45 67")));require("+442012345678".equals(SmsPhoneInput.contact("+44 20 1234 5678")));require(SmsPhoneInput.canonical("+7").isEmpty());require(SmsPhoneInput.canonical("+7 (900) 123-45-678").isEmpty());android.database.MatrixCursor row=new android.database.MatrixCursor(new String[]{"number","name"});row.addRow(new Object[]{"8\u00a0900 123-45-67","Synthetic"});SmsContactPicker.Result contact=SmsContactPicker.parse(row);require("+79001234567".equals(contact.number)&&"Synthetic".equals(contact.name));row.close();android.widget.EditText phone=new android.widget.EditText(a);phone.setText("+7");SmsPhoneInput.attach(phone);phone.setText("+79001234567");require("+7 (900) 123-45-67".equals(phone.getText().toString()));phone.setText("+7");phone.getText().append("89001234567");require("+7 (900) 123-45-67".equals(phone.getText().toString()));android.widget.ProgressBar progress=ConnectionProgress.add(a);require(progress.getVisibility()==android.view.View.GONE);ConnectionProgress.set(progress,true);require(progress.getVisibility()==android.view.View.VISIBLE);ConnectionProgress.set(progress,false);require(progress.getVisibility()==android.view.View.GONE);a.root.removeView(progress);});
-            ui("cancel-detached-first-car",()->{require(VehicleProfiles.ids(a.prefs).isEmpty());a.openDemoSetup();require(!a.demo());VehicleProfiles.beginSetup(a,"sms");require(VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());require(VehicleProfiles.cancelDraft(a));require(a.demo()&&!VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());});
+            ui("cancel-detached-first-car",()->{require(VehicleProfiles.ids(a.prefs).isEmpty());require(click(a.dashboardPanes.controls,"Подключить мой автомобиль"));require(clickEntry(a.root,VehicleProfiles.SETUP_LABELS[5]));require(VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());require(a.handleInternalBack()&&clickDialog(a,"Отменить добавление"));require(a.demo()&&!VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());});
+            ui("first-sms-car-commit-cancel-second-and-delete",()->firstSmsCar(a));
         }finally{
             instrumentation.runOnMainSync(a::finish);
             instrumentation.waitForIdleSync();

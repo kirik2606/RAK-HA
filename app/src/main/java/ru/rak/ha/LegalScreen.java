@@ -21,7 +21,10 @@ final class LegalScreen {
  }
  static void document(MainActivity a,String title,String file){
   String body=read(a,file);
-  new UiDialog(a).setTitle(title).setMessage(body.isEmpty()?"Документ недоступен.":body).setPositiveButton("Закрыть",null).show();
+  new UiDialog(a).setTitle(title).setView(documentText(a,body.isEmpty()?"Документ недоступен.":body)).setPositiveButton("Закрыть",null).show();
+ }
+ static TextView documentText(MainActivity a,String body){
+  TextView text=a.text(body,14,MainActivity.TEXT);text.setTextIsSelectable(true);text.setTag("legal_text");return text;
  }
  static void show(MainActivity a,boolean required){
   if(a.gate!=null&&a.gate.locked)return;
@@ -38,7 +41,7 @@ final class LegalScreen {
   a.settingsEntry("Лицензии проекта и интеграции","MIT · авторские уведомления",R.drawable.ic_nav_settings,()->document(a,"Лицензии","THIRD_PARTY_NOTICES.md"));
   a.settingsEntry("Лицензии библиотек","Перечень зависимостей этой сборки",R.drawable.ic_nav_settings,()->document(a,"Лицензии библиотек","DEPENDENCY_NOTICES.md"));
   from=a.root.getChildCount();
-  a.root.addView(a.text(terms.isEmpty()?"Не удалось открыть условия использования.":terms,14,MainActivity.TEXT));
+  a.root.addView(documentText(a,terms.isEmpty()?"Не удалось открыть условия использования.":terms));
   a.wrapCard(from,"Условия и ограничения ответственности",R.drawable.ic_nav_settings);
   if(required){
    a.root.addView(a.text("Ознакомьтесь с условиями и политикой конфиденциальности. Подтверждение сохраняется только на устройстве.",14,MainActivity.MUTED));

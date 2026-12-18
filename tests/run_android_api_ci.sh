@@ -32,6 +32,8 @@ trap cleanup EXIT
 bash tests/test_visual_smoke.sh
 adb shell am force-stop ru.rak.ha
 adb shell pm clear ru.rak.ha | grep -Fxq Success
+# Bind the disposable provider for the native host interaction probe.
+adb shell appwidget grantbind --package ru.rak.ha --user 0
 if [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 37 ]]; then
   adb shell pm revoke ru.rak.ha android.permission.ACCESS_LOCAL_NETWORK
   for mode in lan_permission_denied lan_permission_granted; do
