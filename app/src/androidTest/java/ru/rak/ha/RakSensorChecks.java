@@ -160,8 +160,9 @@ final class RakSensorChecks {
         require(StartupCover.canClose(120,true,true,false));
         require(!StartupCover.canClose(5999,false,false,true));
         require(StartupCover.canClose(6000,false,false,true));
-        require(RakApiVehicle.STATE.length==35&&RakApiVehicle.LOCATION.length==7);
-        HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==42);
+        require(RakApiVehicle.STATE.length==37&&RakApiVehicle.LOCATION.length==7);
+        HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==44);
+        require(fields.contains("fuel_percent")&&fields.contains("remote_start"));
         for(String key:fields){
             require(RakApiVehicle.field(RakApiVehicle.id(key)).equals(key));
             Object sample=RakApiVehicle.textField(key)?(RakApiVehicle.timeField(key)?"2026-01-01T10:00:00+00:00":"0001"):RakApiVehicle.numberField(key)?(Object)0:(Object)false;

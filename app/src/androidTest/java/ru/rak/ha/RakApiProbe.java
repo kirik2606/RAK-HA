@@ -252,6 +252,8 @@ public final class RakApiProbe extends Instrumentation {
             } else if ("diagnostics".equals(mode)) {
                 RakDiagnosticChecks.run(context);
                 diagnosticUi(context);
+            } else if ("telemetry_audit".equals(mode)) {
+                DirectCloudChecks.haTelemetryChecks();
             } else if ("sensor_types".equals(mode)) {
                 RakSensorChecks.run();DirectCloudChecks.run();
             } else if ("sensor_contract".equals(mode)) {
@@ -616,6 +618,15 @@ public final class RakApiProbe extends Instrumentation {
                         failureCode += "_L" + frame.getLineNumber();
                         break;
                     }
+                }
+            }
+            if(failure instanceof AssertionError)for(StackTraceElement frame:failure.getStackTrace()){
+                if((DirectCloudChecks.class.getName().equals(frame.getClassName())
+                        ||RakSensorChecks.class.getName().equals(frame.getClassName())
+                        ||ProviderTransportChecks.class.getName().equals(frame.getClassName()))
+                        &&!"require".equals(frame.getMethodName())){
+                    failureCode+="_"+frame.getClassName().substring(frame.getClassName().lastIndexOf('.')+1)+"_L"+frame.getLineNumber();
+                    break;
                 }
             }
             // Include only method source lines from our own synthetic probe, including nested UI assertions.

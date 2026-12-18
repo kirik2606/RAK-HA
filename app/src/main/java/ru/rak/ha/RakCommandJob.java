@@ -16,6 +16,7 @@ final class RakCommandJob implements AutoCloseable {
     // The pre-execute observation belongs to this authenticated channel, not to the display cache.
     String baseline="";
     boolean mayHaveExecuted;
+    long attemptedWall;
     String status="not_sent";
     RakCommandJob(CloudScreen c,String key,int expected){
         this(c,key,expected,false);
@@ -53,10 +54,11 @@ final class RakCommandJob implements AutoCloseable {
             if(!valid())return;
             RakApiSession.Offer offer=s.prepareConfirmedCommand(action,true);
             if(!valid())return;
-            if(!extra)baseline=RakApiVehicle.observed(fields.optJSONObject(expected<2?"guard":RakApiVehicle.engineField(caps,fields)));
+            if(!extra)baseline=RakApiVehicle.baseline(expected<2?"guard":RakApiVehicle.engineField(caps,fields),fields);
             executing=true;mayHaveExecuted=true;status="unknown";
             // Start the read-only dashboard observation while the single command is in flight.
             c.ui.post(()->{if(c.rakCommand==this&&c.pendingAction!=null&&valid()&&c.rakLive!=null)c.startBurst();});
+            attemptedWall=System.currentTimeMillis();
             JSONObject result=s.executeConfirmedCommand(offer,true);
             status=result.optString("status","unknown");
             message=RakApiVehicle.result(result);

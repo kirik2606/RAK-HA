@@ -110,5 +110,24 @@ final class DirectCloudChecks {
   require(RakApiVehicle.additionalCatalog(caps,"autolaunch_extend",true));
   caps.getJSONArray("additional_actions").put(new JSONObject().put("id","autolaunch_extend").put("available",true));
   require(!RakApiVehicle.additionalCatalog(caps,"autolaunch_extend",true));
+  haTelemetryChecks();
+ }
+ static void haTelemetryChecks()throws Exception{
+  JSONObject plain=new JSONObject();
+  JSONObject rpm=new JSONObject().put("value",0).put("quality","unverified").put("ha_observed_at","2026-01-01T10:00:00Z");
+  JSONObject engine=new JSONObject().put("value",true).put("quality","unverified").put("ha_observed_at","2026-01-01T10:00:02Z");
+  JSONObject zontHa=new JSONObject().put("rpm",rpm).put("engine_running",engine);
+  require("engine_running".equals(RakApiVehicle.engineField(plain,zontHa)));
+  require("on".equals(ProfileWidgetRead.haSnapshot(zontHa,plain).engine));
+  engine.put("vehicle_measured_at","2026-01-01T09:00:00Z");
+  require("rpm".equals(RakApiVehicle.engineField(plain,zontHa)));
+  require("off".equals(ProfileWidgetRead.haSnapshot(zontHa,plain).engine));
+  require("2026-01-01T09:00:00Z".equals(RakApiVehicle.presentation("engine_running",engine).getString("vehicle_measured_at")));
+  engine.remove("vehicle_measured_at");
+  JSONObject starHa=new JSONObject().put("rpm",rpm).put("remote_start",engine);
+  require("remote_start".equals(RakApiVehicle.engineField(plain,starHa)));
+  require("off".equals(ProfileWidgetRead.haSnapshot(starHa,plain).engine)&&"on".equals(ProfileWidgetRead.haSnapshot(starHa,plain).remote));
+  starHa.put("remote_start",new JSONObject().put("value",JSONObject.NULL).put("quality","unavailable"));
+  require("remote_start".equals(RakApiVehicle.engineField(plain,starHa))&&"unknown".equals(ProfileWidgetRead.haSnapshot(starHa,plain).remote));
  }
 }
