@@ -54,6 +54,8 @@ final class RakCommandJob implements AutoCloseable {
             if(!valid())return;
             if(!extra)baseline=RakApiVehicle.observed(fields.optJSONObject(expected<2?"guard":"rpm"));
             executing=true;mayHaveExecuted=true;status="unknown";
+            // Start the read-only dashboard observation while the single command is in flight.
+            c.ui.post(()->{if(c.rakCommand==this&&c.pendingAction!=null&&valid()&&c.rakLive!=null)c.startBurst();});
             JSONObject result=s.executeConfirmedCommand(offer,true);
             status=result.optString("status","unknown");
             message=RakApiVehicle.result(result);

@@ -8,6 +8,12 @@ final class ProviderTransportChecks {
   require(TecelModel.extraCapability(new org.json.JSONArray("[\"TrunkClose\"]"),"TrunkClose"));
   require(!TecelModel.extraCapability(new JSONObject("{\"TrunkClose\":{\"enabled\":true,\"allowed\":false}}"),"TrunkClose"));
   require(!TecelModel.extraCapability(new JSONObject("{\"opaque\":{}}"),"TrunkClose"));
+  require(TecelModel.extraCapability(new JSONObject().put("trunkOpen",true),"TrunkOpen"));
+  require(!TecelModel.extraCapability(new JSONObject().put("trunkOpen",true).put("TrunkOpen",false),"TrunkOpen"));
+  require(TecelModel.extraCapability(new JSONObject(),"ParkingSearchOn"));
+  require(TecelModel.extraCapability(new JSONObject(),"ParkingSearchOff"));
+  require(!TecelModel.extraCapability(new JSONObject().put("parkingSearchOn",false),"ParkingSearchOn"));
+  require(!TecelModel.extraCapability(new org.json.JSONArray().put("GuardOn"),"ParkingSearchOn"));
   require(ExtraVehicleActions.IDS.length==21&&ExtraVehicleActions.LABELS.length==21&&ExtraVehicleActions.ICONS.length==21);
   JSONObject payload=DirectCloudApi.starAsyncPayload(new JSONObject("{\"type\":\"arm\",\"arm\":0}"));
   require(payload.length()==2&&payload.getInt("value")==0);
@@ -22,6 +28,8 @@ final class ProviderTransportChecks {
   PandoraStreamState v5=new PandoraStreamState(new JSONObject("{\"id\":12,\"type\":\"alarm\"}"));
   require(v5.accept("{\"type\":\"initial-state\",\"data\":{\"dev_id\":12,\"online_mode\":2,\"state\":1700000000,\"bit_state_1\":1}}"));
   require("Connected".equals(v5.vehicle().state.opt("connection_state"))&&DirectCloudModel.measuredAt(v5.vehicle(),"pandora","guard",0)==1700000000000L);
+  require(DirectCloudModel.postCommandSample(v5.vehicle(),"guard",1699999999000L,1700000001000L));
+  require(!DirectCloudModel.postCommandSample(v5.vehicle(),"guard",1700000001000L,1700000002000L));
   PandoraWakePolicy wake=new PandoraWakePolicy();int first=wake.pending();require(first!=0);
   require(!PandoraWakePolicy.completes(PandoraWakePolicy.Outcome.SKIPPED)&&!PandoraWakePolicy.retainCooldown(PandoraWakePolicy.Outcome.SKIPPED));
   require(PandoraWakePolicy.classify("success")==PandoraWakePolicy.Outcome.ACCEPTED&&PandoraWakePolicy.retainCooldown(PandoraWakePolicy.Outcome.ACCEPTED));

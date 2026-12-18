@@ -57,7 +57,7 @@ final class CloudScreen {
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;int refreshRequest=-1;java.util.function.BiConsumer<Boolean,String> settingsReadResult;
  static final class PendingAction {
-  final String key,device,entity,baseline;final int session;final long deadline;final long started=SystemClock.elapsedRealtime();int request=-1;boolean accepted,manualGuard,rakManualSession,directManualSession;String rakBaseline="",rakStatus="";
+  final String key,device,entity,baseline;final int session;final long deadline;final long started=SystemClock.elapsedRealtime();volatile long sentWall;int request=-1;boolean accepted,manualGuard,rakManualSession,directManualSession;String rakBaseline="",rakStatus="";
   PendingAction(String k,String d,String e,String b,int s){key=k;device=d;entity=e;baseline=b;session=s;deadline=SystemClock.elapsedRealtime()+ACTION_WAIT_MS;}
  }
  PendingAction pendingAction;
@@ -97,6 +97,10 @@ final class CloudScreen {
  void checkAction(){PendingAction action=pendingAction;if(action!=null&&SystemClock.elapsedRealtime()>=action.deadline){actionTimeout.run();return;}if(action==null||ExtraVehicleActions.known(action.key)||action.session!=gen||!action.device.equals(selected)||!ready||!action.directManualSession&&!action.rakManualSession&&!"on".equals(stateOf("binary_sensor","connection")))return;
   if(OnlineSettings.direct(p)&&!fieldFresh(action.key.startsWith("guard_")?"guard":action.entity.endsWith("_remote_start")?"remote_start":action.entity.endsWith("_engine_running")?"engine_running":"rpm"))return;
   JSONObject state=states.get(action.entity);if(state==null)return;
+  if(OnlineSettings.direct(p)&&"pandora".equals(OnlineSettings.source(p))){
+   String field=action.key.startsWith("guard_")?"guard":action.entity.endsWith("_engine_running")?"engine_running":"rpm";
+   if(action.sentWall<=0||external==null||external.latest==null||!DirectCloudModel.postCommandSample(external.latest,field,action.sentWall,System.currentTimeMillis()))return;
+  }
   boolean rak=!a.demo()&&!OnlineSettings.direct(p);
   if(rak){
    if(!RakApiVehicle.permittedCommand(rakCaps,RakApiVehicle.action(action.key))||!RakApiVehicle.available(rakCaps,"vehicle_data_available")){actionTimeout.run();return;}
@@ -115,8 +119,8 @@ final class CloudScreen {
  final Runnable retry=()->connect(), redraw=()->{queued=false;render();};
  final Runnable burstTick=new Runnable(){public void run(){if(!active||SystemClock.elapsedRealtime()>=burstUntil){burstUntil=0;queue();return;}if(ready)readStates();ui.postDelayed(this,POLL_MS);}};
  final Runnable manualTimeout=()->finishManual(false,"Не удалось обновить данные · проверьте соединение");
- void startBurst(){if(a.demo()||!active)return;burstUntil=SystemClock.elapsedRealtime()+BURST_MS;ui.removeCallbacks(burstTick);ui.post(burstTick);queue();}
- void stopBurst(){burstUntil=0;ui.removeCallbacks(burstTick);}
+ void startBurst(){if(a.demo()||!active)return;burstUntil=SystemClock.elapsedRealtime()+BURST_MS;ui.removeCallbacks(burstTick);if(rakLive!=null&&!OnlineSettings.direct(p))rakLive.fastReadFor(20000);else ui.post(burstTick);queue();}
+ void stopBurst(){burstUntil=0;ui.removeCallbacks(burstTick);if(rakLive!=null)rakLive.stopFastRead();}
  void finishManual(boolean ok,String error){if(!manualRefresh)return;manualRefresh=false;if(OnlineSettings.direct(p))refreshRequest=-1;ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);java.util.function.BiConsumer<Boolean,String> result=settingsReadResult;settingsReadResult=null;
   if(result!=null)result.accept(ok,error==null?(ok?a.vehicleConnectionSummary():"Проверка прервана"):error);
   else if(attached&&!ok&&error!=null)a.notice(error);queue();}
@@ -303,7 +307,7 @@ final class CloudScreen {
   if(SystemClock.elapsedRealtime()>=action.deadline){actionTimeout.run();return;}
   if(ExtraVehicleActions.known(job.key)){
    endAction(false,"sent".equals(job.status)?"Команда принята HA":job.mayHaveExecuted&&!"blocked".equals(job.status)?"Выполнение не подтверждено":"Команда не выполнена",result);
-   if(rakLive!=null)rakLive.refresh();queue();return;
+   if(rakLive!=null&&job.mayHaveExecuted&&!"blocked".equals(job.status))rakLive.fastReadFor(8000);queue();return;
   }
   // HA acceptance/unknown delivery is intermediate, not a user-facing outcome.
   if(job.mayHaveExecuted&&!"blocked".equals(job.status)){

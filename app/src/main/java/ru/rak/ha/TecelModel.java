@@ -40,9 +40,14 @@ final class TecelModel {
   if(command.isEmpty())return false;
   if(capabilities instanceof JSONArray){JSONArray rows=(JSONArray)capabilities;boolean found=false;for(int i=0;i<rows.length();i++){Object row=rows.opt(i);if(!(row instanceof String))return false;if(command.equals(row))found=true;}return found;}
   if(!(capabilities instanceof JSONObject))return false;
-  Object entry=((JSONObject)capabilities).opt(command);if(Boolean.TRUE.equals(entry))return true;
-  if(!(entry instanceof JSONObject))return false;
-  JSONObject row=(JSONObject)entry;boolean allowed=false;for(String flag:new String[]{"enabled","allowed","available","supported"}){if(Boolean.FALSE.equals(row.opt(flag)))return false;if(Boolean.TRUE.equals(row.opt(flag)))allowed=true;}return allowed;
+  JSONObject caps=(JSONObject)capabilities;boolean allowed=false;
+  String alias=Character.toLowerCase(command.charAt(0))+command.substring(1);
+  for(String name:new String[]{command,alias}){
+   Object entry=caps.opt(name);if(Boolean.FALSE.equals(entry))return false;if(Boolean.TRUE.equals(entry))allowed=true;
+   if(entry instanceof JSONObject){JSONObject row=(JSONObject)entry;for(String flag:new String[]{"enabled","allowed","available","supported"}){if(Boolean.FALSE.equals(row.opt(flag)))return false;if(Boolean.TRUE.equals(row.opt(flag)))allowed=true;}}
+  }
+  // Native parking search has no optional hardware flag. Explicit denials still win.
+  return allowed||"ParkingSearchOn".equals(command)||"ParkingSearchOff".equals(command);
  }
  static boolean manualCapability(Object capabilities,String command){
   if(!Arrays.asList("GuardOn","GuardOff","AutolaunchOn","AutolaunchOff").contains(command))return false;

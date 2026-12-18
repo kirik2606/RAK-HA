@@ -28,8 +28,8 @@ final class ExtraVehicleActions {
  static boolean editorAvailable(CloudScreen c){
   if(c.a.demo()||!selected(c).isEmpty())return true;
   if(!c.ready)return false;
-  for(String key:IDS)if(supported(c,key))return true;
-  return false;
+  // Keep the editor reachable even if a provider has no additional catalog yet.
+  return !c.selected.isEmpty()&&c.devices.containsKey(c.selected);
  }
  static boolean enabled(CloudScreen c,String key){
   if(!supported(c,key)||!c.attached||!c.ready||!c.active||!c.a.resumed||!"cloud".equals(c.a.page)||c.a.gate==null||c.a.gate.locked||VehicleProfiles.drafting(c.p)||!LegalScreen.accepted(c.p)||!c.waitingKey().isEmpty())return false;

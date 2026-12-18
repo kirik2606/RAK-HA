@@ -41,6 +41,7 @@ final class DirectCloudModel {
  static void engineCommands(Set<String> s){s.add("autolaunch_on");s.add("autolaunch_off");}
  static long epochMillis(Object raw){Double seconds=numeric(raw,true);return seconds!=null&&seconds>0&&seconds<4102444800L&&seconds==Math.floor(seconds)?(long)(seconds*1000):0;}
  static boolean pandoraFresh(Vehicle v,long now){long at=measuredAt(v,PANDORA,"guard",0);return at>0&&now>=at-30000&&now-at<=180000;}
+ static boolean postCommandSample(Vehicle v,String field,long sent,long now){long at=measuredAt(v,PANDORA,field,0);return sent>0&&at>=sent&&at<=now+30000;}
  static boolean commandFresh(Vehicle v,String provider,long now){
   if(STARLINE.equals(provider))return starlineFresh(v.activity,now);
   if(PANDORA.equals(provider))return pandoraFresh(v,now);

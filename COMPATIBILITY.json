@@ -1105,6 +1105,39 @@
         }
       ],
       "apk_revision": "d4bacc80fdf3b92ad8ad11e19107f6cbe861f4af"
+    },
+    "5.4.2-rc.20": {
+      "version_code": 139,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.4rc5",
+          "revision": "61dc3b3919b4a66e596c098a8570b95f680ac3f7"
+        },
+        {
+          "version": "2.0.4rc6",
+          "revision": "304c5f64613ff6e981e94839b1d0e2b5944febd6"
+        },
+        {
+          "version": "2.0.4rc7",
+          "revision": "fe8b598587e57fdaced4ed767039a06297ec7ca7"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2-rc.19",
+      "backward_compatibility": "RC19 plus bounded post-command observation, Tecel native capability aliases and compact signed upgrade matrix.",
+      "rak_car": [
+        {
+          "version": "2.0.1-rc.20",
+          "revision": "ae45b6655b880c9415ae5da2f50cefc62b8331bd",
+          "verification": "Exact candidate pin, offline and HA gates; no real vehicle contacted."
+        }
+      ]
     }
   }
 }

@@ -11,7 +11,7 @@ final class ExternalCloudSession implements AutoCloseable {
  ExternalCloudSession(CloudScreen c)throws Exception{this.c=c;profile=VehicleProfiles.token(c.p);provider=OnlineSettings.source(c.p);device=c.selected;generation=c.gen;cipher=c.p.getString("external_cipher","");iv=c.p.getString("external_iv","");api=new DirectCloudApi(provider,new JSONObject(SecureStorage.readText(c.a,SecureStorage.Kind.EXTERNAL,cipher,iv)));active.incrementAndGet();}
  boolean current(){return !closed&&c.active&&c.gen==generation&&VehicleProfiles.current(c.p,profile)&&provider.equals(OnlineSettings.source(c.p))&&device.equals(c.selected)&&device.equals(c.p.getString("cloud_device",""))&&cipher.equals(c.p.getString("external_cipher",""))&&iv.equals(c.p.getString("external_iv",""));}
  void schedule(long delay){c.ui.removeCallbacks(poll);if(current())c.ui.postDelayed(poll,Math.max(delay,DirectCloudApi.cooldown(provider)));}
- void startCommandReads(){commandReadUntil=SystemClock.elapsedRealtime()+20000;commandReads=0;commandReadRequired=true;if(!nextCommandRead(5000))next(false);}
+ void startCommandReads(){commandReadUntil=SystemClock.elapsedRealtime()+20000;commandReads=0;commandReadRequired=true;if(!nextCommandRead(1000))next(false);}
  boolean nextCommandRead(long delay){
   c.ui.removeCallbacks(commandPoll);
   long wait=Math.max(delay,DirectCloudApi.cooldown(provider));
@@ -105,7 +105,7 @@ final class ExternalCloudSession implements AutoCloseable {
   schedule("pandora".equals(provider)&&streamReady?300000:"zont".equals(provider)||"starline".equals(provider)?300000:120000);}
  void command(String id,String key){if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}busy=true;c.ui.removeCallbacks(poll);c.ui.removeCallbacks(commandPoll);commandReadUntil=0;
   CloudScreen.PendingAction pending=c.pendingAction;
-  new Thread(()->{boolean executed=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;executed=api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
+  new Thread(()->{boolean executed=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;if(pending!=null)pending.sentWall=System.currentTimeMillis();executed=api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
    final boolean confirmed=executed&&"starline".equals(provider);
    c.ui.post(()->{busy=false;if(!current())return;
     if(confirmed&&pending!=null&&c.pendingAction==pending)c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");

@@ -13,6 +13,10 @@ final class RakDashboard implements AutoCloseable {
     private volatile boolean running;
     private volatile RakApiSession session;
     private final AtomicBoolean refresh=new AtomicBoolean();
+    private volatile long fastUntil;
+    void fastReadFor(long ms){fastUntil=SystemClock.elapsedRealtime()+Math.min(20000,Math.max(0,ms));refresh();}
+    void stopFastRead(){fastUntil=0;}
+    private boolean fast(){return SystemClock.elapsedRealtime()<fastUntil;}
     RakDashboard(CloudScreen c) { this.c=c; access=new RakApiVehicle.Access(c.a,c.selected); }
     void start() {
         running = true;
@@ -57,12 +61,19 @@ final class RakDashboard implements AutoCloseable {
                         JSONObject stateReply=stateAllowed?(RakSensorCatalog.enabled(caps)?s.stateExtended():s.state()):new JSONObject();
                         JSONObject state=stateAllowed?RakApiVehicle.fields(stateReply):new JSONObject();
                         if(stateAllowed)post(caps,state,locationAllowed?cachedLocation:new JSONObject(),stateReply,s.external(),false);
-                        JSONObject location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();cachedLocation=location;
-                        requests+=(stateAllowed?1:0)+(locationAllowed?1:0);
-                        JSONObject diagnostic=RakTelemetrySummary.of(caps,state,location,stateReply);
-                        String signature=diagnostic.toString();if(!signature.equals(lastDiagnostic)){s.telemetryDiagnostic(diagnostic);lastDiagnostic=signature;}
-                        post(caps,state,location,stateReply,s.external(),true);
-                        for(int n=0;n<20&&current()&&!refresh.get();n++)Thread.sleep(250);
+                        // In the bounded command window prioritize vehicle state, not GPS.
+                        // Continue checking authorization each cycle, and keep the normal request cap.
+                        boolean fastRead=fast()&&stateAllowed;
+                        requests+=(stateAllowed?1:0);
+                        if(!fastRead){
+                            JSONObject location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();cachedLocation=location;
+                            requests+=(locationAllowed?1:0);
+                            JSONObject diagnostic=RakTelemetrySummary.of(caps,state,location,stateReply);
+                            String signature=diagnostic.toString();if(!signature.equals(lastDiagnostic)){s.telemetryDiagnostic(diagnostic);lastDiagnostic=signature;}
+                            post(caps,state,location,stateReply,s.external(),true);
+                        }
+                        if(!locationAllowed)cachedLocation=new JSONObject();
+                        for(int n=0;n<(fast()?6:20)&&current()&&!refresh.get();n++)Thread.sleep(250);
                         check();refresh.getAndSet(false);
                         caps=s.capabilities();requests++;
                     }
