@@ -149,6 +149,9 @@ def main():
     assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.5", "2.0.4", "2.0.4rc6", "2.0.4rc7"))
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
+    # A real installed widget before a profile exists cannot enqueue a provider read.
+    widget_id = int(run("bind_widget_fixture")["widget_id"])
+    assert widget_id > 0, "No system AppWidget ID allocated"
     # await_startup explicitly refuses an already-onboarded HA.
     await_startup()
     admin = create_owner()["access_token"]
@@ -225,7 +228,7 @@ def main():
     # Address checks now validate both origins. Separate the remaining suite from route admission.
     time.sleep(61)
     await_ha_ready(admin)
-    run("presentation")
+    run("presentation", widget_id=widget_id)
     assert_press_counts({}, "presentation")
     # UI probes can leave asynchronous session cleanup in progress. Drain only the
     # disposable target and wait a full gateway admission window, never retry commands.

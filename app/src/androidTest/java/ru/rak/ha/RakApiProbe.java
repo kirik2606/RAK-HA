@@ -243,6 +243,8 @@ public final class RakApiProbe extends Instrumentation {
             require("1".equals(args.getString("isolated")));
             if ("offline_visual".equals(mode)) {
                 new RakOfflineVisualProbe(this,context).run(args.getString("theme_mode","system"));
+            } else if ("bind_widget_fixture".equals(mode)) {
+                result.putInt("widget_id",RakPresentationProbe.bindWidgetFixture(context));
             } else if ("lan_permission_denied".equals(mode)) {
                 RakDiagnosticChecks.permissionDenied(context);
             } else if ("lan_permission_granted".equals(mode)) {
@@ -478,7 +480,7 @@ public final class RakApiProbe extends Instrumentation {
                 require(event(diagnosticEvents(context),"local","AUTH_PROVE","OK")&&!event(diagnosticEvents(context),"external","AUTH_CHALLENGE","START"));
                 local(RakApiProfiles.editAddresses(context,localOrigin,""));
             } else if ("presentation".equals(mode) || "restricted_presentation".equals(mode)) {
-                new RakPresentationProbe(this,context).run("restricted_presentation".equals(mode));
+                new RakPresentationProbe(this,context).run("restricted_presentation".equals(mode),Integer.parseInt(args.getString("widget_id","0")));
             } else if ("command".equals(mode)) {
                 RakApiIdentity.Profile profile = RakApiProfiles.active(context);
                 local(profile);

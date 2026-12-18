@@ -36,5 +36,13 @@ class AndroidUxAuditContract(unittest.TestCase):
         self.assertIn("append(ss.isEmpty()&&ready)", cloud)
         self.assertIn("AppPalette.statusSurface(MainActivity.PANEL,MainActivity.ACCENT,12)", cloud)
 
+    def test_stale_widget_tap_during_read_explains_and_never_retries(self):
+        widget = source("WidgetActionActivity")
+        self.assertIn("if(reading()){readBusy();return;}", widget)
+        busy = widget.split("void readBusy(){",1)[1].split("\n",1)[0]
+        self.assertIn("Дождитесь окончания и нажмите ещё раз",busy)
+        self.assertIn("finish();",busy)
+        self.assertNotIn("dispatch(",busy)
+
 if __name__ == "__main__":
     unittest.main()

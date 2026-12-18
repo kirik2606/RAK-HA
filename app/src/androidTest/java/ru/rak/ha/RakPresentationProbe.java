@@ -272,31 +272,34 @@ final class RakPresentationProbe {
         require(VehicleProfiles.ids(p).size()==count,"created profiles removed");
         };
     }
+    private static final int WIDGET_HOST_ID=0x52414B;
+    static int bindWidgetFixture(Context context){
+        require(!LegalScreen.accepted(context)&&!RakApiProfiles.configured(SecureStorage.prefs(context)),"pre-bind only on clean emulator");
+        android.appwidget.AppWidgetManager manager=android.appwidget.AppWidgetManager.getInstance(context);
+        android.appwidget.AppWidgetHost host=new android.appwidget.AppWidgetHost(context,WIDGET_HOST_ID);
+        int id=host.allocateAppWidgetId();
+        android.content.ComponentName provider=new android.content.ComponentName(context,VehicleWidgets.Large.class);
+        if(!manager.bindAppWidgetIdIfAllowed(id,provider)){host.deleteAppWidgetId(id);throw new AssertionError("bind synthetic system widget");}
+        require(WidgetBinding.owns(context,id),"system owns the pre-bound widget");
+        return id;
+    }
     /** Bound system widget -> inflated RemoteViews -> genuine PendingIntent -> cancel. No command sent. */
-    private void widgetHostCancel(MainActivity a)throws Exception {
+    private void widgetHostCancel(MainActivity a,int id)throws Exception {
         android.appwidget.AppWidgetManager manager=android.appwidget.AppWidgetManager.getInstance(a);
-        android.appwidget.AppWidgetHost host=new android.appwidget.AppWidgetHost(a,0x52414B);
+        android.appwidget.AppWidgetHost host=new android.appwidget.AppWidgetHost(a,WIDGET_HOST_ID);
         Instrumentation.ActivityMonitor monitor=instrumentation.addMonitor(WidgetActionActivity.class.getName(),null,false);
-        int[] id={android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID};
         android.appwidget.AppWidgetHostView[] hosted={null};
         try{
             ui(()->{
-                id[0]=host.allocateAppWidgetId();
                 android.content.ComponentName provider=new android.content.ComponentName(a,VehicleWidgets.Large.class);
-                require(manager.bindAppWidgetIdIfAllowed(id[0],provider),"bind synthetic system widget");
-                android.appwidget.AppWidgetProviderInfo info=manager.getAppWidgetInfo(id[0]);
-                require(info!=null&&provider.equals(info.provider)&&WidgetBinding.owns(a,id[0]),"system owns bound widget");
-                hosted[0]=host.createView(a,id[0],info);
+                android.appwidget.AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
+                require(info!=null&&provider.equals(info.provider)&&WidgetBinding.owns(a,id),"system owns bound widget");
+                require(!WidgetRead.running.get()&&!WidgetRead.queued(a),"pre-bound widget idle");
+                require(!((android.app.KeyguardManager)a.getSystemService(Context.KEYGUARD_SERVICE)).isDeviceLocked(),"disposable emulator unlocked");
+                hosted[0]=host.createView(a,id,info);
                 a.bannerHost.addView(hosted[0],new FrameLayout.LayoutParams(a.dp(260),a.dp(240)));
-            });
-            instrumentation.waitForIdleSync();
-            // The provider may enqueue its initial read when the widget is bound.
-            long settled=SystemClock.elapsedRealtime()+20000;
-            while((WidgetRead.running.get()||WidgetRead.queued(a))&&SystemClock.elapsedRealtime()<settled)Thread.sleep(100);
-            ui(()->{
-                require(!WidgetRead.running.get()&&!WidgetRead.queued(a),"new widget is idle after its initial read");
                 a.cloud.publishWidget();
-                hosted[0].updateAppWidget(VehicleWidgets.layout(a,id[0],0,260,240));
+                hosted[0].updateAppWidget(VehicleWidgets.layout(a,id,0,260,240));
                 View guard=hosted[0].findViewById(R.id.widget_guard_action),engine=hosted[0].findViewById(R.id.widget_engine_action);
                 require(guard!=null&&engine!=null&&"Автозапуск".contentEquals(engine.getContentDescription()),"hosted action label and touch target");
                 require(engine.performClick(),"real widget PendingIntent");
@@ -318,10 +321,10 @@ final class RakPresentationProbe {
             });
         }finally{
             instrumentation.removeMonitor(monitor);
-            ui(()->{if(hosted[0]!=null&&hosted[0].getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)hosted[0].getParent()).removeView(hosted[0]);if(id[0]!=android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID)host.deleteAppWidgetId(id[0]);});
+            ui(()->{if(hosted[0]!=null&&hosted[0].getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)hosted[0].getParent()).removeView(hosted[0]);host.deleteAppWidgetId(id);});
         }
     }
-    void run(boolean restricted)throws Exception {
+    void run(boolean restricted,int widgetId)throws Exception {
         // Pairing and legal acceptance have already been established by the synthetic harness.
         require(RakApiProfiles.configured(SecureStorage.prefs(context)),"paired");
         require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit(),"disable updates");
@@ -337,7 +340,7 @@ final class RakPresentationProbe {
             }
             require(ready.get(),"dashboard live");
             if(!restricted){
-                widgetHostCancel(a);ready.set(false);
+                require(widgetId!=android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID,"pre-bound system widget supplied");widgetHostCancel(a,widgetId);ready.set(false);
                 long restored=SystemClock.elapsedRealtime()+30000;
                 while(SystemClock.elapsedRealtime()<restored){ui(()->ready.set(a.cloud.ready&&a.cloud.attached&&a.resumed&&"cloud".equals(a.page)));if(ready.get())break;Thread.sleep(200);}
                 require(ready.get(),"dashboard restored after widget cancel");
