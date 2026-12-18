@@ -13,7 +13,14 @@ assert (root / "LICENSE").read_text().strip() in notices
 assert (root / "THIRD_PARTY_NOTICES.md").read_text().split("MIT License", 1)[1].strip() in notices
 gradle = (app / "build.gradle").read_text()
 version = re.search(r"versionName '([^']+)'", gradle).group(1)
-workflow = (root / ".github/workflows/build.yml").read_text()
+legacy_workflow = (root / ".github/workflows/build.yml").read_text()
+is_telemetry_review = version == "5.4.5-rc.1"
+review_workflow = (root / ".github/workflows/telemetry-review.yml").read_text() if is_telemetry_review else ""
+workflow = legacy_workflow + review_workflow
+if is_telemetry_review:
+    assert "gh release create" not in review_workflow and "contents: write" not in review_workflow
+    assert "rak-signed-telemetry-review-5.4.5-rc.1" in review_workflow
+    assert "signed-upgrade, visual-smoke" in review_workflow and "refs/heads/rc/5.4.5-rc.1" in review_workflow
 # Stable release publication remains pinned to the existing stable train;
 # the separate owner-approved Tecel RC has its own immutable prerelease tag.
 assert "v5.4.4 " in workflow and "RAK-HA-v5.4.4.apk" in workflow
@@ -319,14 +326,17 @@ with tempfile.TemporaryDirectory() as output:
 print("RAK repository consistency checks passed")
 
 # Compile in one producer job; emulators and publication consume same-run artifacts.
-for job, end in (("build", "safety-and-lint"), ("android-api-v2", "signed-upgrade"), ("signed-upgrade", "visual-smoke"), ("visual-smoke", None)):
-    body = workflow.split("\n  " + job + ":\n", 1)[1]
-    if end:
-        body = body.split("\n  " + end + ":\n", 1)[0]
-    assert "tests/gradle_ci.sh" not in body, job
-    assert "sha256sum --check SHA256SUMS" in body, job
-    assert "source-sha" in body, job
-assert "needs: [release-needed, safety-and-lint]" in workflow
+for checked_workflow, package_job, package_end in [(legacy_workflow, "build", "safety-and-lint")] + (
+    [(review_workflow, "signed-review-artifact", "safety-and-lint")] if is_telemetry_review else []
+):
+    for job, end in ((package_job, package_end), ("android-api-v2", "signed-upgrade"), ("signed-upgrade", "visual-smoke"), ("visual-smoke", None)):
+        body = checked_workflow.split("\n  " + job + ":\n", 1)[1]
+        if end:
+            body = body.split("\n  " + end + ":\n", 1)[0]
+        assert "tests/gradle_ci.sh" not in body, job
+        assert "sha256sum --check SHA256SUMS" in body, job
+        assert "source-sha" in body, job
+    assert "needs: [release-needed, safety-and-lint]" in checked_workflow
 
 # Full release gates are mandatory; no skipped-job workaround or cross-run APK reuse.
 assert "needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]" in workflow
@@ -383,10 +393,15 @@ for row in current["integration"]:
 expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
 actual_matrix = [(api, "2.0.5", revision) for api, revision in re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            revision: ([a-f0-9]{40})$", workflow)]
 candidate_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})\n            extra_candidate: true$", workflow)
-assert candidate_matrix == []
-assert "Integration 2.0.5 Stable" in workflow
+if is_telemetry_review:
+    assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix, "Telemetry review CI matrix differs from COMPATIBILITY.json"
+    assert {row["version"] for row in current["integration"]} == {"2.0.5", "2.0.6rc1"}
+    assert "RAK_SERVER_VERSION: ${{ matrix.server }}" in review_workflow
+else:
+    assert candidate_matrix == []
+    assert "Integration 2.0.5 Stable" in workflow
+    assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert "RAK_EXTRA_ACTION_CANDIDATE: '1'" in workflow
-assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert current["previous_apk"] in compatibility["releases"]
 if is_candidate:
     assert re.fullmatch(r"[a-f0-9]{40}", compatibility["releases"][current["previous_apk"]]["apk_revision"])
@@ -397,10 +412,17 @@ else:
     assert "tests/ci_upgrade_plan.py stage" in workflow
     assert "RAK_UPGRADE_BASELINES" in workflow
 if is_candidate:
-    assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
-    assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
-    assert current["rak_car"][0]["version"] == "2.0.1-rc.20"
+    if is_telemetry_review:
+        assert current["previous_apk"] == "5.4.4"
+        assert {row["version"] for row in current["rak_car"]} == {"2.0.3", "2.0.4-rc.1"}
+        assert "test_signed_upgrade.sh" in review_workflow
+        assert "bash tests/run_android_api_ci.sh" in review_workflow
+        assert "telemetry_audit" in (root / "tests/run_android_api_ci.sh").read_text()
+    else:
+        assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
+        assert "v" + version + " " in workflow and "--prerelease" in workflow
+        assert current["rak_car"][0]["version"] == "2.0.1-rc.20"
 else:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()

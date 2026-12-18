@@ -145,8 +145,8 @@ def await_ha_ready(admin):
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server in ("2.0.5", "2.0.4", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
-    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.5", "2.0.4", "2.0.4rc6", "2.0.4rc7"))
+    assert server in ("2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
+    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc6", "2.0.4rc7"))
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
     # A real installed widget before a profile exists cannot enqueue a provider read.
@@ -340,14 +340,14 @@ def main():
         fixture_path = f"/api/states/{domain}.rak_car_rak_only_{key}"
         row = expect("GET", fixture_path, 200, token=admin)
         expect("POST", fixture_path, 200, token=admin, body={"state": row["state"], "attributes": {**row["attributes"], "quality": "unverified", "last_known": False, "field_observed_at": datetime.now(timezone.utc).isoformat()}})
-    run("rak_car_fresh")
+    run("rak_car_fresh", server=server)
     subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
     # Simulate a long parked car and aged connection/command fields.
     for domain, key in (("sensor", "battery_voltage"), ("sensor", "future_metric"), ("sensor", "speed"), ("sensor", "rpm"), ("binary_sensor", "connection"), ("binary_sensor", "guard")):
         path = f"/api/states/{domain}.rak_car_rak_only_{key}"
         old = expect("GET", path, 200, token=admin)
         expect("POST", path, 200, token=admin, body={"state": old["state"], "attributes": {**old["attributes"], "quality": "stale", "last_known": True, "field_observed_at": (datetime.now(timezone.utc)-timedelta(hours=24)).isoformat()}})
-    run("rak_car_stale")
+    run("rak_car_stale", server=server)
     assert_press_counts(counts, "rak_car_read_only")
     if os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1":
         phone_car = submit(admin, menu(admin, entry_car, "phones"), {"client": proof_car["client_id"]}, OPTIONS)

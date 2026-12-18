@@ -1202,6 +1202,7 @@
     },
     "5.4.4": {
       "version_code": 142,
+      "apk_revision": "14ee7e248bd9a3d78ba779c0f83bbbbfe451a889",
       "channel": "stable",
       "integration": [
         {
@@ -1228,6 +1229,40 @@
         "version": "2.0.5",
         "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
       }
+    },
+    "5.4.5-rc.1": {
+      "version_code": 143,
+      "channel": "prerelease",
+      "previous_apk": "5.4.4",
+      "integration": [
+        {
+          "version": "2.0.5",
+          "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
+        },
+        {
+          "version": "2.0.6rc1",
+          "revision": "b9291bb7da454655e86076c01289f055b205621d"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.3",
+          "revision": "c779289545a78a7a7fca258ab38df8e3b271f9c9",
+          "verification": "Published stable source; no physical vehicle in CI."
+        },
+        {
+          "version": "2.0.4-rc.1",
+          "revision": "e8112638366e263b94d090bd50e6943cc98bc688",
+          "verification": "Published review source; release gates and offline mock vehicle only."
+        }
+      ],
+      "backward_compatibility": "New HA observations are additive. Preserve the published 5.4.4 UI and upgrade profiles, PIN, commands and direct provider routes."
     }
   }
 }

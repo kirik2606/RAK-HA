@@ -254,6 +254,8 @@ public final class RakApiProbe extends Instrumentation {
             } else if ("diagnostics".equals(mode)) {
                 RakDiagnosticChecks.run(context);
                 diagnosticUi(context);
+            } else if ("telemetry_audit".equals(mode)) {
+                DirectCloudChecks.haTelemetryChecks();
             } else if ("sensor_types".equals(mode)) {
                 RakSensorChecks.run();DirectCloudChecks.run();
             } else if ("sensor_contract".equals(mode)) {
@@ -283,7 +285,7 @@ public final class RakApiProbe extends Instrumentation {
                     session.finish();
                 }
             } else if ("rak_car_fresh".equals(mode)||"rak_car_stale".equals(mode)) {
-                new RakCarReadProbe(this,context).run("rak_car_stale".equals(mode));
+                new RakCarReadProbe(this,context).run("rak_car_stale".equals(mode),args.getString("server",""));
             } else if ("reject_old_qr".equals(mode)) {
                 boolean rejected=false;try{invitation();}catch(IllegalArgumentException expected){rejected=true;}
                 require(rejected&&!RakApiProfiles.configured(SecureStorage.prefs(context)));
@@ -618,6 +620,15 @@ public final class RakApiProbe extends Instrumentation {
                         failureCode += "_L" + frame.getLineNumber();
                         break;
                     }
+                }
+            }
+            if(failure instanceof AssertionError)for(StackTraceElement frame:failure.getStackTrace()){
+                if((DirectCloudChecks.class.getName().equals(frame.getClassName())
+                        ||RakSensorChecks.class.getName().equals(frame.getClassName())
+                        ||ProviderTransportChecks.class.getName().equals(frame.getClassName()))
+                        &&!"require".equals(frame.getMethodName())){
+                    failureCode+="_"+frame.getClassName().substring(frame.getClassName().lastIndexOf('.')+1)+"_L"+frame.getLineNumber();
+                    break;
                 }
             }
             // Include only method source lines from our own synthetic probe, including nested UI assertions.

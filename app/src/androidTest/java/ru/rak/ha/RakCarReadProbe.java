@@ -18,7 +18,7 @@ final class RakCarReadProbe {
         i.runOnMainSync(()->{try{check.run();}catch(Throwable e){error.set(e);}});
         if(error.get()!=null)throw new AssertionError("RAK Car UI",error.get());
     }
-    void run(boolean stale)throws Exception{
+    void run(boolean stale,String server)throws Exception{
         RakApiIdentity.Profile p=stale?RakApiProfiles.active(c):RakApiProfiles.pending(c);
         try(RakApiSession s=RakApiSession.connect(c,p)){
             if(!stale)RakApiProfiles.promote(c,p,s);
@@ -38,6 +38,12 @@ final class RakCarReadProbe {
                         "explicit engine state is available in extended telemetry");
                 require("off".equals(RakApiVehicle.value("engine_running",RakApiVehicle.fields(s.state()).optJSONObject("engine_running"))),
                         "explicit engine state is available in the regular telemetry read");
+            }
+            if("2.0.6rc1".equals(server)){
+                expectedStateFields += 2;
+                require("on".equals(RakApiVehicle.value("remote_start",fields.getJSONObject("remote_start"))),"separate StarLine autostart field");
+                require(Double.parseDouble(RakApiVehicle.value("fuel_percent",fields.getJSONObject("fuel_percent")))==42,"fuel percentage stays separate");
+                require("2026-01-01T00:00:00Z".equals(RakApiVehicle.measured(fields.getJSONObject("rpm"))),"separate vehicle measurement timestamp");
             }
             require(summary.getBoolean("read_available")&&summary.getInt("state_fields")==expectedStateFields,"diagnostic counters");
             s.finish();
