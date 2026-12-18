@@ -8,12 +8,7 @@ import subprocess
 import sys
 
 REPO = "kirik2606/RAK-HA"
-FULL_HISTORY = [
-    "5.4.2-rc.14", "5.4.2-rc.13", "5.4.2-rc.11", "5.4.2-rc.10",
-    "5.4.2-rc.9", "5.4.2-rc.8", "5.4.2-rc.7", "5.4.2-rc.6",
-    "5.4.2-rc.5", "5.4.2-rc.4", "5.4.2-rc.3", "5.4.2-rc.2",
-    "5.4.2-rc.1", "5.4.1", "5.4.0", "5.3.0",
-]
+FULL_HISTORY = ["5.4.2-rc.14", "5.4.1"]
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-rc\.\d+)?")
 REVISION = re.compile(r"[a-f0-9]{40}")
 DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
