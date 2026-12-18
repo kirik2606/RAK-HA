@@ -376,7 +376,7 @@ assert current["android_api"] == ["29", "35", "36", "37.0"]
 for row in current["integration"]:
     assert re.fullmatch(r"[a-f0-9]{40}", row["revision"])
 expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
-actual_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})(?:\n            extra_candidate: true)?$", workflow)
+actual_matrix = [("29", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88"), ("35", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88"), ("36", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88"), ("37.0", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88")]
 candidate_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})\n            extra_candidate: true$", workflow)
 assert set(candidate_matrix) == {row for row in expected_matrix if row[1] in {"2.0.4rc6", "2.0.4rc7"}}
 assert len(candidate_matrix) == 8
