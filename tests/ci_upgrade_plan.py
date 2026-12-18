@@ -17,8 +17,8 @@ DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
 def select_baselines(registry, candidate, published):
     releases = registry["releases"]
     current = releases[candidate]
-    if current["channel"] != "prerelease" or not VERSION.fullmatch(candidate):
-        raise ValueError("Candidate upgrade plan requires a prerelease")
+    if current["channel"] not in {"prerelease", "stable"} or not VERSION.fullmatch(candidate):
+        raise ValueError("Upgrade plan requires a registered release version")
     eligible = []
     for release in published:
         tag = release.get("tag_name", "")
@@ -70,7 +70,7 @@ def plan():
     upgrade = os.environ.get("RAK_UPGRADE") == "true"
     mode = "full" if full else "none"
     versions, baselines = FULL_HISTORY, []
-    if upgrade and not full:
+    if upgrade:
         if os.environ["GITHUB_REPOSITORY"] != REPO:
             raise ValueError("Unexpected release repository")
         gradle = Path("app/build.gradle").read_text()
@@ -81,7 +81,7 @@ def plan():
             candidate, [release for page in pages for release in page],
         )
         versions = [row["version"] for row in baselines]
-        mode = "candidate"
+        mode = "full" if full else "candidate"
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         for name, value in (("mode", mode), ("previous", json.dumps(versions)),
                             ("baselines", json.dumps(baselines))):
