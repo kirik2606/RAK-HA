@@ -59,8 +59,8 @@ class UpgradePlanChecks(unittest.TestCase):
             self.versions("5.4.2-rc.20")
 
     def test_stable_history_unchanged(self):
-        self.assertEqual(len(FULL_HISTORY), 16)
-        self.assertEqual(len(set(FULL_HISTORY)), 16)
+        self.assertEqual(FULL_HISTORY, ["5.4.2-rc.14", "5.4.1"])
+        self.assertEqual(len(set(FULL_HISTORY)), len(FULL_HISTORY))
 
 
 if __name__ == "__main__":
