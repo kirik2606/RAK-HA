@@ -62,18 +62,19 @@ final class ProfileWidgetCommand {
     }else{
      if(ExternalCloudSession.active.get()>0||TecelClient.inUse()||DirectCloudApi.cooldown(route.source)>0){message="Источник занят · повторите позже";return;}
      try(DirectCloudApi api=new DirectCloudApi(route.source,new JSONObject(route.credentials(c)))){
-      DirectCloudModel.Vehicle before=selected(api,route);String initial=WidgetExternal.observation(before,index);
+      DirectCloudModel.Vehicle before=selected(api,route);String initial=WidgetExternal.observation(before,route.source,index);
       ProfileWidgetRead.publish(c,route,ProfileWidgetRead.directSnapshot(before,route.source));
       if(!WidgetExternal.fresh(before,route.source)||!"on".equals(WidgetExternal.value(before,"connection"))||!WidgetExternal.known(initial)||!before.commands.contains(key)){message="Нет подтверждённого состояния или команда недоступна";return;}
       if(WidgetExternal.target(index,initial)){message="По данным облака уже в нужном состоянии";confirmed=true;return;}
       if(!valid.getAsBoolean()||ExternalCloudSession.active.get()>0||TecelClient.inUse())return;
       attempted=true;message="Результат неизвестен · не повторяйте команду";
+      long attemptedWall=System.currentTimeMillis();
       try{if(api.send(route.device,key)&&"starline".equals(route.source)){message="StarLine подтвердил выполнение команды";confirmed=true;return;}}catch(Exception ignored){/* no replay */}
       long limit=SystemClock.elapsedRealtime()+20000;
       while(route.current(c)&&SystemClock.elapsedRealtime()+5000<limit&&DirectCloudApi.cooldown(route.source)==0&&ExternalCloudSession.active.get()==0){
        Thread.sleep(5000);if(!route.current(c)||SystemClock.elapsedRealtime()>=limit)break;
        DirectCloudModel.Vehicle after=selected(api,route);ProfileWidgetRead.publish(c,route,ProfileWidgetRead.directSnapshot(after,route.source));
-       if(SystemClock.elapsedRealtime()<limit&&WidgetExternal.fresh(after,route.source)&&(!"pandora".equals(route.source)||after.state.optLong("provider_state_at")>before.state.optLong("provider_state_at"))&&"on".equals(WidgetExternal.value(after,"connection"))&&WidgetExternal.target(index,WidgetExternal.observation(after,index))){message="Состояние изменилось · по данным облака";confirmed=true;break;}
+       if(SystemClock.elapsedRealtime()<limit&&WidgetExternal.observedTransition(before,after,route.source,index,attemptedWall,System.currentTimeMillis())){message="Состояние изменилось · по данным облака";confirmed=true;break;}
       }
      }
     }

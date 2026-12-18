@@ -113,6 +113,36 @@ final class DirectCloudChecks {
   haTelemetryChecks();
  }
  static void haTelemetryChecks()throws Exception{
+  JSONObject online=new JSONObject().put("online",true);
+  JSONObject auto=new JSONObject().put("available",true).put("state","enabled").put("current_mode",new JSONObject().put("engine",true));
+  JSONObject zontRaw=new JSONObject().put("id",12).put("devtype","ZTC-700").put("io",new JSONObject().put("auto-ignition",auto).put("engine-state",false));
+  DirectCloudModel.Vehicle zontQueued=DirectCloudModel.zont(zontRaw,online);
+  require(Boolean.TRUE.equals(zontQueued.state.opt("remote_start"))&&Boolean.FALSE.equals(zontQueued.state.opt("engine_running")));
+  String zont=DirectCloudModel.ZONT,pandora=DirectCloudModel.PANDORA,starline=DirectCloudModel.STARLINE;
+  if(!"off".equals(WidgetExternal.observation(zontQueued,zont,2)))throw new AssertionError("ZONT cloud mode alone must not count as engine running");
+  auto.put("state","disabled");
+  DirectCloudModel.Vehicle zontIdle=DirectCloudModel.zont(zontRaw,online);
+  zontRaw.getJSONObject("io").put("engine-state",true);
+  auto.put("state","enabled");
+  DirectCloudModel.Vehicle zontRunning=DirectCloudModel.zont(zontRaw,online);
+  require(!WidgetExternal.observedTransition(zontIdle,zontQueued,zont,2,1000,2000));
+  require(WidgetExternal.observedTransition(zontIdle,zontRunning,zont,2,1000,2000));
+  require(!WidgetExternal.observedTransition(zontIdle,zontRunning,zont,2,1000,1000));
+  require(!WidgetExternal.observedTransition(zontIdle,DirectCloudModel.zont(zontRaw,new JSONObject().put("online",false)),zont,2,1000,2000));
+  // These two normalized fields carry different facts under StarLine.
+  JSONObject rawStar=new JSONObject().put("device_id",12).put("status",1)
+      .put("functions",new org.json.JSONArray().put("state")).put("car_state",new JSONObject().put("r_start",true));
+  DirectCloudModel.Vehicle starStarted=DirectCloudModel.starline(rawStar,true);
+  require("on".equals(WidgetExternal.observation(starStarted,starline,2))&&"unknown".equals(WidgetExternal.engine(starStarted)));
+
+  JSONObject pRaw=new JSONObject().put("id",12).put("type","alarm");
+  JSONObject pOld=new JSONObject().put("online",1).put("bit_state_1","0").put("state_utc",1000);
+  DirectCloudModel.Vehicle pBefore=DirectCloudModel.pandora(pRaw,pOld);
+  DirectCloudModel.Vehicle pMixed=DirectCloudModel.pandora(pRaw,new JSONObject().put("online",1).put("bit_state_1","4").put("state_utc",1100));
+  pMixed.state.put("provider_field_at",new JSONObject().put("bit_state_1",1000000));
+  require(!WidgetExternal.observedTransition(pBefore,pMixed,pandora,2,1050000,1101000));
+  pMixed.state.getJSONObject("provider_field_at").put("bit_state_1",1100000);
+  require(WidgetExternal.observedTransition(pBefore,pMixed,pandora,2,1050000,1101000));
   JSONObject plain=new JSONObject();
   JSONObject rpm=new JSONObject().put("value",0).put("quality","unverified").put("ha_observed_at","2026-01-01T10:00:00Z");
   JSONObject engine=new JSONObject().put("value",true).put("quality","unverified").put("ha_observed_at","2026-01-01T10:00:02Z");
