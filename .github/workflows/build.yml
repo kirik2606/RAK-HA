@@ -15,7 +15,7 @@ permissions:
 concurrency:
   group: rak-ci-${{ github.ref }}
   # Superseded candidate pushes are stale; stable release runs remain protected.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev/5.4.2-stable-candidate-fast-actions') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/dev/5.4.2-stable-candidate-fast-actions' || github.ref == 'refs/heads/rc/5.4.2')) }}
 jobs:
   release-needed:
     runs-on: ubuntu-latest
