@@ -648,7 +648,7 @@ assert "startCommandReads();" in external_live and "commandReads>=3" in external
 assert "cachedLocation" in (java/"RakDashboard.java").read_text()
 
 cloud_screen = (java / "CloudScreen.java").read_text()
-assert 'LinkStatus.cloudLabel(sourceName,dotColor)+(direct?"":(" · "+(backupRoute?"удалённо":"локально")))' in cloud_screen
+assert 'LinkStatus.cloudLabel(sourceName,dotColor)+(direct||dotColor!=LinkStatus.ONLINE?"":(" · "+(backupRoute?"удалённо":"локально"))))' in cloud_screen
 widgets = (java / "VehicleWidgets.java").read_text()
 assert 'v.setTextViewText(BUTTON_LABELS[group],pending?"Ожидание…":label);' in widgets
 
