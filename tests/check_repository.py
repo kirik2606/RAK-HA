@@ -368,6 +368,10 @@ is_candidate = "-rc." in version
 current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
+if not is_candidate:
+    assert current["stable_integration"]["version"] == "2.0.1"
+    assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
+    assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
 for row in current["integration"]:
     assert re.fullmatch(r"[a-f0-9]{40}", row["revision"])
