@@ -720,6 +720,10 @@ jobs:
             cp "$RUNNER_TEMP/rak-build/upgrade/previous.apk" "$RUNNER_TEMP/rak-previous.apk"
             (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous.sha256)
             cmp "$RUNNER_TEMP/rak-build/upgrade/previous.apk" "$RUNNER_TEMP/rak-previous.apk"
+          elif [ "${{ matrix.previous }}" = '5.4.1' ] || [ "${{ matrix.previous }}" = '5.4.2-rc.20' ]; then
+            cp "$RUNNER_TEMP/rak-build/upgrade/previous-${{ matrix.previous }}.apk" "$RUNNER_TEMP/rak-previous.apk"
+            (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check "previous-${{ matrix.previous }}.sha256")
+            cmp "$RUNNER_TEMP/rak-build/upgrade/previous-${{ matrix.previous }}.apk" "$RUNNER_TEMP/rak-previous.apk"
           else
             cp "$RUNNER_TEMP/rak-build/upgrade/previous-current.apk" "$RUNNER_TEMP/rak-previous.apk"
             (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check previous-current.sha256)
