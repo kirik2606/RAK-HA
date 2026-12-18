@@ -83,6 +83,23 @@ final class RakOfflineVisualProbe {
                 require("cloud".equals(a.page)&&a.cloud.diagram!=null&&a.cloud.actions!=null);
                 require(a.serviceButton!=null&&a.serviceButton.getVisibility()==View.VISIBLE);
                 require(a.scenarioButton!=null&&a.scenarioButton.getVisibility()==View.GONE);
+                require(a.cloud.connectionHelp.getVisibility()==View.GONE);
+                require(a.navigation!=null);
+                for(android.widget.Button tab:a.navigation.items){
+                    require(tab.getHeight()>=a.navigation.minimumItemHeight(tab));
+                    require(tab.getLayout()!=null&&tab.getLayout().getEllipsisCount(tab.getLayout().getLineCount()-1)==0);
+                }
+                for(int raw:palette.light?MainActivity.LIGHT_ACCENTS:MainActivity.DARK_ACCENTS){
+                    int accent=AppPalette.accessibleAccent(raw,palette.light,palette.bg,palette.panel);
+                    require(MainActivity.contrast(accent,AppPalette.statusSurface(palette.panel,accent,14))>=4.5);
+                }
+                CloudScreen empty=new CloudScreen(a);empty.data=a.vertical();empty.renderDashboard();
+                View emptyMessage=empty.data.getChildAt(empty.data.getChildCount()-1);
+                require(emptyMessage instanceof android.widget.TextView&&"Ожидание параметров автомобиля…".contentEquals(((android.widget.TextView)emptyMessage).getText()));
+                empty.renderDashboard();require(empty.data.getChildAt(empty.data.getChildCount()-1)==emptyMessage);
+                empty.ready=true;empty.renderDashboard();
+                View readyEmpty=empty.data.getChildAt(empty.data.getChildCount()-1);
+                require(readyEmpty instanceof android.widget.TextView&&"Нет доступных параметров".contentEquals(((android.widget.TextView)readyEmpty).getText()));
             });
             instrumentation.waitForIdleSync();
             ui("additional-button-editor",()->{

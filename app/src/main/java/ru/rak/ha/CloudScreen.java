@@ -139,13 +139,18 @@ final class CloudScreen {
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"Закрыть","Открыть","Автозапуск","Отменить запуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
  android.widget.ProgressBar connectionProgress;
+ Button connectionHelp;
+ int statusPaletteTone,statusDotColor;
  void show(){
   if(a.demo())DemoSession.load(this);
   if(!a.haConfigured()){a.settings();return;}if(a.gate!=null&&a.gate.locked)return;
   a.base("cloud","Автомобиль","");attached=true;all=true;
-  name=a.screenTitle;status=a.screenSubtitle;if(!a.demo()&&!VehicleProfiles.drafting(p)){name.setFocusable(true);name.setOnClickListener(v->VehicleProfiles.choose(a));name.setCompoundDrawablesWithIntrinsicBounds(0,0,R.drawable.ic_chevron_down,0);}
+  name=a.screenTitle;status=a.screenSubtitle;statusPaletteTone=0;statusDotColor=0;status.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));status.setCompoundDrawablePadding(a.dp(6));if(!a.demo()&&!VehicleProfiles.drafting(p)){name.setFocusable(true);name.setOnClickListener(v->VehicleProfiles.choose(a));name.setCompoundDrawablesWithIntrinsicBounds(0,0,R.drawable.ic_chevron_down,0);}
   boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();panes.onRefresh=()->manualUpdate();LinearLayout left=panes.controls,right=panes.sensors;if(a.demo())a.demoCard(left);if(VehicleProfiles.drafting(p)){draftFinish=a.button("Завершить подключение",true);draftFinish.setEnabled(false);left.addView(draftFinish);draftFinish.setOnClickListener(v->{if(ready&&!selected.isEmpty()&&devices.containsKey(selected))VehicleProfiles.finishDraft(a);});Button cancel=a.button("Отменить добавление",false);left.addView(cancel);cancel.setOnClickListener(v->a.handleInternalBack());}else draftFinish=null;
   connectionProgress=new android.widget.ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);connectionProgress.setIndeterminate(true);connectionProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));connectionProgress.setVisibility(View.GONE);left.addView(connectionProgress,new LinearLayout.LayoutParams(-1,a.dp(4)));
+  connectionHelp=a.button("Восстановить связь",false);connectionHelp.setVisibility(View.GONE);
+  LinearLayout.LayoutParams helpParams=new LinearLayout.LayoutParams(-1,-2);helpParams.bottomMargin=a.dp(DesignTokens.GAP);
+  left.addView(connectionHelp,helpParams);connectionHelp.setOnClickListener(v->showConnectionRecovery());
   hero=new SwipeCard(a,delta->{metricsPage=!metricsPage;updateHeroDots();});hero.setBackground(a.panel(MainActivity.PANEL,DesignTokens.HERO));hero.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));left.addView(hero,new LinearLayout.LayoutParams(-1,-2));
   heroCar=a.vertical();hero.addView(heroCar);
   diagram=new VehicleDiagram(a);diagram.reserveMetricSpace=true;carMetricHold=new MetricHold((v,x,y)->{VehicleDiagram d=(VehicleDiagram)v;int hit=d.metricAt(x,y);return hit>=0?hit:HistoryScreen.allowed(this)&&d.bodyAt(x,y)?4:-1;},i->{if(i<4)pickSlot(true,i);},i->openSlotHistory(true,i));diagram.setOnTouchListener(carMetricHold);diagram.setOnLongClickListener(v->{pickCarSlot();return true;});heroCar.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(180)));left.addOnLayoutChangeListener((view,ll,tt,rr,bb,ol,ot,orr,ob)->{int width=rr-ll;if(width<=0||diagram==null||!attached||view!=panes.controls)return;int target=Math.max(a.dp(150),Math.min(a.dp(280),(int)(width*.68f)));int windowHeight=panes.getHeight();if(windowHeight>0)target=Math.min(target,Math.max(a.dp(110),(int)(windowHeight*.56f)));if(diagram.getLayoutParams().height!=target){diagram.getLayoutParams().height=target;diagram.requestLayout();}if(rr-ll!=orr-ol)queue();});
@@ -667,6 +672,19 @@ final class CloudScreen {
   String shown=summary.isEmpty()?note:note.isEmpty()?summary:summary+" · "+note;doorSummary.setText(shown);doorSummary.setVisibility(shown.isEmpty()?View.GONE:View.VISIBLE);doorSummary.setTextColor(!note.isEmpty()?neutral:open.isEmpty()?(known==6?good:neutral):amber);
  }
  Button draftFinish;
+ String connectionIssue="";
+ void showConnectionRecovery(){
+  if(!attached||!a.resumed||a.gate.locked||a.demo()||connectionIssue.isEmpty())return;
+  String profile=VehicleProfiles.token(p);
+  UiDialog sheet=new UiDialog(a).setTitle("Связь с автомобилем").setMessage(connectionIssue).setNegativeButton("Закрыть",null);
+  if(!manualRefresh)sheet.setPositiveButton("Обновить данные",(d,k)->{if(VehicleProfiles.current(p,profile)&&attached)manualUpdate();});
+  Button settings=null;
+  if(!VehicleProfiles.drafting(p)){settings=a.button("Настройки подключения",false);sheet.setView(settings);}
+  Dialog dialog=sheet.show();
+  if(settings!=null)settings.setOnClickListener(v->{if(!VehicleProfiles.current(p,profile)||!OnlineSettings.canSwitch(a))return;
+   dialog.dismiss();OnlineSettings.show(a);a.settingsTrail.addLast("cloud");
+  });
+ }
  void render(){
   if(!attached||data==null||actions==null)return;
   if(a.extraActionsButton!=null)a.extraActionsButton.setVisibility(ExtraVehicleActions.editorAvailable(this)?View.VISIBLE:View.GONE);
@@ -678,14 +696,22 @@ final class CloudScreen {
   int dotColor=cloudHeader?LinkStatus.cloudColor(sourceReady(),connecting):LinkStatus.color(ready,connecting,initialData,!direct||tecelFresh(),connection);
   String sourceName=direct?OnlineSettings.label(OnlineSettings.source(p)):"HA";
   String link=cloudHeader?LinkStatus.cloudLabel(sourceName,dotColor)+(direct||dotColor!=LinkStatus.ONLINE?"":(" · "+(backupRoute?"удалённо":"локально"))):ready?("on".equals(connection)?"На связи":"off".equals(connection)?"Авто офлайн":"Связь не подтверждена"):message;
-  if(cloudHeader&&dotColor==LinkStatus.OFFLINE&&!message.isEmpty())status.setTooltipText(message);else status.setTooltipText(null);
-  if(ready&&!a.demo()&&!direct&&!RakApiVehicle.available(rakCaps,"vehicle_data_available"))link="Нет доступа к данным автомобиля";
+  boolean noData=ready&&!a.demo()&&!direct&&!RakApiVehicle.available(rakCaps,"vehicle_data_available");
+  if(noData)link="Нет доступа к данным автомобиля";
+  boolean lanMissing=!a.demo()&&!direct&&!ready&&RakLanPermission.missing(a);
+  connectionIssue=a.demo()?"":noData?"Попросите администратора Home Assistant выдать этому телефону доступ к данным автомобиля.":lanMissing
+      ?"Разрешите RAK HA доступ к локальной сети в настройках подключения."
+      :dotColor==LinkStatus.OFFLINE?ready?link:(message.isEmpty()?link:message):"";
+  connectionHelp.setVisibility(connectionIssue.isEmpty()?View.GONE:View.VISIBLE);
   long shownTime=last>0?last:snapshot.time;String time="";
   if(shownTime>0){java.text.SimpleDateFormat day=new java.text.SimpleDateFormat("yyyyMMdd",Locale.ROOT);boolean today=day.format(new Date(shownTime)).equals(day.format(new Date()));time=new java.text.SimpleDateFormat(today?"HH:mm":"dd.MM.yyyy HH:mm",Locale.getDefault()).format(new Date(shownTime));}
-  status.setText(a.demo()?"Деморежим · имитация данных":link+(time.isEmpty()?"":" · "+time)+(!direct&&!ready&&RakLanPermission.missing(a)?" · нет доступа к локальной сети":""));
-  int statusTone=ready&&dotColor==LinkStatus.ONLINE?MainActivity.ACCENT:MainActivity.MUTED;if(!a.demo()&&!direct&&RakLanPermission.missing(a)&&!ready)statusTone=MainActivity.WARN;status.setTextColor(statusTone);status.setBackground(a.panel(AppPalette.statusSurface(MainActivity.BG,statusTone),DesignTokens.CARD));status.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
+  String statusText=a.demo()?"Деморежим · имитация данных":link+(time.isEmpty()?"":" · "+time)+(lanMissing?" · нет доступа к локальной сети":"");
+  if(!statusText.contentEquals(status.getText())){status.setText(statusText);status.setContentDescription(statusText);}
+  int statusTone=ready&&dotColor==LinkStatus.ONLINE?MainActivity.ACCENT:MainActivity.MUTED;if(lanMissing)statusTone=MainActivity.WARN;
+  if(statusPaletteTone!=statusTone){statusPaletteTone=statusTone;status.setTextColor(statusTone);status.setBackground(a.panel(AppPalette.statusSurface(MainActivity.BG,statusTone),DesignTokens.CARD));}
   if(connectionProgress!=null)connectionProgress.setVisibility(!a.demo()&&dotColor==LinkStatus.CONNECTING?View.VISIBLE:View.GONE);
-  GradientDrawable dot=new GradientDrawable();dot.setShape(GradientDrawable.OVAL);dot.setColor(dotColor);dot.setBounds(0,0,a.dp(8),a.dp(8));status.setCompoundDrawables(dot,null,null,null);status.setCompoundDrawablePadding(a.dp(6));status.setContentDescription(status.getText());
+  if(statusDotColor!=dotColor){statusDotColor=dotColor;GradientDrawable dot=new GradientDrawable();dot.setShape(GradientDrawable.OVAL);dot.setColor(dotColor);dot.setBounds(0,0,a.dp(8),a.dp(8));status.setCompoundDrawables(dot,null,null,null);}
+
 
 
   renderVehicleStatus();
@@ -700,7 +726,7 @@ final class CloudScreen {
    android.graphics.drawable.Drawable icon=b.getCompoundDrawables()[1];if(icon!=null)icon.setTint(k<0?MainActivity.MUTED:MainActivity.ACCENT);if(enabled&&k>=0){int tone=MainActivity.ACCENT;android.graphics.drawable.GradientDrawable surface=a.panel(DesignTokens.tint(MainActivity.PANEL,tone,12),DesignTokens.BUTTON);surface.setStroke(a.dp(1),DesignTokens.tint(MainActivity.BORDER,tone,30));b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(a.ripple()),surface,null));}
    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN));row.addView(b,lp);int previous=n==0?animatedEngine:animatedGuard;if((startup==null||startup.disposed)&&previous>=0&&k>=0&&previous!=k&&enabled&&(n!=completionGroup||SystemClock.uptimeMillis()-completionAt>=HoldButton.COMPLETION_MS))MotionUi.state(b);if(n==0)animatedEngine=k;else animatedGuard=k;
    HoldButton tile=(HoldButton)b;if(k<0)tile.configure(false,()->{},()->{});else tile.configure(hold,()->invoke(KEYS[k],LABELS[k],false,group,k),()->invoke(KEYS[k],LABELS[k],true,group,k));
-   if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f);tile.setText(waitingLabel(waiting));tile.setTextColor(MainActivity.ACCENT);tile.setContentDescription(waitingLabel(waiting)+" Ожидаем изменения состояния автомобиля");GradientDrawable surface=a.panel(DesignTokens.tint(MainActivity.PANEL,MainActivity.ACCENT,12),DesignTokens.BUTTON);surface.setStroke(a.dp(1),MainActivity.ACCENT);tile.setBackground(surface);tile.showCommandWaiting(waitingSince>0?waitingSince:SystemClock.uptimeMillis());}
+   if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f);tile.setText(waitingLabel(waiting));tile.setTextColor(MainActivity.ACCENT);tile.setContentDescription(waitingLabel(waiting)+" Ожидаем изменения состояния автомобиля");GradientDrawable surface=a.panel(AppPalette.statusSurface(MainActivity.PANEL,MainActivity.ACCENT,12),DesignTokens.BUTTON);surface.setStroke(a.dp(1),MainActivity.ACCENT);tile.setBackground(surface);tile.showCommandWaiting(waitingSince>0?waitingSince:SystemClock.uptimeMillis());}
    else if(waitingGroup<0&&group==completionGroup)tile.showCommandCompletion(completionAt);
   }
   ExtraVehicleActions.render(this,actions,hold);
@@ -804,8 +830,8 @@ final class CloudScreen {
  void renderDashboard(){
   ArrayList<JSONObject> ss=new ArrayList<>();for(JSONObject e:displayEntities())if(dashboardSensor(e)&&!hiddenRakSensor(e))ss.add(e);
   Collections.sort(ss,(x,y)->{String[] mx=metric(x),my=metric(y);int ix=mx==null?999:Arrays.asList(METRICS).indexOf(mx),iy=my==null?999:Arrays.asList(METRICS).indexOf(my);int order=Integer.compare(ix,iy);return order!=0?order:x.optString("entity_id").compareTo(y.optString("entity_id"));});
-  boolean stale=false;for(JSONObject e:ss){String id=e.optString("entity_id");if(showAgeWarning(id)&&displayState(id)!=null&&valid(displayState(id).optString("state",""))){stale=true;break;}}int columns=metricColumns(data);StringBuilder layout=new StringBuilder(metricScope()).append(columns).append("|").append(mapCoordinates()!=null).append("|").append(HistoryScreen.sensorAllowed(this));for(JSONObject e:ss)layout.append("|").append(e.optString("entity_id"));
-  if(layout.toString().equals(dashboardLayout)&&!ss.isEmpty()&&dashboardAge!=null){dashboardAge.setVisibility(stale?View.VISIBLE:View.GONE);for(JSONObject e:ss){String id=e.optString("entity_id");TextView val=dashboardRows.get(id);if(val==null)continue;String[] m=metric(e);JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=showAgeWarning(id)||"—".equals(value);if(!value.contentEquals(val.getText()))val.setText(value);val.setTextColor(muted?MainActivity.MUTED:MainActivity.TEXT);dashboardIcons.get(id).setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);TextView title=dashboardLabels.get(id);String label=dashboardLabel(e,s,m);if(!label.contentEquals(title.getText()))title.setText(label);animateMetric(val,"all:"+id,muted);}return;}
+  boolean stale=false;for(JSONObject e:ss){String id=e.optString("entity_id");if(showAgeWarning(id)&&displayState(id)!=null&&valid(displayState(id).optString("state",""))){stale=true;break;}}int columns=metricColumns(data);StringBuilder layout=new StringBuilder(metricScope()).append(columns).append("|").append(mapCoordinates()!=null).append("|").append(HistoryScreen.sensorAllowed(this)).append("|").append(sensorInventoryPresentation()).append("|").append(VehicleProfiles.drafting(p)).append("|").append(selected.isEmpty()).append("|").append(ss.isEmpty()&&ready);for(JSONObject e:ss)layout.append("|").append(e.optString("entity_id"));
+  if(layout.toString().equals(dashboardLayout)&&dashboardAge!=null){dashboardAge.setVisibility(stale?View.VISIBLE:View.GONE);for(JSONObject e:ss){String id=e.optString("entity_id");TextView val=dashboardRows.get(id);if(val==null)continue;String[] m=metric(e);JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=showAgeWarning(id)||"—".equals(value);if(!value.contentEquals(val.getText()))val.setText(value);val.setTextColor(muted?MainActivity.MUTED:MainActivity.TEXT);dashboardIcons.get(id).setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);TextView title=dashboardLabels.get(id);String label=dashboardLabel(e,s,m);if(!label.contentEquals(title.getText()))title.setText(label);animateMetric(val,"all:"+id,muted);}return;}
   dashboardLayout=layout.toString();android.transition.TransitionManager.endTransitions(data);data.removeAllViews();dashboardRows.clear();dashboardLabels.clear();dashboardIcons.clear();dashboardHeaders.clear();dashboardGroups.clear();dashboardAge=a.text("Последние показания",13,MainActivity.MUTED);data.addView(dashboardAge);dashboardAge.setVisibility(stale&&!ss.isEmpty()?View.VISIBLE:View.GONE);
   if(sensorInventoryPresentation()){Button visibility=a.button("Настроить датчики",false);LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(-1,-2);vp.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP));data.addView(visibility,vp);visibility.setOnClickListener(v->sensorVisibility());}
   if(!selected.isEmpty()&&!VehicleProfiles.drafting(p)){Button custom=a.button("Пользовательские датчики",false);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP));data.addView(custom,cp);custom.setOnClickListener(v->CustomSensorScreen.show(this));}

@@ -16,9 +16,14 @@ version = re.search(r"versionName '([^']+)'", gradle).group(1)
 workflow = (root / ".github/workflows/build.yml").read_text()
 # Stable release publication remains pinned to the existing stable train;
 # the separate owner-approved Tecel RC has its own immutable prerelease tag.
-assert "v5.4.3 " in workflow and "RAK-HA-v5.4.3.apk" in workflow
+assert "v5.4.4 " in workflow and "RAK-HA-v5.4.4.apk" in workflow
 assert "v" + version + " " in workflow
 assert "RAK-HA-v" + version + ".apk" in workflow
+# Parse the exact signed-upgrade staging block; a duplicated shell fragment must fail even without Gradle.
+import subprocess
+staging=workflow.split("- name: Package signed-upgrade inputs only when required",1)[1].split("        run: |\n",1)[1].split("\n      - ",1)[0]
+assert 'python3 tests/ci_upgrade_plan.py stage' in staging and 'sha256sum probe-unsigned.apk source-sha previous-*.apk previous-*.sha256' in staging
+subprocess.run(["bash","-n"],input=staging,text=True,check=True)
 assert "com.microsoft.signalr:signalr:11.0.1" in gradle
 tecel = (java / "TecelClient.java").read_text()
 assert "HubConnectionBuilder.create(HUB)" in tecel
@@ -197,7 +202,7 @@ assert "SmsSenderName.same(n,smsDraftNumber)" in main
 rail = main[main.index("if(rail){LinearLayout body="):main.index("bannerHost=new FrameLayout", main.index("if(rail){LinearLayout body="))]
 assert rail.index("body.addView(contentHost") < rail.index("body.addView(nav,np)")
 assert "np.leftMargin=dp(12)" in rail and "np.rightMargin" not in rail
-assert "dp(68),-2" in rail and "shell.addView(nav,np)" in rail and "np.topMargin=dp(8)" in rail
+assert "nav.preferredWidth(),-2" in rail and "nav.preferredHeight()" in rail and "shell.addView(nav,np)" in rail and "np.topMargin=dp(8)" in rail
 # Visual-only command waiting and neutral completion.
 hold_button = (java / "HoldButton.java").read_text()
 assert "SPIN_MS=1000, STRIPE_MS=1500, COMPLETION_MS=1000" in hold_button
@@ -552,8 +557,8 @@ assert "Циклическая зависимость" in custom and "Нет ч�
 assert '"custom_sensors:"' in vehicles and '"sensor_precision:"' in vehicles
 assert "SensorPrecisionSettings" in cloud and "SensorPrecisionSettings" in widgets and "SensorPrecisionSettings" in history
 assert "SensorCalculationChecks" in workflow
-assert "gh release create v5.4.3 " in workflow and "--latest=true" in workflow
-assert 'git/ref/heads/rc/5.4.3' in workflow and 'test "$(gh api' in workflow
+assert "gh release create v5.4.4 " in workflow and "--latest=true" in workflow
+assert 'git/ref/heads/rc/5.4.4' in workflow and 'test "$(gh api' in workflow
 assert "sync-main-5-4-2:" not in workflow  # historical one-off synchronization only
 
 # Tested Tecel maintainer guidance: ordinary mobile subscription and stable IDs.

@@ -1197,6 +1197,36 @@
       "stable_integration": {
         "version": "2.0.5",
         "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
+      },
+      "apk_revision": "4df40da34624804803a0c1af72020b0cc13e778f"
+    },
+    "5.4.4": {
+      "version_code": 142,
+      "channel": "stable",
+      "integration": [
+        {
+          "version": "2.0.5",
+          "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.3",
+      "backward_compatibility": "Android UI-only release: same HA API v2, server pins, profiles, commands and signing policy.",
+      "rak_car": [
+        {
+          "version": "2.0.3",
+          "revision": "c779289545a78a7a7fca258ab38df8e3b271f9c9",
+          "verification": "Published source release; no live vehicle exercised in CI."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.5",
+        "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
       }
     }
   }

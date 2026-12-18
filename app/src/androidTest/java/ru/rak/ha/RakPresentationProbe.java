@@ -278,6 +278,17 @@ final class RakPresentationProbe {
             ui(()->{
                 CloudScreen c=a.cloud;
                 require(c.diagram!=null&&c.actions!=null,"native dashboard");
+                require(c.connectionHelp.getVisibility()==View.GONE,"healthy connection has no repair prompt");
+                org.json.JSONObject caps=c.rakCaps;
+                try{
+                    c.rakCaps=new org.json.JSONObject();c.render();
+                    require(c.connectionHelp.getVisibility()==View.VISIBLE,"dashboard gives a recovery path without data permission");
+                    require(c.connectionHelp.performClick(),"open connection help");
+                    android.app.Dialog recovery=activeDialog(a);
+                    require(findButton(recovery.getWindow().getDecorView(),"Обновить данные")!=null,"connection help offers read-only refresh");
+                    require(findButton(recovery.getWindow().getDecorView(),"Настройки подключения")!=null,"connection help offers settings");
+                    recovery.dismiss();
+                }finally{c.rakCaps=caps;c.render();}
                 // A cached cold-start path must still attach the branded cover.
                 require(c.hasDisplayCache(),"startup cache exists");
                 c.stopStartup();c.startupSeen=false;c.startStartup();
