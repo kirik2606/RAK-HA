@@ -139,7 +139,7 @@ public final class ProfileWidgetRead extends Worker {
       for(String[] m:TecelModel.BINARY)if(observed.containsKey(m[0]))out.values.put(m[0],TecelModel.binary(m[0],TecelModel.value(raw,m[1])));
       for(String[] m:TecelModel.SENSORS)if(observed.containsKey(m[0])){out.values.put(m[0],TecelModel.sensorValue(raw,m[0],m[1]));out.units.put(m[0],m[2]);}
       out.guardAt=observed.getOrDefault("guard",0L);out.rpmAt=observed.getOrDefault("rpm",0L);out.connectionAt=observed.getOrDefault("connection",0L);
-      String evidence=VehicleSafety.engineField(out.rpmAt,observed.getOrDefault("engine_running",0L));
+      String evidence=VehicleSafety.engineField(out.rpmAt,observed.getOrDefault("engine_running",0L),out.values.get("engine_running"));
       out.engine=VehicleSafety.engineState(VehicleSafety.commandValue(evidence,out.values.getOrDefault(evidence,"unknown")));
       out.sessionIndependent=true;out.stale=false;
       result.set(out);if(tecel.watchConfirmed&&out.guardAt>0&&observed.getOrDefault(evidence,0L)>0)done.countDown();

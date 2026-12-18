@@ -124,8 +124,8 @@ jobs:
             sleep 10
           done
           test "$(gh api "repos/kirik2606/RAK-HA-Integration/commits/v$server_version" --jq .sha)" = "$server_sha"
-          test "$(gh api "repos/kirik2606/RAK-Car-Integration/commits/v2.0.2" --jq .sha)" = "a5bea4c21a392772bc396aa6e05a65418a861976"
-          gh api "repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.2" | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
+          test "$(gh api "repos/kirik2606/RAK-Car-Integration/commits/v2.0.3" --jq .sha)" = "c779289545a78a7a7fca258ab38df8e3b271f9c9"
+          gh api "repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.3" | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_car.zip")' >/dev/null
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/5.4.3" --jq .object.sha)" = "$GITHUB_SHA"
           gh api "repos/kirik2606/RAK-HA-Integration/releases/tags/v$server_version" | jq -e --arg asset "rak_ha-$server_version.zip" '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == $asset)' >/dev/null
           gh release create v5.4.3 RAK-HA-v5.4.3.apk RAK-HA-v5.4.3-licenses.md RAK-HA-v5.4.3-sbom.json --title 'RAK HA v5.4.3' --notes-file docs/RELEASE_5.4.3.md --target "$GITHUB_SHA" --latest=true

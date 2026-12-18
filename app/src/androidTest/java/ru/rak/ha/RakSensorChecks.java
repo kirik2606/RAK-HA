@@ -179,6 +179,9 @@ final class RakSensorChecks {
         require("1".equals(RakApiVehicle.commandValue("engine_running",started)));
         require("0".equals(RakApiVehicle.value("rpm",oldRpm)));
         require("rpm".equals(RakApiVehicle.engineField(caps,new JSONObject().put("rpm",oldRpm))));
+        JSONObject sameTimeRpm=field(850,"unverified","RPM").put("ha_observed_at","2026-01-01T10:00:15Z");
+        JSONObject ambiguous=field(JSONObject.NULL,"unknown",JSONObject.NULL).put("ha_observed_at","2026-01-01T10:00:15Z");
+        require("rpm".equals(RakApiVehicle.engineField(caps,new JSONObject().put("rpm",sameTimeRpm).put("engine_running",ambiguous))));
         require("-8".equals(RakApiVehicle.value("outside_temperature",field(-8,"unverified","°C"))));
         require("Off".equals(RakApiVehicle.value("driver_seat_heating",field("Off","unverified",JSONObject.NULL))));
         require("unknown".equals(RakApiVehicle.value("driver_seat_heating",field(false,"valid",JSONObject.NULL))));

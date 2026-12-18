@@ -31,7 +31,15 @@ final class RakCarReadProbe {
             require("on".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection"))),"known connection retained");
             require(RakSensorCatalog.parse(reply).stream().anyMatch(x->x.id.equals("sensor.rak_extra_future_metric")&&Double.parseDouble(x.value)==42),"live dynamic catalog");
             JSONObject summary=RakTelemetrySummary.of(caps,fields,new JSONObject(),reply);
-            require(summary.getBoolean("read_available")&&summary.getInt("state_fields")==34,"diagnostic counters");
+            int expectedStateFields=34;
+            if(fields.has("engine_running")){
+                expectedStateFields++;
+                require("off".equals(RakApiVehicle.value("engine_running",fields.getJSONObject("engine_running"))),
+                        "explicit engine state is available in extended telemetry");
+                require("off".equals(RakApiVehicle.value("engine_running",RakApiVehicle.fields(s.state()).optJSONObject("engine_running"))),
+                        "explicit engine state is available in the regular telemetry read");
+            }
+            require(summary.getBoolean("read_available")&&summary.getInt("state_fields")==expectedStateFields,"diagnostic counters");
             s.finish();
         }
         require(AppUpdates.prefs(c).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit(),"disable updates");

@@ -11,8 +11,10 @@ public final class SafetyChecks {
   expect("on".equals(VehicleSafety.tecelEngine("EngineStarted")),"confirmed engine enum");
   expect("off".equals(VehicleSafety.tecelEngine("EngineOffNoKey")),"confirmed stop enum");
   expect("unknown".equals(VehicleSafety.tecelEngine("ACC")),"ignition alone is not engine state");
-  expect("engine_running".equals(VehicleSafety.engineField(1000,2000)),"partial engine event wins over old RPM");
-  expect("rpm".equals(VehicleSafety.engineField(3000,2000)),"newer RPM wins");
+  expect("engine_running".equals(VehicleSafety.engineField(1000,2000,"on")),"partial engine event wins over old RPM");
+  expect("rpm".equals(VehicleSafety.engineField(3000,2000,"on")),"newer RPM wins");
+  expect("rpm".equals(VehicleSafety.engineField(2000,2000,"unknown")),"ambiguous ignition cannot mask RPM in the same packet");
+  expect("engine_running".equals(VehicleSafety.engineField(2000,2000,"on")),"explicit engine state wins when both observations arrive together");
   expect("1".equals(VehicleSafety.commandValue("engine_running","on")),"explicit engine observation for comparator");
   expect(VehicleSafety.rpm("0")==0,"engine off");
   expect(VehicleSafety.rpm("800")==1,"engine on");

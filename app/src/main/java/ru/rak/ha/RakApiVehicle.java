@@ -66,7 +66,8 @@ final class RakApiVehicle {
         return Double.isFinite(n) ? v.toString() : "unknown";
     }
     static String engineField(JSONObject caps,JSONObject fields){
-        return available(caps,"tecel_session_independent")?VehicleSafety.engineField(observed(fields.optJSONObject("rpm")),observed(fields.optJSONObject("engine_running"))):"rpm";
+        JSONObject engine=fields.optJSONObject("engine_running");
+        return engine==null||!available(caps,"tecel_session_independent")?"rpm":VehicleSafety.engineField(observed(fields.optJSONObject("rpm")),observed(engine),value("engine_running",engine));
     }
     static String commandValue(String field,JSONObject data){return VehicleSafety.commandValue(field,value(field,data));}
     static String unit(JSONObject field) {

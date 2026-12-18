@@ -83,7 +83,7 @@ final class CloudScreen {
  String tecelEngineField(boolean display){
   String rpm=OnlineSettings.direct(p)?tecelId("sensor",selected,"rpm"):RakApiVehicle.id("rpm"),engine=OnlineSettings.direct(p)?tecelId("binary_sensor",selected,"engine_running"):RakApiVehicle.id("engine_running");
   JSONObject r=display?displayState(rpm):states.get(rpm),e=display?displayState(engine):states.get(engine);
-  return VehicleSafety.engineField(r==null?"":r.optString("last_updated"),e==null?"":e.optString("last_updated"));
+  return VehicleSafety.engineField(r==null?"":r.optString("last_updated"),e==null?"":e.optString("last_updated"),e==null?"":e.optString("state"));
  }
  String tecelEngineValue(){String field=tecelEngineField(false);return VehicleSafety.commandValue(field,stateOf("rpm".equals(field)?"sensor":"binary_sensor",field));}
  String confirmationEntity(String key){if(ExtraVehicleActions.known(key))return "";String sensor=key.startsWith("guard_")?"guard":engineEvidence(),domain="rpm".equals(sensor)?"sensor":"binary_sensor";String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+sensor)||id.endsWith("_"+sensor))){if(found!=null)return "";found=id;}}return found==null?"":found;}
@@ -656,7 +656,7 @@ final class CloudScreen {
   for(int i=0;i<keys.length;i++){doors[i]=displayValue("binary_sensor",keys[i]);doorOld[i]=diagramFieldOld("binary_sensor",keys[i],doors[i]);if("on".equals(doors[i])){open.add(labels[i]);known++;doorsCached|=doorOld[i];}else if("off".equals(doors[i])){known++;doorsCached|=doorOld[i];}}
   String engine="";int engineState=-1;boolean engineOld=true;
   int rev=VehicleSafety.rpm(rpm);if(rev>=0){engineState=rev;engine=rev>0?"Заведён":"Заглушён";engineOld=diagramFieldOld("sensor","rpm",rpm);}
-  if(independentTecel()&&"engine_running".equals(tecelEngineField(true))){String running=displayValue("binary_sensor","engine_running");engineState="on".equals(running)?1:"off".equals(running)?0:-1;engine=engineState==1?"Заведён":engineState==0?"Заглушён":"";engineOld=diagramFieldOld("binary_sensor","engine_running",running);}
+  if((independentTecel()||!OnlineSettings.direct(p)&&states.containsKey(RakApiVehicle.id("engine_running")))&&"engine_running".equals(tecelEngineField(true))){String running=displayValue("binary_sensor","engine_running");engineState="on".equals(running)?1:"off".equals(running)?0:-1;engine=engineState==1?"Заведён":engineState==0?"Заглушён":"";engineOld=diagramFieldOld("binary_sensor","engine_running",running);}
    if(OnlineSettings.external(p)&&!a.demo()){String id=tecelId("binary_sensor",selected,"engine_running");JSONObject s=displayState(id);String running=s==null?"":s.optString("state","");if("on".equals(running)||"off".equals(running)){boolean old=diagramFieldOld("binary_sensor","engine_running",running);if(engineState<0||engineOld&&!old){engineState="on".equals(running)?1:0;engine=engineState==1?"Заведён":"Заглушён";engineOld=old;}}}
   if(engineState<0){if("on".equals(ignition)){engineState=2;engine="Зажигание вкл.";}else if("off".equals(ignition)){engineState=3;engine="Зажигание выкл.";}engineOld=diagramFieldOld("binary_sensor","ignition",ignition);}
   diagram.updateFields(doors,offline,doorOld,lock,lockOld,guard,guardOld,engineState,engineOld,engine);renderCarMetrics();
