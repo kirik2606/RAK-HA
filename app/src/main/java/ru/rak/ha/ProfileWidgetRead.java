@@ -100,7 +100,7 @@ public final class ProfileWidgetRead extends Worker {
   DataSnapshot out=new DataSnapshot();
   for(String k:VehicleWidgets.KEYS){JSONObject field=fields.optJSONObject(k);out.values.put(k,RakApiVehicle.value(k,field));out.units.put(k,RakApiVehicle.unit(field));}
   for(String key:WidgetCommand.KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key)))out.commands.add(key);
-  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
+  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");if(out.sessionIndependent){String field=RakApiVehicle.engineField(caps,fields);out.engine=VehicleSafety.engineState(RakApiVehicle.commandValue(field,fields.optJSONObject(field)));}out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
  }
  static DataSnapshot directSnapshot(DirectCloudModel.Vehicle v,String source){
   DataSnapshot out=new DataSnapshot();long now=System.currentTimeMillis();
@@ -139,8 +139,10 @@ public final class ProfileWidgetRead extends Worker {
       for(String[] m:TecelModel.BINARY)if(observed.containsKey(m[0]))out.values.put(m[0],TecelModel.binary(m[0],TecelModel.value(raw,m[1])));
       for(String[] m:TecelModel.SENSORS)if(observed.containsKey(m[0])){out.values.put(m[0],TecelModel.sensorValue(raw,m[0],m[1]));out.units.put(m[0],m[2]);}
       out.guardAt=observed.getOrDefault("guard",0L);out.rpmAt=observed.getOrDefault("rpm",0L);out.connectionAt=observed.getOrDefault("connection",0L);
+      String evidence=VehicleSafety.engineField(out.rpmAt,observed.getOrDefault("engine_running",0L));
+      out.engine=VehicleSafety.engineState(VehicleSafety.commandValue(evidence,out.values.getOrDefault(evidence,"unknown")));
       out.sessionIndependent=true;out.stale=false;
-      result.set(out);if(tecel.watchConfirmed&&out.guardAt>0&&out.rpmAt>0)done.countDown();
+      result.set(out);if(tecel.watchConfirmed&&out.guardAt>0&&observed.getOrDefault(evidence,0L)>0)done.countDown();
      }catch(Exception e){done.countDown();}
     }
     @Override public void completion(int id,boolean ok){}

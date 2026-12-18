@@ -302,7 +302,7 @@ final class RakPresentationProbe {
                 if(c.entities.containsKey(RakApiVehicle.id("serial_no"))&&!restricted){
                     c.p.edit().putBoolean(c.visibilityPref()+":hide_missing",false).commit();
                     c.renderDashboard();
-                    for(String key:RakApiVehicle.STATE){String id=RakApiVehicle.id(key);require(c.dashboardRows.containsKey(id)==SensorVisibility.defaultVisible(id),"default state row "+key);}
+                    for(String key:RakApiVehicle.STATE){String id=RakApiVehicle.id(key);require(c.dashboardRows.containsKey(id)==(c.entities.containsKey(id)&&SensorVisibility.defaultVisible(id)),"default state row "+key);}
                     for(String key:RakApiVehicle.LOCATION){String id=RakApiVehicle.id(key);require(c.dashboardRows.containsKey(id)==SensorVisibility.defaultVisible(id),"default location row "+key);}
                     require(c.dashboardRows.containsKey(RakApiVehicle.id("latitude"))&&c.dashboardRows.containsKey(RakApiVehicle.id("longitude")),"coordinates visible by default");
                     require(!c.dashboardRows.containsKey(RakApiVehicle.id("driver_seat_heating")),"comfort disabled by default");
@@ -378,7 +378,7 @@ final class RakPresentationProbe {
                             RakCommandJob job=new RakCommandJob(c,"autolaunch_on",2,manual);
                             c.rakCommand=job;c.beginAction(job.key);c.pendingAction.rakManualSession=manual;c.render();
                             require(c.pendingAction!=null&&WidgetCommand.appCommand.get(),"command waiting lock");
-                            require(VehicleProfiles.current(a.prefs,c.commandFeedback().getString("profile","")),"profile-bound command feedback");
+                            require(!a.getSharedPreferences("command_feedback",0).contains("profile"),"no persistent command feedback");
                             require(!c.usableCommand(2)&&!c.usableCommand(0),"both command groups locked");
                             LinearLayout buttons=(LinearLayout)c.actions.getChildAt(0);
                             require(buttons.getChildCount()==2&&!buttons.getChildAt(0).isEnabled()&&!buttons.getChildAt(1).isEnabled(),"both actual buttons disabled");
@@ -394,22 +394,26 @@ final class RakPresentationProbe {
                                 require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"target observation success");
                                 a.dismissBanner();c.states.put(rpm,saved);
                             }else{
-                                c.actionTimeout.run();
+                                c.expireAction(c.pendingAction.deadline-1);
+                                require(c.pendingAction!=null&&a.actionBanner==null,"no premature timeout warning");
+                                c.expireAction(c.pendingAction.deadline);
                                 require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"one terminal timeout warning");
                                 Object finalBanner=a.actionBanner;c.actionTimeout.run();
                                 require(a.actionBanner==finalBanner,"no duplicate timeout warning");a.dismissBanner();
                             }
                             c.render();
                             require(c.completionGroup==0&&c.completionAt>0&&c.usableCommand(2),"completion animation and restored button");
-                            require(!c.commandFeedback().contains("profile"),"terminal outcome consumes receipt");
+                            require(!a.getSharedPreferences("command_feedback",0).contains("profile"),"no receipt after result");
                         }
                         RakCommandJob denied=new RakCommandJob(c,"autolaunch_on",2,true);
                         c.rakCommand=denied;c.beginAction(denied.key);c.pendingAction.rakManualSession=true;
                         denied.status="blocked";denied.mayHaveExecuted=true;
                         c.rakCommandFinished(denied,"Команда заблокирована сервером");
                         require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"explicit rejection ends waiting once");
-                        Object deniedBanner=a.actionBanner;c.actionTimeout.run();require(a.actionBanner==deniedBanner,"no timeout after rejection");
-                    }finally{c.states.put(rpm,saved);c.clearAction();c.forgetCommandFeedback();a.dismissBanner();}
+                        Object deniedBanner=a.actionBanner;c.actionTimeout.run();require(a.actionBanner==deniedBanner,"no timeout after rejection");a.dismissBanner();
+                        c.beginAction("autolaunch_on");long interruptedDeadline=c.pendingAction.deadline;c.clearAction();
+                        c.expireAction(interruptedDeadline+300000);require(a.actionBanner==null,"interrupted action never replays a warning on return");
+                    }finally{c.states.put(rpm,saved);c.clearAction();a.dismissBanner();}
                 }
                 // Shared spacing remains part of the current dynamic scenario UI.
                 LinearLayout spacing=a.vertical();

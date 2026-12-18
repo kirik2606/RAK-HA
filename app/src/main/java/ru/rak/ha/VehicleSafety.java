@@ -3,6 +3,14 @@ package ru.rak.ha;
 /** Known observations persist within the source session; receipt times are not physical freshness. */
 final class VehicleSafety {
  static String guard(String value){return "SafeGuardOn".equals(value)?"on":"SafeGuardOff".equals(value)?"off":"unknown";}
+ // An observed explicit engine state is distinct from ignition-on and from numerical RPM.
+ static String tecelEngine(String value){return "EngineStarted".equals(value)?"on":"EngineOffNoKey".equals(value)||"EngineOff".equals(value)?"off":"unknown";}
+ static String engineField(long rpmAt,long engineAt){return engineAt>0&&engineAt>=rpmAt?"engine_running":"rpm";}
+ static long observedMillis(String stamp){try{return java.time.Instant.parse(stamp).toEpochMilli();}catch(RuntimeException invalid){return 0;}}
+ static String engineField(String rpmAt,String engineAt){try{java.time.Instant engine=java.time.Instant.parse(engineAt);try{return engine.compareTo(java.time.Instant.parse(rpmAt))>=0?"engine_running":"rpm";}catch(RuntimeException missing){return "engine_running";}}catch(RuntimeException missing){return "rpm";}}
+ static String engineState(String commandValue){int v=rpm(commandValue);return v<0?"unknown":v>0?"on":"off";}
+ // Only for the existing command-state comparator. Never publish these as RPM.
+ static String commandValue(String field,String value){return !"engine_running".equals(field)?value:"on".equals(value)?"1":"off".equals(value)?"0":"unknown";}
  static boolean critical(String key){return "guard".equals(key)||"rpm".equals(key)||"connection".equals(key);}
  static boolean fresh(long at,long now){return at>0&&now>=at;}
  static long wallTime(long at,long elapsed,long wall){return fresh(at,elapsed)&&wall>elapsed-at?wall-(elapsed-at):0;}

@@ -40,7 +40,7 @@ final class ProfileWidgetCommand {
       JSONObject caps=session.capabilities();String verb=RakApiVehicle.action(key);
       if(!RakApiVehicle.available(caps,"vehicle_data_available")){ProfileWidgetRead.invalidateTelemetry(c,route);message="Доступ к данным отозван";return;}if(!RakApiVehicle.permittedCommand(caps,verb)){ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(RakApiVehicle.fields(session.state()),caps));message="Команда недоступна";return;}
       JSONObject fields=RakApiVehicle.fields(session.state());ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(fields,caps));
-      String field=index<2?"guard":"rpm",value=RakApiVehicle.value(field,fields.optJSONObject(field));
+      String field=index<2?"guard":RakApiVehicle.engineField(caps,fields),value=RakApiVehicle.commandValue(field,fields.optJSONObject(field));
       boolean explicit=RakApiVehicle.explicitManualAction(caps,verb);
       if(!explicit&&(!"on".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection")))||!WidgetCommand.known(index,value))){message="Нет подтверждённого состояния HA";return;}
       if(WidgetCommand.target(index,value)){message="По данным HA уже в нужном состоянии";confirmed=true;return;}
@@ -52,7 +52,7 @@ final class ProfileWidgetCommand {
        if("unknown".equals(status)&&response.has("attempt_id")&&valid.getAsBoolean()){try{status=session.commandStatus(verb,response.getString("attempt_id")).optString("status");}catch(Exception ignored){}}
        if("blocked".equals(status)){message="Команда отклонена";return;}
        message="Выполнение не подтверждено";
-       confirmed=WidgetCommand.observeHa(session,key,field,fields.optJSONObject(field),
+       confirmed=WidgetCommand.observeHa(session,key,field,fields.optJSONObject(field),caps,
          ()->foreground.getAsBoolean()&&bound(c,id,route)&&!SecureStorage.deviceLocked(c)&&LegalScreen.accepted(settings)&&verifier.equals(settings.getString("app_pin_mac",""))&&ticket.equals(cache.getString("command_ticket",""))&&settings.getLong(BARRIER,0)==until,
          after->ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(after,caps)));
        if(confirmed)message=RakCommandObservation.label(key)+" · по данным HA";

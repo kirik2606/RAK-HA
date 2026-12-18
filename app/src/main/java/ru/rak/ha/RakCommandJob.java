@@ -38,7 +38,8 @@ final class RakCommandJob implements AutoCloseable {
             else{
             fields=RakApiVehicle.fields(s.state());
             String guard=RakApiVehicle.value("guard",fields.optJSONObject("guard"));
-            int rpm=VehicleSafety.rpm(RakApiVehicle.value("rpm",fields.optJSONObject("rpm")));
+            String engine=RakApiVehicle.engineField(caps,fields);
+            int rpm=VehicleSafety.rpm(RakApiVehicle.commandValue(engine,fields.optJSONObject(engine)));
             int actual=expected<2?("on".equals(guard)?1:"off".equals(guard)?0:-1):rpm<0?-1:rpm>0?3:2;
             String connection=RakApiVehicle.value("connection",fields.optJSONObject("connection"));
             // Explicit dialog action only; no inferred toggle, no widget or automatic retry.
@@ -52,7 +53,7 @@ final class RakCommandJob implements AutoCloseable {
             if(!valid())return;
             RakApiSession.Offer offer=s.prepareConfirmedCommand(action,true);
             if(!valid())return;
-            if(!extra)baseline=RakApiVehicle.observed(fields.optJSONObject(expected<2?"guard":"rpm"));
+            if(!extra)baseline=RakApiVehicle.observed(fields.optJSONObject(expected<2?"guard":RakApiVehicle.engineField(caps,fields)));
             executing=true;mayHaveExecuted=true;status="unknown";
             // Start the read-only dashboard observation while the single command is in flight.
             c.ui.post(()->{if(c.rakCommand==this&&c.pendingAction!=null&&valid()&&c.rakLive!=null)c.startBurst();});

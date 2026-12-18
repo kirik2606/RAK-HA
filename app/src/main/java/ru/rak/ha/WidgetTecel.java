@@ -89,7 +89,8 @@ final class WidgetTecel implements TecelClient.Listener {
   SharedPreferences.Editor units=cache.edit();
   for(String[] m:TecelModel.SENSORS)if("battery_voltage".equals(m[0])||"rpm".equals(m[0])||"speed".equals(m[0])||"temperature".equals(m[0]))units.putString("unit_"+m[0],m[2]);
   units.putBoolean("tecel_session_independent",true).apply();
-  VehicleWidgets.publish(c,device,values,false,System.currentTimeMillis(),ids,criticalTimes());
+  String evidence=VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"));
+  VehicleWidgets.publish(c,device,values,false,System.currentTimeMillis(),ids,criticalTimes(),VehicleSafety.engineState(VehicleSafety.commandValue(evidence,value(evidence))));
  }
  @Override public void event(String id,JSONObject patch){
   if(finished||!device.equals(id))return;
@@ -103,7 +104,8 @@ final class WidgetTecel implements TecelClient.Listener {
   received=true;publish();
   String connection=value("connection");
   if(grant==null){
-   if("off".equals(connection)||"on".equals(connection)&&WidgetCommand.known(0,value("guard"))&&WidgetCommand.known(2,value("rpm")))finish(null,true);
+   String evidence=VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"));
+   if("off".equals(connection)||"on".equals(connection)&&WidgetCommand.known(0,value("guard"))&&WidgetCommand.known(2,VehicleSafety.commandValue(evidence,value(evidence))))finish(null,true);
    return;
   }
   if(attempted){checkObservation();return;}
@@ -113,15 +115,15 @@ final class WidgetTecel implements TecelClient.Listener {
  boolean acknowledged;long sentAt;
  void checkObservation(){
   if(!acknowledged||finished||!attempted)return;
-  int i=WidgetCommand.index(grant.action);String sensor=i<2?"guard":"rpm";
-  if(fieldAt(sensor)>sentAt&&WidgetCommand.target(i,value(sensor)))
+  int i=WidgetCommand.index(grant.action);String sensor=i<2?"guard":VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"));
+  if(fieldAt(sensor)>sentAt&&WidgetCommand.target(i,VehicleSafety.commandValue(sensor,value(sensor))))
    finish("Состояние получено · по данным Tecel",true);
  }
  void trySend(){
   if(finished||attempted||grant==null||client==null||!client.watchConfirmed)return;
   if(!authorized()){finish("Команда отменена до отправки",false);return;}
   int i=WidgetCommand.index(grant.action);if(i<0){finish("Команда недоступна",false);return;}
-  String key=WidgetCommand.KEYS[i];
+  String key=WidgetCommand.KEYS[i];String evidence=i<2?"guard":VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"));if(WidgetCommand.target(i,VehicleSafety.commandValue(evidence,value(evidence)))){finish("По показаниям Tecel уже в нужном состоянии",true);return;}
   if(!client.confirmedCommandAvailable(device,key)){finish("Tecel не разрешает команду",false);return;}
   synchronized(WidgetCommand.lock){
    if(ticket!=WidgetCommand.generation||!authorized()){finish("Команда отменена до отправки",false);return;}

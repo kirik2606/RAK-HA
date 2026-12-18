@@ -1167,6 +1167,36 @@
       "stable_integration": {
         "version": "2.0.4",
         "revision": "694c23eb0d7262e7864d2702afc0e78dc067f1c6"
+      },
+      "apk_revision": "a1cc1ee55040a2ca8c07ad7b2b036b8024488883"
+    },
+    "5.4.3": {
+      "version_code": 141,
+      "channel": "stable",
+      "integration": [
+        {
+          "version": "2.0.5",
+          "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2",
+      "backward_compatibility": "Optional independent engine evidence; if absent, existing RPM behavior is retained. New UI timeout is ephemeral. Exact synthetic CI and signed upgrade required before publishing.",
+      "rak_car": [
+        {
+          "version": "2.0.2",
+          "revision": "a5bea4c21a392772bc396aa6e05a65418a861976",
+          "verification": "Published source release; no live vehicle exercised in CI."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.5",
+        "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
       }
     }
   }

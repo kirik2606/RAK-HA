@@ -12,13 +12,13 @@ import java.util.Set;
 /** Only logical v1 fields cross the wire. Presentation IDs are local, not HA entity IDs. */
 final class RakApiVehicle {
     static final String[] STATE = {"speed","rpm","battery_voltage","fuel_level","temperature","outside_temperature",
-            "engine_temperature","odometer","gsm_level","ignition","connection","guard","alarm","driver_door",
+            "engine_temperature","odometer","gsm_level","ignition","engine_running","connection","guard","alarm","driver_door",
             "front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake",
             "serial_no","last_update","last_device_exchange_time","sim_vendor","sim_balance",
             "driver_seat_heating","front_pass_seat_heating","rear_left_seat_heating","rear_right_seat_heating",
             "front_window_heating","rear_window_heating","mirror_heating","wheel_heating"};
     static final String[] LOCATION = {"latitude","longitude","gps","gnss_speed","altitude","satellites","azimuth"};
-    private static final Set<String> BINARY = new HashSet<>(Arrays.asList("ignition","connection","guard","alarm",
+    private static final Set<String> BINARY = new HashSet<>(Arrays.asList("ignition","engine_running","connection","guard","alarm",
             "driver_door","front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake","gps"));
     private static final Set<String> TEXT = new HashSet<>(Arrays.asList("serial_no","sim_vendor",
             "driver_seat_heating","front_pass_seat_heating","rear_left_seat_heating","rear_right_seat_heating",
@@ -65,6 +65,10 @@ final class RakApiVehicle {
         double n = ((Number)v).doubleValue();
         return Double.isFinite(n) ? v.toString() : "unknown";
     }
+    static String engineField(JSONObject caps,JSONObject fields){
+        return available(caps,"tecel_session_independent")?VehicleSafety.engineField(observed(fields.optJSONObject("rpm")),observed(fields.optJSONObject("engine_running"))):"rpm";
+    }
+    static String commandValue(String field,JSONObject data){return VehicleSafety.commandValue(field,value(field,data));}
     static String unit(JSONObject field) {
         Object unit = field == null ? null : field.opt("unit");
         return unit instanceof String ? (String)unit : "";

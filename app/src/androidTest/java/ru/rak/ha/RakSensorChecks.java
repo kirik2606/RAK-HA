@@ -13,7 +13,7 @@ final class RakSensorChecks {
     }
     static void server(android.content.Context c,String expectedServer)throws Exception{
         try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
-            require("2.0.4".equals(expectedServer)||"2.0.4rc5".equals(expectedServer)||"2.0.4rc6".equals(expectedServer)||"2.0.4rc7".equals(expectedServer));
+            require("2.0.5".equals(expectedServer)||"2.0.4".equals(expectedServer)||"2.0.4rc5".equals(expectedServer)||"2.0.4rc6".equals(expectedServer)||"2.0.4rc7".equals(expectedServer));
             boolean extended=RakSensorCatalog.enabled(s.capabilities());
             require(extended);
             JSONObject payload=extended?s.stateExtended():s.state();
@@ -160,8 +160,8 @@ final class RakSensorChecks {
         require(StartupCover.canClose(120,true,true,false));
         require(!StartupCover.canClose(5999,false,false,true));
         require(StartupCover.canClose(6000,false,false,true));
-        require(RakApiVehicle.STATE.length==34&&RakApiVehicle.LOCATION.length==7);
-        HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==41);
+        require(RakApiVehicle.STATE.length==35&&RakApiVehicle.LOCATION.length==7);
+        HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==42);
         for(String key:fields){
             require(RakApiVehicle.field(RakApiVehicle.id(key)).equals(key));
             Object sample=RakApiVehicle.textField(key)?(RakApiVehicle.timeField(key)?"2026-01-01T10:00:00+00:00":"0001"):RakApiVehicle.numberField(key)?(Object)0:(Object)false;
@@ -171,6 +171,14 @@ final class RakSensorChecks {
             require("unknown".equals(RakApiVehicle.value(key,null)));
             require("unknown".equals(RakApiVehicle.value(key,field(JSONObject.NULL,"valid",JSONObject.NULL))));
         }
+        JSONObject caps=new JSONObject().put("tecel_session_independent",true);
+        JSONObject oldRpm=field(0,"unverified","RPM");
+        JSONObject started=field(true,"unverified",JSONObject.NULL).put("ha_observed_at","2026-01-01T10:00:15Z");
+        JSONObject partial=new JSONObject().put("rpm",oldRpm).put("engine_running",started);
+        require("engine_running".equals(RakApiVehicle.engineField(caps,partial)));
+        require("1".equals(RakApiVehicle.commandValue("engine_running",started)));
+        require("0".equals(RakApiVehicle.value("rpm",oldRpm)));
+        require("rpm".equals(RakApiVehicle.engineField(caps,new JSONObject().put("rpm",oldRpm))));
         require("-8".equals(RakApiVehicle.value("outside_temperature",field(-8,"unverified","°C"))));
         require("Off".equals(RakApiVehicle.value("driver_seat_heating",field("Off","unverified",JSONObject.NULL))));
         require("unknown".equals(RakApiVehicle.value("driver_seat_heating",field(false,"valid",JSONObject.NULL))));

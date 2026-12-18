@@ -16,7 +16,7 @@ version = re.search(r"versionName '([^']+)'", gradle).group(1)
 workflow = (root / ".github/workflows/build.yml").read_text()
 # Stable release publication remains pinned to the existing stable train;
 # the separate owner-approved Tecel RC has its own immutable prerelease tag.
-assert "v5.4.2 " in workflow and "RAK-HA-v5.4.2.apk" in workflow
+assert "v5.4.3 " in workflow and "RAK-HA-v5.4.3.apk" in workflow
 assert "v" + version + " " in workflow
 assert "RAK-HA-v" + version + ".apk" in workflow
 assert "com.microsoft.signalr:signalr:11.0.1" in gradle
@@ -208,13 +208,13 @@ assert "if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f)" in clo
 assert "tile.showCommandWaiting(" in cloud and "tile.showCommandCompletion(completionAt)" in cloud
 assert "pendingAction=null;if(old!=null){finishWaitingVisual(old.key)" in cloud
 assert "final Runnable actionTimeout=this::onActionTimeout;" in cloud
-timeout_body = cloud.split("void onActionTimeout(){",1)[1].split("\n",1)[0]
+timeout_body = cloud.split("void expireAction(long now){",1)[1].split("\n",1)[0]
 assert "if(rakCommand!=null)rakCommand.close();" in timeout_body
 assert "clearAction();" in timeout_body and timeout_body.index("rakCommand.close()") < timeout_body.index("clearAction()")
 assert 'if(pendingAction==null)return;' in timeout_body
-assert 'forgetCommandFeedback();clearAction();' in timeout_body
+assert 'pendingAction.deadline-now' in timeout_body and 'remaining>0' in timeout_body
 assert 'a.banner("Выполнение не подтверждено"' in timeout_body
-assert "void endAction(boolean success,String title,String detail){if(pendingAction==null)return;forgetCommandFeedback();clearAction();if(active&&a.resumed&&!a.gate.locked)a.banner(title,detail,success);}" in cloud
+assert "void endAction(boolean success,String title,String detail){if(pendingAction==null)return;" in cloud and "a.banner(title,detail,success)" in cloud
 assert "ui.postDelayed(demoWaitEnd,1400)" in cloud and "void detach(){resetWaitingVisual();" in cloud
 assert "void pause(){resetWaitingVisual();" in cloud
 # Fixed semantic status colors and direct, factual progress.
@@ -369,17 +369,17 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == "2.0.4"
+    assert current["stable_integration"]["version"] == "2.0.5"
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
 for row in current["integration"]:
     assert re.fullmatch(r"[a-f0-9]{40}", row["revision"])
 expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
-actual_matrix = [(api, "2.0.4", revision) for api, revision in re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            revision: ([a-f0-9]{40})$", workflow)]
+actual_matrix = [(api, "2.0.5", revision) for api, revision in re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            revision: ([a-f0-9]{40})$", workflow)]
 candidate_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})\n            extra_candidate: true$", workflow)
 assert candidate_matrix == []
-assert "Integration 2.0.4 Stable" in workflow
+assert "Integration 2.0.5 Stable" in workflow
 assert "RAK_EXTRA_ACTION_CANDIDATE: '1'" in workflow
 assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert current["previous_apk"] in compatibility["releases"]
@@ -594,12 +594,12 @@ ha_finished=cloud.split("void rakCommandFinished(",1)[1].split("void resetSource
 assert "a.notice(result)" not in ha_finished
 assert 'endAction(false,"Команда не выполнена",result)' in ha_finished
 assert "actionTimeout.run();return;" in ha_finished
-assert "forgetCommandFeedback()" in timeout_body
+assert "forgetCommandFeedback" not in cloud
 
 # RC9: one notification per ready version and one form error.
 assert "last_notified_ready_version" in updates
 assert "stopWaiting(msg,true,true);a.notice(msg)" not in external_settings
-assert "showInterruptedFeedback()" in cloud and "rememberCommandFeedback()" in cloud
+assert "showInterruptedFeedback" not in cloud and "rememberCommandFeedback" not in cloud and "command_feedback" not in cloud
 assert "Стоп означает отмену автозапуска" not in cloud
 
 # RC9: widgets share the same observed-state confirmation, no intermediate acceptance.
@@ -649,7 +649,7 @@ assert 'external.manualRefresh()' in cloud
 
 # RC13: command reads are bounded and never repeat vehicle control.
 assert "rakLive!=null)startBurst()" in cloud
-assert "source.refreshAfterCommand(selected)" in cloud
+assert "source.refreshAfterCommand(device)" in cloud and "pendingAction==awaiting" not in cloud
 assert "startCommandReads();" in external_live and "commandReads>=3" in external_live
 assert "cachedLocation" in (java/"RakDashboard.java").read_text()
 

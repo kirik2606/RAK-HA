@@ -9,7 +9,7 @@ final class TecelModel {
   {"battery_voltage","accum_voltage","V"},{"fuel_level","fuel_level",""},{"temperature","inside_temp","°C"},{"outside_temperature","outside_temp","°C"},{"engine_temperature","engine_temp","°C"},{"speed","speed","km/h"},{"rpm","rpm","RPM"},{"odometer","route","km"},{"gsm_level","gsm_level","%"},{"sim_vendor","sim_1_vendor",""},{"sim_balance","balance.value",""},
   {"driver_seat_heating","driver_seat_heating_state",""},{"front_pass_seat_heating","front_pass_seat_heating_state",""},{"rear_left_seat_heating","rear_left_seat_heating_state",""},{"rear_right_seat_heating","rear_right_seat_heating_state",""},{"front_window_heating","front_window_heating_state",""},{"rear_window_heating","rear_window_heating_state",""},{"mirror_heating","mirror_heating_state",""},{"wheel_heating","wheel_heating_state",""}
  };
- static final String[][] BINARY={{"driver_door","driver_door"},{"front_pass_door","front_pass_door"},{"rear_left_door","rear_left_door"},{"rear_right_door","rear_right_door"},{"trunk","trunk"},{"hood","hood"},{"central_lock","central_lock"},{"connection","connection_state"},{"guard","guard"},{"alarm","alarm"},{"ignition","ignition_switch"},{"parking_brake","parking_brake"},{"gps","geo.gps_state"}};
+ static final String[][] BINARY={{"driver_door","driver_door"},{"front_pass_door","front_pass_door"},{"rear_left_door","rear_left_door"},{"rear_right_door","rear_right_door"},{"trunk","trunk"},{"hood","hood"},{"central_lock","central_lock"},{"connection","connection_state"},{"guard","guard"},{"alarm","alarm"},{"ignition","ignition_switch"},{"engine_running","ignition_switch"},{"parking_brake","parking_brake"},{"gps","geo.gps_state"}};
  static final Set<String> MERGE_OBJECTS=new HashSet<>(Arrays.asList("geo","geo_ext","balance","balance_sim2"));
  static Object raw(JSONObject data,String path){Object v=data;for(String key:path.split("\\.")){if(!(v instanceof JSONObject))return null;v=((JSONObject)v).opt(key);}return v==JSONObject.NULL?null:v;}
  /** Missing nested key is not a new observation. Explicit null/replacement of its parent is. */
@@ -31,6 +31,7 @@ final class TecelModel {
   switch(key){case "connection":return "Connected".equals(value)?"on":Arrays.asList("Disconnected","ConnectFailed","WaitingForConnect").contains(value)?"off":"unknown";
    case "guard":return VehicleSafety.guard(value);
    case "alarm":return "Off".equals(value)?"off":"on";
+   case "engine_running":return VehicleSafety.tecelEngine(value);
    case "ignition":return "EngineOffNoKey".equals(value)||"EngineOff".equals(value)?"off":"on";
    case "parking_brake":return "On".equals(value)?"on":"Off".equals(value)?"off":"unknown";
    case "gps":return "Actual".equals(value)?"on":"NotActual".equals(value)||"Invalid".equals(value)?"off":"unknown";
