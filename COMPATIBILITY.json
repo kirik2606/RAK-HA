@@ -1146,6 +1146,14 @@
         {
           "version": "2.0.1",
           "revision": "a37a468e91040d02d48f2a2a76bb7d8b20018e88"
+        },
+        {
+          "version": "2.0.4rc6",
+          "revision": "304c5f64613ff6e981e94839b1d0e2b5944febd6"
+        },
+        {
+          "version": "2.0.4rc7",
+          "revision": "fe8b598587e57fdaced4ed767039a06297ec7ca7"
         }
       ],
       "android_api": [
