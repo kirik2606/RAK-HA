@@ -116,9 +116,10 @@ jobs:
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/5.4.2" --jq .object.sha)" = "$GITHUB_SHA"
           # Only publish the APK for the already published, exact tested server commit.
-          server_sha="$(jq -er '.releases["5.4.2"].integration[0].revision' COMPATIBILITY.json)"
-          test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.1 --jq .sha)" = "$server_sha"
-          gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.1 | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_ha-2.0.1.zip")' >/dev/null
+          server_version="$(jq -er '.releases["5.4.2"].stable_integration.version' COMPATIBILITY.json)"
+          server_sha="$(jq -er '.releases["5.4.2"].stable_integration.revision' COMPATIBILITY.json)"
+          test "$(gh api "repos/kirik2606/RAK-HA-Integration/commits/v$server_version" --jq .sha)" = "$server_sha"
+          gh api "repos/kirik2606/RAK-HA-Integration/releases/tags/v$server_version" | jq -e --arg asset "rak_ha-$server_version.zip" '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == $asset)' >/dev/null
           gh release create v5.4.2 RAK-HA-v5.4.2.apk RAK-HA-v5.4.2-licenses.md RAK-HA-v5.4.2-sbom.json --title 'RAK HA v5.4.2' --notes-file docs/RELEASE_5.4.2.md --target "$GITHUB_SHA" --latest=true
   tecel-candidate:
     name: Publish signed RC20 fast command telemetry prerelease
