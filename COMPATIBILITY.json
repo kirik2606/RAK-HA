@@ -1163,14 +1163,18 @@
         "37.0"
       ],
       "previous_apk": "5.4.1",
-      "backward_compatibility": "Stable 5.4.2 based on owner-tested RC20. Restores explicit local/remote HA route label and removes redundant vehicle name from common widget command buttons only. No command, transport, sensor, permission, or provider behavior changes.",
+      "backward_compatibility": "Stable 5.4.2 based on owner-tested RC20. Restores explicit local/remote HA route label and removes redundant vehicle name from common widget command buttons only. No command, transport, sensor, permission, or provider behavior changes. Stable provider pin remains RAK HA Integration 2.0.1; the 2.0.4rc5/rc6/rc7 matrix is additional compatibility coverage.",
       "rak_car": [
         {
           "version": "2.0.1",
           "revision": "7d08787c0935506704a5b4b32f1f15a61003dedf",
           "verification": "Published stable provider integration; no new vehicle-side behavior changes in this Android release."
         }
-      ]
+      ],
+      "stable_integration": {
+        "version": "2.0.1",
+        "revision": "a37a468e91040d02d48f2a2a76bb7d8b20018e88"
+      }
     }
   }
 }
