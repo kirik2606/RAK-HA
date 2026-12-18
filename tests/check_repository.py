@@ -552,7 +552,9 @@ assert "Циклическая зависимость" in custom and "Нет ч�
 assert '"custom_sensors:"' in vehicles and '"sensor_precision:"' in vehicles
 assert "SensorPrecisionSettings" in cloud and "SensorPrecisionSettings" in widgets and "SensorPrecisionSettings" in history
 assert "SensorCalculationChecks" in workflow
-assert "sync-main-5-4-2:" in workflow and "needs: [build]" in workflow and "-F force=false" in workflow
+assert "gh release create v5.4.3 " in workflow and "--latest=true" in workflow
+assert 'git/ref/heads/rc/5.4.3' in workflow and 'test "$(gh api' in workflow
+assert "sync-main-5-4-2:" not in workflow  # historical one-off synchronization only
 
 # Tested Tecel maintainer guidance: ordinary mobile subscription and stable IDs.
 tecel_setup = (java / "TecelSetup.java").read_text()
