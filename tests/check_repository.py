@@ -378,9 +378,9 @@ for row in current["integration"]:
 expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
 actual_matrix = [("29", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88"), ("35", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88"), ("36", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88"), ("37.0", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88")]
 candidate_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})\n            extra_candidate: true$", workflow)
-assert set(candidate_matrix) == {row for row in expected_matrix if row[1] in {"2.0.4rc6", "2.0.4rc7"}}
-assert len(candidate_matrix) == 8
-assert 'RAK_EXTRA_ACTION_CANDIDATE:' in workflow
+assert candidate_matrix == []
+assert "Integration 2.0.1 Stable" in workflow
+assert "RAK_EXTRA_ACTION_CANDIDATE: '0'" in workflow
 assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert current["previous_apk"] in compatibility["releases"]
 if is_candidate:
