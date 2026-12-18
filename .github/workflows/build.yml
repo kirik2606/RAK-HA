@@ -114,7 +114,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/5.4.1" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/5.4.2" --jq .object.sha)" = "$GITHUB_SHA"
           # Only publish the APK for the already published, exact tested server commit.
           server_sha="$(jq -er '.releases["5.4.2"].integration[0].revision' COMPATIBILITY.json)"
           test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.1 --jq .sha)" = "$server_sha"
@@ -355,9 +355,9 @@ jobs:
           digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.0" | jq -er 'select((.prerelease | not) and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.0.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
           printf '%s  previous.apk\n' "${digest#sha256:}" > "$upgrade/previous.sha256"
           (cd "$upgrade"; sha256sum --check previous.sha256)
-          curl --fail --location --silent --show-error --output "$upgrade/previous-current.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.1/RAK-HA-v5.4.2.apk'
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.2" --jq .sha)" = 'ad5a12eb658ab24cf6ef34b1e6db37bb56b7fd79'
-          current_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.2" | jq -er 'select((.prerelease | not) and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.2.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
+          curl --fail --location --silent --show-error --output "$upgrade/previous-current.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.4.1/RAK-HA-v5.4.1.apk'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v5.4.1" --jq .sha)" = 'ad5a12eb658ab24cf6ef34b1e6db37bb56b7fd79'
+          current_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.1" | jq -er 'select((.prerelease | not) and (.draft | not)) | [.assets[] | select(.name == "RAK-HA-v5.4.1.apk") | .digest] | select(length == 1) | .[0] | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))')"
           printf '%s  previous-current.apk\n' "${current_digest#sha256:}" > "$upgrade/previous-current.sha256"
           (cd "$upgrade"; sha256sum --check previous-current.sha256)
           curl --fail --location --silent --show-error --output "$upgrade/previous-stable.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.3.0/RAK-HA-v5.3.0.apk'
