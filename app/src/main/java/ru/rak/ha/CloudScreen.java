@@ -196,7 +196,7 @@ final class CloudScreen {
   }
   connect();
  }
- void pause(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();ui.removeCallbacks(serviceTick);if(serviceScreen!=null){serviceScreen.close();serviceScreen=null;}if(serviceBanner!=null)serviceBanner.hide();cancelMetricHolds();if(pausedAt<0)pausedAt=SystemClock.elapsedRealtime();if(startup!=null&&!startup.disposed&&!startup.closing)interruptedStartup=true;stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;stopRouteMonitor();clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
+ void pause(){resetWaitingVisual();hideConnectionRecovery();pairing.cancel();scenarios.close();closeHistory();ui.removeCallbacks(serviceTick);if(serviceScreen!=null){serviceScreen.close();serviceScreen=null;}if(serviceBanner!=null)serviceBanner.hide();cancelMetricHolds();if(pausedAt<0)pausedAt=SystemClock.elapsedRealtime();if(startup!=null&&!startup.disposed&&!startup.closing)interruptedStartup=true;stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;stopRouteMonitor();clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  Network activeNetwork(){try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);return manager.getActiveNetwork();}catch(Exception e){return null;}}
  final Runnable routeChanged=this::onRouteChanged;
  void onRouteChanged(){if(active&&a.resumed)checkRoute();}
@@ -673,6 +673,7 @@ final class CloudScreen {
  }
  Button draftFinish;
  String connectionIssue="";
+ void hideConnectionRecovery(){connectionIssue="";if(connectionHelp!=null)connectionHelp.setVisibility(View.GONE);}
  void showConnectionRecovery(){
   if(!attached||!a.resumed||a.gate.locked||a.demo()||connectionIssue.isEmpty())return;
   String profile=VehicleProfiles.token(p);
@@ -699,7 +700,7 @@ final class CloudScreen {
   boolean noData=ready&&!a.demo()&&!direct&&!RakApiVehicle.available(rakCaps,"vehicle_data_available");
   if(noData)link="Нет доступа к данным автомобиля";
   boolean lanMissing=!a.demo()&&!direct&&!ready&&RakLanPermission.missing(a);
-  connectionIssue=a.demo()?"":noData?"Попросите администратора Home Assistant выдать этому телефону доступ к данным автомобиля.":lanMissing
+  connectionIssue=!a.resumed||a.demo()?"":noData?"Попросите администратора Home Assistant выдать этому телефону доступ к данным автомобиля.":lanMissing
       ?"Разрешите RAK HA доступ к локальной сети в настройках подключения."
       :dotColor==LinkStatus.OFFLINE?ready?link:(message.isEmpty()?link:message):"";
   connectionHelp.setVisibility(connectionIssue.isEmpty()?View.GONE:View.VISIBLE);

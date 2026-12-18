@@ -342,8 +342,13 @@ final class RakPresentationProbe {
             if(!restricted){
                 require(widgetId!=android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID,"pre-bound system widget supplied");widgetHostCancel(a,widgetId);ready.set(false);
                 long restored=SystemClock.elapsedRealtime()+30000;
-                while(SystemClock.elapsedRealtime()<restored){ui(()->ready.set(a.cloud.ready&&a.cloud.attached&&a.resumed&&"cloud".equals(a.page)));if(ready.get())break;Thread.sleep(200);}
-                require(ready.get(),"dashboard restored after widget cancel");
+                // The view coalesces transport updates. Wait for the visible healthy dashboard, not just the network flag.
+                while(SystemClock.elapsedRealtime()<restored){
+                    ui(()->ready.set(a.cloud.ready&&a.cloud.attached&&a.resumed&&"cloud".equals(a.page)&&
+                        a.cloud.connectionHelp!=null&&a.cloud.connectionHelp.getVisibility()==View.GONE));
+                    if(ready.get())break;Thread.sleep(200);
+                }
+                require(ready.get(),"healthy dashboard visibly restored after widget cancel");
             }
             ui(()->{
                 CloudScreen c=a.cloud;
