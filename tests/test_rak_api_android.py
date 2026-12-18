@@ -145,8 +145,8 @@ def await_ha_ready(admin):
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server in ("2.0.1", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
-    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.4rc6", "2.0.4rc7"))
+    assert server in ("2.0.4", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
+    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.4", "2.0.4rc6", "2.0.4rc7"))
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
     # await_startup explicitly refuses an already-onboarded HA.

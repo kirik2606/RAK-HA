@@ -543,25 +543,25 @@ jobs:
     # Validate the published stable HA integration on all supported Android API levels.
     needs: [release-needed, safety-and-lint]
     if: needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'
-    name: android-api-v2 (API ${{ matrix.api }}, Integration 2.0.1 Stable)
+    name: android-api-v2 (API ${{ matrix.api }}, Integration 2.0.4 Stable)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      RAK_SERVER_VERSION: '2.0.1'
-      RAK_EXTRA_ACTION_CANDIDATE: '0'
+      RAK_SERVER_VERSION: '2.0.4'
+      RAK_EXTRA_ACTION_CANDIDATE: '1'
     strategy:
       fail-fast: false
       max-parallel: 4
       matrix:
         include:
           - api: 29
-            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
+            revision: 694c23eb0d7262e7864d2702afc0e78dc067f1c6
           - api: 35
-            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
+            revision: 694c23eb0d7262e7864d2702afc0e78dc067f1c6
           - api: 36
-            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
+            revision: 694c23eb0d7262e7864d2702afc0e78dc067f1c6
           - api: '37.0'
-            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
+            revision: 694c23eb0d7262e7864d2702afc0e78dc067f1c6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

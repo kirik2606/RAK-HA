@@ -369,18 +369,18 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == "2.0.1"
+    assert current["stable_integration"]["version"] == "2.0.4"
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
 for row in current["integration"]:
     assert re.fullmatch(r"[a-f0-9]{40}", row["revision"])
 expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
-actual_matrix = [("29", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88"), ("35", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88"), ("36", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88"), ("37.0", "2.0.1", "a37a468e91040d02d48f2a2a76bb7d8b20018e88")]
+actual_matrix = [(api, "2.0.4", revision) for api, revision in re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            revision: ([a-f0-9]{40})$", workflow)]
 candidate_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})\n            extra_candidate: true$", workflow)
 assert candidate_matrix == []
-assert "Integration 2.0.1 Stable" in workflow
-assert "RAK_EXTRA_ACTION_CANDIDATE: '0'" in workflow
+assert "Integration 2.0.4 Stable" in workflow
+assert "RAK_EXTRA_ACTION_CANDIDATE: '1'" in workflow
 assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert current["previous_apk"] in compatibility["releases"]
 if is_candidate:
