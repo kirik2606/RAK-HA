@@ -16,7 +16,7 @@ version = re.search(r"versionName '([^']+)'", gradle).group(1)
 workflow = (root / ".github/workflows/build.yml").read_text()
 # Stable release publication remains pinned to the existing stable train;
 # the separate owner-approved Tecel RC has its own immutable prerelease tag.
-assert "v5.4.1 " in workflow and "RAK-HA-v5.4.1.apk" in workflow
+assert "v5.4.2 " in workflow and "RAK-HA-v5.4.2.apk" in workflow
 assert "v" + version + " " in workflow
 assert "RAK-HA-v" + version + ".apk" in workflow
 assert "com.microsoft.signalr:signalr:11.0.1" in gradle
