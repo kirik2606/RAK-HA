@@ -388,7 +388,9 @@ if is_candidate:
     assert "fromJSON(needs.release-needed.outputs.upgrade_previous)" in workflow
     assert "tests/ci_upgrade_plan.py stage" in workflow
 else:
-    assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
+    assert "RAK_UPGRADE_MODE" in workflow
+    assert "tests/ci_upgrade_plan.py stage" in workflow
+    assert "RAK_UPGRADE_BASELINES" in workflow
 if is_candidate:
     assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
     assert "v" + version + " " in workflow and "--prerelease" in workflow
