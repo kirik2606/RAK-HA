@@ -22,6 +22,7 @@ class UpgradePlanChecks(unittest.TestCase):
             "5.4.2-rc.14": entry(4, "prerelease", "5.4.2-rc.1"),
             "5.4.2-rc.19": entry(5, "prerelease", "5.4.2-rc.14"),
             "5.4.2-rc.20": entry(6, "prerelease", "5.4.2-rc.19"),
+            "5.4.2": entry(7, "stable", "5.4.2-rc.20"),
         }}
         self.published = [release(v) for v in self.registry["releases"]]
 
@@ -32,6 +33,9 @@ class UpgradePlanChecks(unittest.TestCase):
     def test_only_latest_stable_and_rc(self):
         self.assertEqual(self.versions("5.4.2-rc.20"), ["5.4.1", "5.4.2-rc.19"])
         self.assertEqual(self.versions("5.4.2-rc.19"), ["5.4.1", "5.4.2-rc.14"])
+
+    def test_stable_release_uses_latest_stable_and_rc20(self):
+        self.assertEqual(self.versions("5.4.2"), ["5.4.1", "5.4.2-rc.20"])
 
     def test_first_candidate_has_one_baseline(self):
         self.assertEqual(self.versions("5.4.2-rc.1"), ["5.4.1"])
