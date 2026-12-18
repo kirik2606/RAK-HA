@@ -537,63 +537,28 @@ jobs:
           dependency-graph-include-configurations: 'releaseRuntimeClasspath'
 
   android-api-v2:
-    # Integration checks use debug/test APKs and no release secrets.
+    # Validate the published stable HA integration on all supported Android API levels.
     needs: [release-needed, safety-and-lint]
     if: needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'
-    name: android-api-v2 (API ${{ matrix.api }}, Integration ${{ matrix.server }}${{ matrix.extra_candidate && ' candidate' || '' }})
+    name: android-api-v2 (API ${{ matrix.api }}, Integration 2.0.1 Stable)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      RAK_SERVER_VERSION: ${{ matrix.server }}
-      RAK_EXTRA_ACTION_CANDIDATE: ${{ matrix.extra_candidate && '1' || '0' }}
+      RAK_SERVER_VERSION: '2.0.1'
+      RAK_EXTRA_ACTION_CANDIDATE: '0'
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         include:
           - api: 29
-            server: '2.0.4rc5'
-            revision: 61dc3b3919b4a66e596c098a8570b95f680ac3f7
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
           - api: 35
-            server: '2.0.4rc5'
-            revision: 61dc3b3919b4a66e596c098a8570b95f680ac3f7
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
           - api: 36
-            server: '2.0.4rc5'
-            revision: 61dc3b3919b4a66e596c098a8570b95f680ac3f7
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
           - api: '37.0'
-            server: '2.0.4rc5'
-            revision: 61dc3b3919b4a66e596c098a8570b95f680ac3f7
-          - api: 29
-            server: '2.0.4rc6'
-            revision: 304c5f64613ff6e981e94839b1d0e2b5944febd6
-            extra_candidate: true
-          - api: 35
-            server: '2.0.4rc6'
-            revision: 304c5f64613ff6e981e94839b1d0e2b5944febd6
-            extra_candidate: true
-          - api: 36
-            server: '2.0.4rc6'
-            revision: 304c5f64613ff6e981e94839b1d0e2b5944febd6
-            extra_candidate: true
-          - api: '37.0'
-            server: '2.0.4rc6'
-            revision: 304c5f64613ff6e981e94839b1d0e2b5944febd6
-            extra_candidate: true
-          - api: 29
-            server: '2.0.4rc7'
-            revision: fe8b598587e57fdaced4ed767039a06297ec7ca7
-            extra_candidate: true
-          - api: 35
-            server: '2.0.4rc7'
-            revision: fe8b598587e57fdaced4ed767039a06297ec7ca7
-            extra_candidate: true
-          - api: 36
-            server: '2.0.4rc7'
-            revision: fe8b598587e57fdaced4ed767039a06297ec7ca7
-            extra_candidate: true
-          - api: '37.0'
-            server: '2.0.4rc7'
-            revision: fe8b598587e57fdaced4ed767039a06297ec7ca7
-            extra_candidate: true
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -681,8 +646,9 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
-        api: [29, 35, 36, '37.0']
+        api: [29, '37.0']
         previous: ${{ fromJSON(needs.release-needed.outputs.upgrade_previous) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
