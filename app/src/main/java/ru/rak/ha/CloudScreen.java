@@ -678,7 +678,7 @@ final class CloudScreen {
   boolean initialData=direct&&!selected.isEmpty()&&("tecel".equals(OnlineSettings.source(p))?directStartupPending():!tecelSeen.containsKey(selected));
   int dotColor=cloudHeader?LinkStatus.cloudColor(sourceReady(),connecting):LinkStatus.color(ready,connecting,initialData,!direct||tecelFresh(),connection);
   String sourceName=direct?OnlineSettings.label(OnlineSettings.source(p)):"HA";
-  String link=cloudHeader?LinkStatus.cloudLabel(sourceName,dotColor)+(direct?"":(" · "+(backupRoute?"удалённо":"локально"))):ready?("on".equals(connection)?"На связи":"off".equals(connection)?"Авто офлайн":"Связь не подтверждена"):message;
+  String link=cloudHeader?LinkStatus.cloudLabel(sourceName,dotColor)+(direct||dotColor!=LinkStatus.ONLINE?"":(" · "+(backupRoute?"удалённо":"локально"))):ready?("on".equals(connection)?"На связи":"off".equals(connection)?"Авто офлайн":"Связь не подтверждена"):message;
   if(cloudHeader&&dotColor==LinkStatus.OFFLINE&&!message.isEmpty())status.setTooltipText(message);else status.setTooltipText(null);
   if(ready&&!a.demo()&&!direct&&!RakApiVehicle.available(rakCaps,"vehicle_data_available"))link="Нет доступа к данным автомобиля";
   long shownTime=last>0?last:snapshot.time;String time="";
