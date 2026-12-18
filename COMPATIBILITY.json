@@ -1144,8 +1144,8 @@
       "channel": "stable",
       "integration": [
         {
-          "version": "2.0.1",
-          "revision": "a37a468e91040d02d48f2a2a76bb7d8b20018e88"
+          "version": "2.0.4rc5",
+          "revision": "61dc3b3919b4a66e596c098a8570b95f680ac3f7"
         },
         {
           "version": "2.0.4rc6",
