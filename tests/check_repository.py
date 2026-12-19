@@ -697,7 +697,12 @@ assert "checkRoute();ensureForegroundConnection();" in cloud
 assert "ui.hasCallbacks(retry)" in cloud
 assert "if(activeNetwork()!=null)connect();" in cloud
 external_live=(java/"ExternalCloudSession.java").read_text()
-assert "readStarted?" in external_live and "initialPandoraReads<3" in external_live
+if is_autostart_stable:
+    assert "ReadRecovery.minimumWait" in external_live and "ReadRecovery.coldDelay" in external_live and "initialPandoraReads<3" in external_live
+    assert 'ReadRecovery.savedDevice(saved,selection)' in cloud and 'device.equals(c.p.getString("external_device",""))' in external_live
+    assert 'ReadRecoveryChecks' in autostart_stable_workflow
+else:
+    assert "readStarted?" in external_live and "initialPandoraReads<3" in external_live
 assert "schedule(10000)" in external_live
 
 assert 'api/devices/wakeup' in (java/'DirectCloudApi.java').read_text()

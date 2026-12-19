@@ -59,6 +59,15 @@ jobs:
         run: |
           python3 tests/ci_upgrade_plan.py plan
           if [[ "$RAK_UPGRADE" == true ]]; then test "$(sed -n 's/^previous=//p' "$GITHUB_OUTPUT" | tail -n 1)" = '["5.4.5", "5.4.6-rc.1"]'; fi
+      - name: Verify the exact coordinated Car source and manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          car_sha="$(jq -er '.releases["5.4.6"].rak_car[] | select(.version=="2.0.5") | .revision' COMPATIBILITY.json)"
+          test "$car_sha" = '421c7dfdc730f19ae54165886eae185276a6f50a'
+          gh api "repos/kirik2606/RAK-Car-Integration/commits/$car_sha" --jq .sha | grep -Fx "$car_sha"
+          gh api "repos/kirik2606/RAK-Car-Integration/contents/custom_components/rak_car/manifest.json?ref=$car_sha" --jq .content | base64 --decode | jq -e '.version=="2.0.5"' >/dev/null
   publish-stable:
     # All normal release checks and both official upgrade paths are mandatory.
     needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
@@ -165,6 +174,8 @@ jobs:
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
           javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/AutostartState.java tests/AutostartChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.AutostartChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/ReadRecovery.java tests/ReadRecoveryChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.ReadRecoveryChecks
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/SmsProtocol.java tests/SmsProtocolChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SmsProtocolChecks
           javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/RakCommandObservation.java tests/RakCommandObservationChecks.java
@@ -477,8 +488,10 @@ jobs:
           cp -R isolated-integration/custom_components/rak_ha "$config_dir/custom_components/"
           cp -R isolated-integration/research/foundation/fixture "$config_dir/custom_components/prizrak"
           cp -R isolated-integration/research/foundation/rak_car_fixture "$config_dir/custom_components/rak_car"
-          if [[ "$RAK_SERVER_VERSION" == 2.0.6 || "$RAK_SERVER_VERSION" == 2.0.7 ]]; then
+          if [[ "$RAK_SERVER_VERSION" == 2.0.6 ]]; then
             python isolated-integration/research/release/patch_telemetry_candidate_probe.py fixture "$config_dir/custom_components/rak_car/__init__.py"
+          elif [[ "$RAK_SERVER_VERSION" == 2.0.7 ]]; then
+            python tests/patch_autostart_gateway_fixture.py "$config_dir/custom_components/rak_car/__init__.py"
           fi
           # Overlay only the disposable synthetic source, never the pinned RAK HA Integration.
           cp tests/android_synthetic_button.py "$config_dir/custom_components/prizrak/button.py"

@@ -59,7 +59,7 @@ final class CloudScreen {
  String startupStage(){return startupResolved()?"Подготовка экрана":OnlineSettings.direct(p)?ready?"Получение данных":"Подключение "+OnlineSettings.label(OnlineSettings.source(p)):"Подключение RAK HA";}
  void stopStartup(){if(startup!=null){startup.stop();startup=null;}}
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
- long burstUntil=0;boolean manualRefresh=false;int refreshRequest=-1;java.util.function.BiConsumer<Boolean,String> settingsReadResult;
+ long burstUntil=0;boolean manualRefresh=false;final ReadRecovery.Manual manualRead=new ReadRecovery.Manual();boolean rakOptionalRecovering;int refreshRequest=-1;java.util.function.BiConsumer<Boolean,String> settingsReadResult;
  static final class PendingAction {
   final String key,device,entity,baseline;final int session;final long deadline;final long started=SystemClock.elapsedRealtime();volatile long sentWall,starlineBefore;int request=-1;boolean accepted,manualGuard,rakManualSession,directManualSession;String rakBaseline="",rakStatus="";
   PendingAction(String k,String d,String e,String b,int s){key=k;device=d;entity=e;baseline=b;session=s;deadline=SystemClock.elapsedRealtime()+ACTION_WAIT_MS;}
@@ -138,7 +138,7 @@ final class CloudScreen {
  final Runnable manualTimeout=()->finishManual(false,"Не удалось обновить данные · проверьте соединение");
  void startBurst(){if(a.demo()||!active)return;burstUntil=SystemClock.elapsedRealtime()+BURST_MS;ui.removeCallbacks(burstTick);if(rakLive!=null&&!OnlineSettings.direct(p))rakLive.fastReadFor(20000);else ui.post(burstTick);queue();}
  void stopBurst(){burstUntil=0;ui.removeCallbacks(burstTick);if(rakLive!=null)rakLive.stopFastRead();}
- void finishManual(boolean ok,String error){if(!manualRefresh)return;manualRefresh=false;if(OnlineSettings.direct(p))refreshRequest=-1;ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);java.util.function.BiConsumer<Boolean,String> result=settingsReadResult;settingsReadResult=null;
+ void finishManual(boolean ok,String error){if(!manualRefresh)return;manualRefresh=false;manualRead.complete(ok);if(OnlineSettings.direct(p))refreshRequest=-1;ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);java.util.function.BiConsumer<Boolean,String> result=settingsReadResult;settingsReadResult=null;
   if(result!=null)result.accept(ok,error==null?(ok?a.vehicleConnectionSummary():"Проверка прервана"):error);
   else if(attached&&!ok&&error!=null)a.notice(error);queue();}
  void checkConnection(java.util.function.BiConsumer<Boolean,String> result){
@@ -148,8 +148,26 @@ final class CloudScreen {
   if(!active){result.accept(false,"Подключение недоступно");return;}
   settingsReadResult=result;manualUpdate();
  }
- void manualUpdate(){if(a.demo()){DemoSession.load(this);queue();return;}if((!attached&&settingsReadResult==null)||!active||manualRefresh)return;manualRefresh=true;if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(true);ui.removeCallbacks(manualTimeout);ui.postDelayed(manualTimeout,MANUAL_TIMEOUT_MS);
-  checkRoute();if(OnlineSettings.external(p)){if(external!=null)external.manualRefresh();else{blocked=false;connect();}return;}if(OnlineSettings.direct(p)){if(ready){readStates();return;}String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){finishManual(false,restriction);return;}if(blocked&&tecelRateLimited){blocked=false;tecelRateLimited=false;}if(blocked){finishManual(false,message);return;}if(tecel==null){ui.removeCallbacks(retry);attempt=0;connect();}return;}if(rakLive!=null){rakLive.refresh();return;}if(!RakApiProfiles.configured(p)){finishManual(false,"Сначала подключите RAK HA по QR");return;}blocked=false;ui.removeCallbacks(retry);attempt=0;connect();}
+ void manualUpdate(){if(a.demo()){DemoSession.load(this);queue();return;}if((!attached&&settingsReadResult==null)||!active||manualRefresh)return;checkRoute();manualRefresh=true;manualRead.request();
+  if(!OnlineSettings.external(p))startManualFeedback();
+  if(OnlineSettings.external(p)){if(external!=null)external.manualRefresh();else{blocked=false;connect();}return;}if(OnlineSettings.direct(p)){if(ready){readStates();return;}String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){finishManual(false,restriction);return;}if(blocked&&tecelRateLimited){blocked=false;tecelRateLimited=false;}if(blocked){finishManual(false,message);return;}if(tecel==null){ui.removeCallbacks(retry);attempt=0;connect();}return;}if(rakLive!=null){rakLive.refresh();return;}if(!RakApiProfiles.configured(p)){finishManual(false,"Сначала подключите RAK HA по QR");return;}blocked=false;ui.removeCallbacks(retry);attempt=0;connect();}
+ void deferExternalManual(long delay,boolean limited){
+  if(!manualRefresh||!manualRead.defer(delay,limited))return;
+  ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);queue();
+ }
+ void startManualFeedback(){
+  if(!manualRefresh||!manualRead.begin())return;
+  if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(true);
+  ui.removeCallbacks(manualTimeout);ui.postDelayed(manualTimeout,MANUAL_TIMEOUT_MS);queue();
+ }
+ void externalAccessDenied(String reason){
+  blocked=true;ready=false;last=0;states.clear();entities.clear();devices.clear();rakAutostartFields=new JSONObject();
+  String key=snapshot.key(this);if(!key.isEmpty())snapshot.prefs(this).edit().remove(key).apply();
+  snapshot.scope="";snapshot.values.clear();snapshot.entities.clear();snapshot.time=0;
+  ProfileWidgetRead.clear(a,VehicleProfiles.active(p));VehicleWidgets.clear(a);
+  message=reason;clearAction();finishManual(false,reason);queue();
+ }
+ void rakOptionalInterrupted(){if(ready&&!OnlineSettings.direct(p)){rakOptionalRecovering=true;queue();}}
  void readStates(){if(!active||!ready||refreshRequest>=0)return;if(OnlineSettings.external(p)){if(manualRefresh&&external!=null)external.refresh();return;}if(OnlineSettings.direct(p)){if(manualRefresh&&tecel!=null)try{if(initialTecel!=null&&tecel.watchRequest<0)initialTecel.manualRefresh();tecel.refresh();refreshRequest=0;}catch(Exception e){finishManual(false,"Не удалось обновить Tecel");}return;}
   if(rakLive!=null)rakLive.refresh();}
 
@@ -276,7 +294,7 @@ final class CloudScreen {
   // Do not bypass security, authorization or server rate-limit failures on a network change.
   if(blocked)return;
   attempt=0;ui.removeCallbacks(retry);
-  disconnect(activeNetwork()==null?"Нет сети · ожидание подключения":"Сеть изменилась · переподключение");
+  finishManual(false,null);disconnect(activeNetwork()==null?"Нет сети · ожидание подключения":"Сеть изменилась · переподключение");
   if(activeNetwork()!=null)connect();
  }
  // Recover a skipped first connection even when the network route itself did not change.
@@ -285,7 +303,7 @@ final class CloudScreen {
   if(activeNetwork()!=null)connect();
  }
  void close(){pause();}
- void disconnect(String m){rakAutostartFields=new JSONObject();haAutostartClock.clear();ui.removeCallbacks(autostartTick);clearInitialTecel();closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}if(external!=null){external.close();external=null;}ready=false;requests.clear();message=m;queue();}
+ void disconnect(String m){rakOptionalRecovering=false;rakAutostartFields=new JSONObject();haAutostartClock.clear();ui.removeCallbacks(autostartTick);clearInitialTecel();closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}if(external!=null){external.close();external=null;}ready=false;requests.clear();message=m;queue();}
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));if((type&InputType.TYPE_MASK_VARIATION)==InputType.TYPE_TEXT_VARIATION_PASSWORD){SecretField entry=SecretField.themed(a,hint,false);entry.input.setText(value);a.root.addView(entry);return entry.input;}EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  final RakPairingScreen pairing=new RakPairingScreen(this);
  final RakScenarioScreen scenarios=new RakScenarioScreen(this);
@@ -323,9 +341,9 @@ final class CloudScreen {
    for(String key:KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key))){
     String id="button.rak_v1_"+key;entities.put(id,obj("entity_id",id,"unique_id",id,"device_id",selected,"platform","rak_v1"));states.put(id,obj("entity_id",id,"state","available"));
    }
-   last=received;ready=true;attempt=0;message="RAK HA · показания HA";syncDisplay();serviceOdometer();checkAction();
+   last=received;ready=true;rakOptionalRecovering=false;attempt=0;message="RAK HA · показания HA";syncDisplay();serviceOdometer();checkAction();
    if(permissionsChanged)publishWidget();
-   if(full)finishManual(true,null);queue();
+   if(full||RakApiVehicle.available(caps,"vehicle_data_available"))finishManual(RakApiVehicle.available(caps,"vehicle_data_available")||settingsReadResult!=null,null);queue();
   }catch(Exception e){rakFailure("Некорректные данные RAK HA",true,false);}
  }
  void rakField(String key,JSONObject field)throws JSONException{
@@ -358,7 +376,7 @@ final class CloudScreen {
   queue();
  }
 
- void resetSource(){disconnect("Подключение");tecelAuth.clear();tecelRaw.clear();tecelSeen.clear();tecelFields.clear();freshnessSignature="";states.clear();entities.clear();devices.clear();last=0;selected=p.getString("cloud_device","");blocked=false;tecelRateLimited=false;attempt=0;ui.removeCallbacks(retry);}
+ void resetSource(){finishManual(false,null);disconnect("Подключение");tecelAuth.clear();tecelRaw.clear();tecelSeen.clear();tecelFields.clear();freshnessSignature="";states.clear();entities.clear();devices.clear();last=0;selected=p.getString("cloud_device","");blocked=false;tecelRateLimited=false;attempt=0;ui.removeCallbacks(retry);}
  String tecelId(String domain,String device,String key){return domain+"."+(OnlineSettings.external(p)?OnlineSettings.source(p):"tecel")+"_"+device+"_"+key;}
  void tecelEntity(String domain,String device,String key)throws JSONException{String id=tecelId(domain,device,key);entities.put(id,obj("entity_id",id,"unique_id",(OnlineSettings.external(p)?OnlineSettings.source(p):"tecel")+"_"+device+"_"+key,"device_id",device,"platform",OnlineSettings.external(p)?"rak_direct":"prizrak"));}
  String tecelTimestamp(){tecelClock=Math.max(System.currentTimeMillis(),tecelClock+1);java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",Locale.US);f.setTimeZone(TimeZone.getTimeZone("UTC"));return f.format(new Date(tecelClock));}
@@ -381,7 +399,12 @@ final class CloudScreen {
    states.put(id,sensor.presentation());
   }
  }
- void connectExternal(){if(WidgetRead.running.get()||WidgetCommand.busy(a)){ui.removeCallbacks(retry);ui.postDelayed(retry,1000);return;}if(!OnlineSettings.externalSaved(p)){message="Настройте подключение";queue();return;}if(activeNetwork()==null){message="Нет сети";queue();return;}try{gen++;ready=false;message="Подключение "+OnlineSettings.label(OnlineSettings.source(p))+"…";external=new ExternalCloudSession(this);external.refresh();queue();}catch(Exception e){blocked=true;message=SecureStorage.error(e);finishManual(false,message);queue();}}
+ void connectExternal(){if(WidgetRead.running.get()||WidgetCommand.busy(a)){deferExternalManual(1000,false);ui.removeCallbacks(retry);ui.postDelayed(retry,1000);return;}if(!OnlineSettings.externalSaved(p)){message="Настройте подключение";finishManual(false,message);queue();return;}if(activeNetwork()==null){message="Нет сети";finishManual(false,message);queue();return;}
+  String saved=p.getString("external_device",""),selection=p.getString("cloud_device","");
+  String bound=ReadRecovery.savedDevice(saved,selection);
+  if(bound.isEmpty()){blocked=true;message="Проверьте выбранный автомобиль в настройках подключения";finishManual(false,message);queue();return;}
+  selected=bound;if(selection.isEmpty())p.edit().putString("cloud_device",bound).apply();
+  try{gen++;ready=false;message="Подключение "+OnlineSettings.label(OnlineSettings.source(p))+"…";external=new ExternalCloudSession(this);external.refresh();queue();}catch(Exception e){blocked=true;message=SecureStorage.error(e);finishManual(false,message);queue();}}
  String externalStamp(DirectCloudModel.Vehicle v,String key){
   long at=DirectCloudModel.measuredAt(v,OnlineSettings.source(p),key,System.currentTimeMillis());
   return at>0?java.time.Instant.ofEpochMilli(at).toString():java.time.Instant.EPOCH.toString();
@@ -492,7 +515,7 @@ final class CloudScreen {
  }
  int guardCommand(){if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))return -1;String guard=independentTecel()?displayValue("binary_sensor","guard"):stateOf("binary_sensor","guard");return "on".equals(guard)?1:"off".equals(guard)?0:-1;}
  int dynamicCommand(int group){return group==0?engineCommand():guardCommand();}
- boolean usableCommand(int i){if(VehicleProfiles.drafting(p))return false;if(independentTecel())return i>=0&&i<KEYS.length&&dynamicCommand(commandGroup(KEYS[i]))==i&&manualClosedAction(i);if(a.demo())return demoWaitingKey.isEmpty()&&i>=0&&i<KEYS.length&&ready&&"on".equals(stateOf("binary_sensor","connection"));if(OnlineSettings.external(p)&&(external==null||external.busy))return false;if(OnlineSettings.direct(p)&&(!tecelFresh()||i<0||i>=KEYS.length||(i<2?guardCommand()!=i:engineCommand()!=i)))return false;if(OnlineSettings.direct(p)&&"tecel".equals(OnlineSettings.source(p))&&(tecel==null||!tecel.manualSessionAvailable(selected,KEYS[i])))return false;if(WidgetCommand.busy(a)||WidgetCommand.appCommand.get())return false;if(i<0||i>=KEYS.length||!ready||!"on".equals(stateOf("binary_sensor","connection"))||(pendingAction!=null||requests.containsValue("command")))return false;String id=command(KEYS[i]);return id!=null&&available(id);}
+ boolean usableCommand(int i){if(VehicleProfiles.drafting(p))return false;if(independentTecel())return i>=0&&i<KEYS.length&&dynamicCommand(commandGroup(KEYS[i]))==i&&manualClosedAction(i);if(a.demo())return demoWaitingKey.isEmpty()&&i>=0&&i<KEYS.length&&ready&&"on".equals(stateOf("binary_sensor","connection"));if(!OnlineSettings.direct(p)&&rakOptionalRecovering)return false;if(OnlineSettings.external(p)&&(external==null||external.busy||DirectCloudApi.cooldown(OnlineSettings.source(p))>0))return false;if(OnlineSettings.direct(p)&&(!tecelFresh()||i<0||i>=KEYS.length||(i<2?guardCommand()!=i:engineCommand()!=i)))return false;if(OnlineSettings.direct(p)&&"tecel".equals(OnlineSettings.source(p))&&(tecel==null||!tecel.manualSessionAvailable(selected,KEYS[i])))return false;if(WidgetCommand.busy(a)||WidgetCommand.appCommand.get())return false;if(i<0||i>=KEYS.length||!ready||!"on".equals(stateOf("binary_sensor","connection"))||(pendingAction!=null||requests.containsValue("command")))return false;String id=command(KEYS[i]);return id!=null&&available(id);}
  // Unknown guard is not a toggle. Tecel supports independent explicit GuardOn/GuardOff.
  boolean manualTecelGuard(int i){
   if(VehicleProfiles.drafting(p)||a.demo()||!"tecel".equals(OnlineSettings.source(p))||i<0||i>1||!active||!ready||selected.isEmpty()||!devices.containsKey(selected)||tecel==null||!tecel.watchConfirmed||!tecelFresh()||!"on".equals(stateOf("binary_sensor","connection"))||guardCommand()!=-1||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||pendingAction!=null||requests.containsValue("command"))return false;
@@ -795,7 +818,10 @@ final class CloudScreen {
   connectionHelp.setVisibility(connectionIssue.isEmpty()?View.GONE:View.VISIBLE);
   long shownTime=last>0?last:snapshot.time;String time="";
   if(shownTime>0){java.text.SimpleDateFormat day=new java.text.SimpleDateFormat("yyyyMMdd",Locale.ROOT);boolean today=day.format(new Date(shownTime)).equals(day.format(new Date()));time=new java.text.SimpleDateFormat(today?"HH:mm":"dd.MM.yyyy HH:mm",Locale.getDefault()).format(new Date(shownTime));}
-  String statusText=a.demo()?"Деморежим · имитация данных":link+(time.isEmpty()?"":" · "+time)+(lanMissing?" · нет доступа к локальной сети":"");
+  String pendingRead=manualRead.phase==ReadRecovery.ManualPhase.LIMITED?" · обновление после ограничения":
+   manualRead.phase==ReadRecovery.ManualPhase.DEFERRED?" · обновление в очереди":rakOptionalRecovering?" · переподключение":"";
+  if(pendingRead.isEmpty()&&OnlineSettings.external(p)&&DirectCloudApi.cooldown(OnlineSettings.source(p))>0)pendingRead=" · обновления ограничены";
+  String statusText=a.demo()?"Деморежим · имитация данных":link+pendingRead+(time.isEmpty()?"":" · "+time)+(lanMissing?" · нет доступа к локальной сети":"");
   if(!statusText.contentEquals(status.getText())){status.setText(statusText);status.setContentDescription(statusText);}
   int statusTone=ready&&dotColor==LinkStatus.ONLINE?MainActivity.ACCENT:MainActivity.MUTED;if(lanMissing)statusTone=MainActivity.WARN;
   if(statusPaletteTone!=statusTone){statusPaletteTone=statusTone;status.setTextColor(statusTone);status.setBackground(a.panel(AppPalette.statusSurface(MainActivity.BG,statusTone),DesignTokens.CARD));}

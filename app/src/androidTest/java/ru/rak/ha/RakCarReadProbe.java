@@ -39,12 +39,27 @@ final class RakCarReadProbe {
                 require("off".equals(RakApiVehicle.value("engine_running",RakApiVehicle.fields(s.state()).optJSONObject("engine_running"))),
                         "explicit engine state is available in the regular telemetry read");
             }
-            if("2.0.6rc1".equals(server)||"2.0.6".equals(server)){
+            if("2.0.6rc1".equals(server)||"2.0.6".equals(server)||"2.0.7".equals(server)){
                 expectedStateFields += 2;
                 require("on".equals(RakApiVehicle.value("remote_start",fields.getJSONObject("remote_start"))),"separate StarLine autostart field");
                 require(Double.parseDouble(RakApiVehicle.value("fuel_percent",fields.getJSONObject("fuel_percent")))==42,"fuel percentage stays separate");
                 require("2026-01-01T00:00:00Z".equals(RakApiVehicle.measured(fields.getJSONObject("rpm"))),"separate vehicle measurement timestamp");
             }
+            java.util.Set<String> allowedAutostart=new java.util.HashSet<>(java.util.Arrays.asList(
+                    "remote_start_session","program_neutral","remote_start_remaining_seconds","remote_start_remaining_minutes",
+                    "remote_start_until","remote_start_readiness","remote_start_reason"));
+            java.util.Set<String> actualAutostart=new java.util.HashSet<>();
+            for(java.util.Iterator<String> it=fields.keys();it.hasNext();){String field=it.next();if(allowedAutostart.contains(field))actualAutostart.add(field);}
+            if("2.0.7".equals(server)){
+                require(actualAutostart.equals(allowedAutostart),"new exact optional autostart field set");
+                expectedStateFields+=allowedAutostart.size();
+                require(fields.getJSONObject("remote_start_session").getBoolean("value")&&!fields.getJSONObject("program_neutral").getBoolean("value"),"independent typed flags");
+                require(fields.getJSONObject("remote_start_remaining_seconds").getInt("value")==520&&"s".equals(RakApiVehicle.unit(fields.getJSONObject("remote_start_remaining_seconds"))),"exact numeric seconds");
+                require(fields.getJSONObject("remote_start_remaining_minutes").getInt("value")==18&&"min".equals(RakApiVehicle.unit(fields.getJSONObject("remote_start_remaining_minutes"))),"coarse numeric minutes");
+                require(!"unknown".equals(RakApiVehicle.value("remote_start_until",fields.getJSONObject("remote_start_until"))),"absolute UTC time");
+                require("blocked".equals(fields.getJSONObject("remote_start_readiness").getString("value"))&&
+                  "program_neutral_required".equals(fields.getJSONObject("remote_start_reason").getString("value")),"typed readiness and reason");
+            }else require(actualAutostart.isEmpty(),"legacy exact state receives none of the new optional fields");
             require(summary.getBoolean("read_available")&&summary.getInt("state_fields")==expectedStateFields,"diagnostic counters");
             s.finish();
         }

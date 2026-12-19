@@ -45,10 +45,18 @@ final class RakDashboard implements AutoCloseable {
         }
         return false;
     }
+    static ReadRecovery.OptionalOutcome optionalFailure(boolean primaryAccepted,Exception e){
+        RakConnectionLog.Diagnostic d=RakConnectionLog.diagnostic(e);
+        int http=d==null?0:d.http;
+        boolean unavailable=e instanceof RakApiTransport.Refused&&!((RakApiTransport.Refused)e).forbidden;
+        return ReadRecovery.optional(primaryAccepted,http,unavailable,blocksAutomaticReconnect(e)||!(e instanceof IOException));
+    }
     private void run(){
         try{
+            long optionalRetryAfter=0;
             while(current()){
                 refresh.set(false);
+                boolean renewAfterOptional=false;
                 try(RakApiSession s=access.connect()){
                     session=s;check();
                     long until=SystemClock.elapsedRealtime()+780000;
@@ -66,10 +74,29 @@ final class RakDashboard implements AutoCloseable {
                         boolean fastRead=fast()&&stateAllowed;
                         requests+=(stateAllowed?1:0);
                         if(!fastRead){
-                            JSONObject location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();cachedLocation=location;
-                            requests+=(locationAllowed?1:0);
-                            JSONObject diagnostic=RakTelemetrySummary.of(caps,state,location,stateReply);
-                            String signature=diagnostic.toString();if(!signature.equals(lastDiagnostic)){s.telemetryDiagnostic(diagnostic);lastDiagnostic=signature;}
+                            JSONObject location=new JSONObject();
+                            if(locationAllowed&&SystemClock.elapsedRealtime()>=optionalRetryAfter){
+                                requests++;
+                                try{location=RakApiVehicle.fields(s.location());}
+                                catch(Exception problem){
+                                    ReadRecovery.OptionalOutcome recover=optionalFailure(stateAllowed,problem);
+                                    if(recover==ReadRecovery.OptionalOutcome.FAIL)throw problem;
+                                    cachedLocation=new JSONObject();
+                                    optionalRetryAfter=SystemClock.elapsedRealtime()+30000;
+                                    if(recover==ReadRecovery.OptionalOutcome.RENEW){
+                                        post(caps,state,cachedLocation,stateReply,s.external(),true);
+                                        renewAfterOptional=true;
+                                        c.ui.post(()->{if(current()&&c.rakLive==this)c.rakOptionalInterrupted();});
+                                        break;
+                                    }
+                                }
+                            }
+                            cachedLocation=location;
+                            // This diagnostic is local bookkeeping, not a second read of vehicle state.
+                            try{
+                                JSONObject diagnostic=RakTelemetrySummary.of(caps,state,location,stateReply);
+                                String signature=diagnostic.toString();if(!signature.equals(lastDiagnostic)){s.telemetryDiagnostic(diagnostic);lastDiagnostic=signature;}
+                            }catch(org.json.JSONException|IllegalArgumentException ignored){lastDiagnostic="";}
                             post(caps,state,location,stateReply,s.external(),true);
                         }
                         if(!locationAllowed)cachedLocation=new JSONObject();
@@ -77,8 +104,9 @@ final class RakDashboard implements AutoCloseable {
                         check();refresh.getAndSet(false);
                         caps=s.capabilities();requests++;
                     }
-                    if(current())s.finish();
+                    if(current()&&!renewAfterOptional)s.finish();
                 }finally{session=null;}
+                if(renewAfterOptional)for(int n=0;n<20&&current()&&!refresh.get();n++)Thread.sleep(250);
             }
         }catch(Exception e){
             if(!current())return;

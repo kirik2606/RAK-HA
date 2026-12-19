@@ -208,6 +208,7 @@ final class DirectCloudApi implements AutoCloseable {
  }
  JSONObject pandoraUpdates()throws Exception{return request(url(PANDORA_API,"api/updates","ts","-1","access_token",secret(credentials,"token")),null,Collections.emptyMap()).object();}
  JSONObject withStarlineControlCatalog(JSONObject raw)throws Exception{
+  if(cooldown(provider)>0)return raw;
   String id=DirectCloudModel.id(raw.opt("device_id"));
   if(id.isEmpty()||!DirectCloudModel.contains(raw.optJSONArray("functions"),"state"))return raw;
   long now=SystemClock.elapsedRealtime();Long until=starlineControlCatalogUntil.get(id);
@@ -217,7 +218,8 @@ final class DirectCloudApi implements AutoCloseable {
     if(controls instanceof JSONObject||controls instanceof JSONArray){starlineControlCatalog.put(id,controls);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_TTL_MS);}
     else{starlineControlCatalog.remove(id);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_RETRY_MS);}
    }catch(Failure e){
-    if(e.auth||e.limited)throw e;
+    if(e.auth)throw e;
+    if(e.limited)return raw; // user_info already succeeded; Retry-After still governs all subsequent calls.
     starlineControlCatalog.remove(id);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_RETRY_MS);
    }catch(Exception e){
     starlineControlCatalog.remove(id);starlineControlCatalogUntil.put(id,now+STARLINE_CONTROL_RETRY_MS);
@@ -239,7 +241,7 @@ final class DirectCloudApi implements AutoCloseable {
     DirectCloudModel.Vehicle known=result.get(id),detail=DirectCloudModel.starlineDetail(known,response,now);
     if(detail!=null&&Objects.equals(known.state.opt("remote_start"),detail.state.opt("remote_start"))){rememberStarline(detail,now,elapsed);if(priority)result.put(id,detail);}
     if(sample!=null)starlineObdCache.put(id,sample);else starlineObdCache.remove(id);
-   }catch(Failure e){if(e.auth||e.limited)throw e;starlineObdCache.remove(id);}
+   }catch(Failure e){if(e.auth)throw e;if(!e.limited)starlineObdCache.remove(id);}
    catch(Exception e){starlineObdCache.remove(id);}
   }
   starlineObdCache.keySet().retainAll(candidates);
@@ -286,7 +288,7 @@ final class DirectCloudApi implements AutoCloseable {
      JSONObject row=rows.optJSONObject(i);if(row==null)continue;String id=DirectCloudModel.id(row.opt("device_id"));if(!result.containsKey(id))continue;
      JSONObject sample=DirectCloudModel.zontVoltage(row,now);if(sample!=null)zontVoltageCache.put(id,sample);else zontVoltageCache.remove(id);
     }
-   }catch(Failure e){if(e.auth||e.limited)throw e;/* optional telemetry must not break core IO */}
+   }catch(Failure e){if(e.auth)throw e;/* Preserve primary IO; cooldown remains active and stamps are not renewed. */}
    catch(Exception ignored){}
   }
   zontVoltageCache.keySet().retainAll(result.keySet());

@@ -13,7 +13,7 @@ final class RakSensorChecks {
     }
     static void server(android.content.Context c,String expectedServer)throws Exception{
         try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
-            require("2.0.6".equals(expectedServer)||"2.0.6rc1".equals(expectedServer)||"2.0.5".equals(expectedServer)||"2.0.4".equals(expectedServer)||"2.0.4rc5".equals(expectedServer)||"2.0.4rc6".equals(expectedServer)||"2.0.4rc7".equals(expectedServer));
+            require("2.0.7".equals(expectedServer)||"2.0.6".equals(expectedServer)||"2.0.6rc1".equals(expectedServer)||"2.0.5".equals(expectedServer)||"2.0.4".equals(expectedServer)||"2.0.4rc5".equals(expectedServer)||"2.0.4rc6".equals(expectedServer)||"2.0.4rc7".equals(expectedServer));
             boolean extended=RakSensorCatalog.enabled(s.capabilities());
             require(extended);
             JSONObject payload=extended?s.stateExtended():s.state();
@@ -160,9 +160,11 @@ final class RakSensorChecks {
         require(StartupCover.canClose(120,true,true,false));
         require(!StartupCover.canClose(5999,false,false,true));
         require(StartupCover.canClose(6000,false,false,true));
-        require(RakApiVehicle.STATE.length==37&&RakApiVehicle.LOCATION.length==7);
-        HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==44);
+        require(RakApiVehicle.STATE.length==44&&RakApiVehicle.LOCATION.length==7);
+        HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==51);
         require(fields.contains("fuel_percent")&&fields.contains("remote_start"));
+        require(fields.containsAll(Arrays.asList("remote_start_session","program_neutral","remote_start_until",
+                "remote_start_remaining_seconds","remote_start_remaining_minutes","remote_start_readiness","remote_start_reason")));
         for(String key:fields){
             require(RakApiVehicle.field(RakApiVehicle.id(key)).equals(key));
             Object sample=RakApiVehicle.textField(key)?(RakApiVehicle.timeField(key)?"2026-01-01T10:00:00+00:00":"0001"):RakApiVehicle.numberField(key)?(Object)0:(Object)false;
