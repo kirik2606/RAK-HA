@@ -109,11 +109,14 @@ final class RakOfflineVisualProbe {
                 android.util.Log.i("RakOfflineVisual","Synthetic action viewport: layout="+a.cloud.autostartLayout+
                     ", attempt="+attempt+", tileY="+at[1]+", visible="+(onScreen?visible.height():0));
                 if(onScreen&&visible.width()>=a.dp(32)&&visible.height()>=a.dp(32)){
-                    target[0]=at[0]+visible.centerX();target[1]=at[1]+visible.centerY();usable.set(true);return;
+                    target[0]=at[0]+visible.centerX()-b.getScrollX();target[1]=at[1]+visible.centerY()-b.getScrollY();usable.set(true);return;
                 }
                 View pane=b;
                 while(!(pane instanceof android.widget.ScrollView)&&pane.getParent() instanceof View)pane=(View)pane.getParent();
                 require(pane instanceof android.widget.ScrollView&&pane.getLocalVisibleRect(visible));pane.getLocationOnScreen(at);
+                // getLocalVisibleRect includes the scrollable view's content origin, not its viewport origin.
+                visible.offset(-pane.getScrollX(),-pane.getScrollY());
+                require(!visible.isEmpty()&&visible.left>=0&&visible.top>=0&&visible.right<=pane.getWidth()&&visible.bottom<=pane.getHeight());
                 scroll[0]=at[0]+visible.left+visible.width()*(attempt%2==0?1:4)/5;
                 scroll[1]=at[1]+visible.top+visible.height()*7/8;scroll[2]=visible.height()*2/3;
             });
