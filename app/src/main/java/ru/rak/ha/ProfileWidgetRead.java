@@ -75,7 +75,7 @@ public final class ProfileWidgetRead extends Worker {
   final Map<String,String> values=new HashMap<>();
   final Map<String,String> units=new HashMap<>();
   final Set<String> commands=new HashSet<>();
-  long guardAt,rpmAt,connectionAt,activity;
+  long guardAt,rpmAt,connectionAt,activity;int autostartAction=AutostartState.NONE;
   String engine="",remote="";
   boolean stale=true,sessionIndependent;
  }
@@ -100,22 +100,22 @@ public final class ProfileWidgetRead extends Worker {
   DataSnapshot out=new DataSnapshot();
   for(String k:VehicleWidgets.KEYS){JSONObject field=fields.optJSONObject(k);out.values.put(k,RakApiVehicle.value(k,field));out.units.put(k,RakApiVehicle.unit(field));}
   for(String key:WidgetCommand.KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key)))out.commands.add(key);
-  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");String field=RakApiVehicle.engineField(caps,fields);if("remote_start".equals(field)){out.remote=RakApiVehicle.value(field,fields.optJSONObject(field));field="rpm";}out.engine=VehicleSafety.engineState(RakApiVehicle.commandValue(field,fields.optJSONObject(field)));out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
+  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");AutostartState auto=RakApiVehicle.autostart(fields,System.currentTimeMillis());out.autostartAction=auto.action();out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
  }
  static DataSnapshot directSnapshot(DirectCloudModel.Vehicle v,String source){
   DataSnapshot out=new DataSnapshot();long now=System.currentTimeMillis();
   for(String k:VehicleWidgets.KEYS)out.values.put(k,WidgetExternal.value(v,k));
   for(String[] m:TecelModel.SENSORS)out.units.put(m[0],m[2]);
-  out.commands.addAll(v.commands);out.engine=WidgetExternal.engine(v);out.remote=WidgetExternal.remote(v);out.activity=v.activity;
+  out.commands.addAll(v.commands);out.autostartAction=DirectCloudModel.autostart(v,source,now,android.os.SystemClock.elapsedRealtime()).action();out.engine=WidgetExternal.engine(v);out.remote=WidgetExternal.remote(v);out.activity=v.activity;
   out.guardAt=WidgetExternal.known(out.values.get("guard"))&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"guard",now):0;out.rpmAt=WidgetExternal.known(out.engine)&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"rpm",now):0;out.connectionAt=WidgetExternal.known(out.values.get("connection"))?now:0;
   out.stale=!"on".equals(out.values.get("connection"))||!WidgetExternal.fresh(v,source);return out;
  }
- static void mirrorActive(Context c,String device,long received){synchronized(WidgetCommand.lock){SharedPreferences settings=SecureStorage.prefs(c);Route route=Route.capture(settings,VehicleProfiles.active(settings));if(route==null||!route.current(c)||!device.equals(route.device))return;SharedPreferences active=c.getSharedPreferences(VehicleWidgets.CACHE,0),saved=cache(c,route.id);if(!device.equals(active.getString("device",""))||!route.source.equals(active.getString("source",""))||active.getLong("received",0)!=received||received<saved.getLong("received",0)&&route.identity.equals(saved.getString("identity","")))return;SharedPreferences.Editor ed=saved.edit().putString("identity",route.identity).putString("source",route.source).putString("device",device).putLong("received",received).putBoolean("stale",active.getBoolean("stale",true)).putBoolean("tecel_session_independent",active.getBoolean("tecel_session_independent",false));for(String key:VehicleWidgets.KEYS){ed.putString(key,active.getString(key,""));ed.putString("unit_"+key,active.getString("unit_"+key,""));}for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,active.getString("cmd_"+key,""));for(String key:new String[]{"field_guard_at","field_rpm_at","field_connection_at","starline_activity"})ed.putLong(key,active.getLong(key,0));for(String key:new String[]{"engine_running","remote_start"})ed.putString(key,active.getString(key,""));ed.apply();}}
+ static void mirrorActive(Context c,String device,long received){synchronized(WidgetCommand.lock){SharedPreferences settings=SecureStorage.prefs(c);Route route=Route.capture(settings,VehicleProfiles.active(settings));if(route==null||!route.current(c)||!device.equals(route.device))return;SharedPreferences active=c.getSharedPreferences(VehicleWidgets.CACHE,0),saved=cache(c,route.id);if(!device.equals(active.getString("device",""))||!route.source.equals(active.getString("source",""))||active.getLong("received",0)!=received||received<saved.getLong("received",0)&&route.identity.equals(saved.getString("identity","")))return;SharedPreferences.Editor ed=saved.edit().putString("identity",route.identity).putString("source",route.source).putString("device",device).putLong("received",received).putBoolean("stale",active.getBoolean("stale",true)).putBoolean("tecel_session_independent",active.getBoolean("tecel_session_independent",false));for(String key:VehicleWidgets.KEYS){ed.putString(key,active.getString(key,""));ed.putString("unit_"+key,active.getString("unit_"+key,""));}for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,active.getString("cmd_"+key,""));for(String key:new String[]{"field_guard_at","field_rpm_at","field_connection_at","starline_activity"})ed.putLong(key,active.getLong(key,0));for(String key:new String[]{"engine_running","remote_start"})ed.putString(key,active.getString(key,""));ed.putInt("autostart_action",active.getInt("autostart_action",-1)).putLong("autostart_checked",active.getLong("autostart_checked",0)).apply();}}
  static void invalidateTelemetry(Context c,Route r){synchronized(WidgetCommand.lock){if(r.current(c))cache(c,r.id).edit().remove("identity").remove("received").putBoolean("stale",true).apply();}}
  static boolean publish(Context c,Route r,DataSnapshot out){
   synchronized(WidgetCommand.lock){
    if(!r.current(c))return false;
-   SharedPreferences.Editor ed=cache(c,r.id).edit().putString("identity",r.identity).putString("source",r.source).putString("device",r.device).putLong("received",System.currentTimeMillis()).putBoolean("stale",out.stale).putBoolean("tecel_session_independent",out.sessionIndependent).putLong("field_guard_at",out.guardAt).putLong("field_rpm_at",out.rpmAt).putLong("field_connection_at",out.connectionAt).putLong("starline_activity",out.activity).putString("engine_running",out.engine).putString("remote_start",out.remote);
+   SharedPreferences.Editor ed=cache(c,r.id).edit().putString("identity",r.identity).putString("source",r.source).putString("device",r.device).putLong("received",System.currentTimeMillis()).putBoolean("stale",out.stale).putBoolean("tecel_session_independent",out.sessionIndependent).putLong("field_guard_at",out.guardAt).putLong("field_rpm_at",out.rpmAt).putLong("field_connection_at",out.connectionAt).putLong("starline_activity",out.activity).putString("engine_running",out.engine).putString("remote_start",out.remote).putInt("autostart_action",out.autostartAction).putLong("autostart_checked",System.currentTimeMillis());
    for(String k:VehicleWidgets.KEYS){ed.putString(k,out.values.getOrDefault(k,""));ed.putString("unit_"+k,out.units.getOrDefault(k,""));}
    for(String k:WidgetCommand.KEYS)ed.putString("cmd_"+k,out.commands.contains(k)?k:"");
    return ed.commit();
@@ -141,6 +141,7 @@ public final class ProfileWidgetRead extends Worker {
       out.guardAt=observed.getOrDefault("guard",0L);out.rpmAt=observed.getOrDefault("rpm",0L);out.connectionAt=observed.getOrDefault("connection",0L);
       String evidence=VehicleSafety.engineField(out.rpmAt,observed.getOrDefault("engine_running",0L),out.values.get("engine_running"));
       out.engine=VehicleSafety.engineState(VehicleSafety.commandValue(evidence,out.values.getOrDefault(evidence,"unknown")));
+      if("off".equals(out.engine)&&LinkStatus.observationRecent(observed.getOrDefault(evidence,0L),now))out.autostartAction=AutostartState.START;
       out.sessionIndependent=true;out.stale=false;
       result.set(out);if(tecel.watchConfirmed&&out.guardAt>0&&observed.getOrDefault(evidence,0L)>0)done.countDown();
      }catch(Exception e){done.countDown();}

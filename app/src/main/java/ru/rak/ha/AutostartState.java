@@ -1,0 +1,98 @@
+package ru.rak.ha;
+
+/** Independent, device-bound evidence for the dashboard and existing manual command path. */
+final class AutostartState {
+ static final int NONE=-1, START=2, STOP=3;
+ static final long SAMPLE_MS=120000L, FUTURE_MS=30000L;
+ enum Readiness { LEGACY, UNKNOWN, READY, BLOCKED }
+ enum Phase { UNKNOWN, OFF, STARTING, ON }
+ final Boolean ignition,running,active,neutral;
+ final Phase phase;
+ final Readiness readiness;
+ final boolean connected,sessionReported;
+ final Integer seconds,minutes;
+ AutostartState(Boolean ignition,Boolean running,Boolean active,Boolean neutral,Phase phase,Readiness readiness,
+                 boolean connected,boolean sessionReported,Integer seconds,Integer minutes){
+  this.ignition=ignition;this.running=running;this.active=active;this.neutral=neutral;
+  this.phase=phase;this.readiness=readiness;this.connected=connected;this.sessionReported=sessionReported;
+  this.seconds=seconds;this.minutes=minutes;
+ }
+ int action(){return action(connected,phase==Phase.STARTING,active,running,
+    active==null&&sessionReported&&readiness==Readiness.LEGACY?Readiness.UNKNOWN:readiness);}
+ static int action(boolean connected,boolean starting,Boolean active,Boolean running,Readiness readiness){
+  if(!connected)return NONE;
+  if(Boolean.TRUE.equals(active))return STOP;
+  if(starting||!Boolean.FALSE.equals(running))return NONE;
+  if((Boolean.FALSE.equals(active)||active==null&&readiness==Readiness.LEGACY)
+    &&(readiness==Readiness.READY||readiness==Readiness.LEGACY))return START;
+  return NONE;
+ }
+ static Boolean flag(String v){return "on".equals(v)?Boolean.TRUE:"off".equals(v)?Boolean.FALSE:null;}
+ static Boolean runningFromRpm(String v,Boolean explicit){
+  if(explicit!=null)return explicit;
+  int r=VehicleSafety.rpm(v);return r<0?null:r>0;
+ }
+ static Phase phase(Boolean active,boolean starting){
+  return starting?Phase.STARTING:Boolean.TRUE.equals(active)?Phase.ON:Boolean.FALSE.equals(active)?Phase.OFF:Phase.UNKNOWN;
+ }
+ static Readiness readiness(String value,boolean supported){
+  return "ready".equals(value)?Readiness.READY:"blocked".equals(value)?Readiness.BLOCKED:supported?Readiness.UNKNOWN:Readiness.LEGACY;
+ }
+ static boolean acceptPostCommandRead(int reads,long wait,long now,long deadline,boolean targetAlreadyObserved){
+  return !targetAlreadyObserved&&reads>=0&&reads<3&&wait>=0&&now>=0&&deadline>now&&wait<deadline-now;
+ }
+ static boolean recent(long measured,long now,long maxAge){
+  return measured>0&&now>0&&measured-now<=FUTURE_MS&&now-measured<=maxAge;
+ }
+ static int exactDeadlineSeconds(long deadline,long now){
+  long remaining=deadline-now;
+  return deadline>now&&now>0&&remaining>0&&remaining<=86400000L?(int)((remaining+999)/1000):-1;
+ }
+ static String timer(Integer seconds,Integer minutes){
+  if(seconds!=null&&seconds>=0)return String.format(java.util.Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
+  return minutes!=null&&minutes>0?"≈ "+minutes+" мин":"";
+ }
+ AutostartState withSeconds(Integer projected){
+  return new AutostartState(ignition,running,active,neutral,phase,readiness,connected,sessionReported,projected,minutes);
+ }
+ /** A received HA sample can corroborate once; a clock change or reread alone cannot restart it. */
+ static final class DisplayClock {
+  String sample="";
+  long deadline;
+  Integer seconds(String identity,Integer value,long elapsed){
+   if(identity.isEmpty()||value==null||value<=0||elapsed<0)return null;
+   if(!identity.equals(sample)){sample=identity;deadline=elapsed+value*1000L;}
+   int result=exactDeadlineSeconds(deadline,elapsed);
+   return result>=0?result:null;
+  }
+  void clear(){sample="";deadline=0;}
+ }
+ /** Only valid, device-bound, active samples reach this 10-minute-call-rate-independent reducer. */
+ static final class Counter {
+  private long stateAt,observed;
+  private int value=-1;
+  private boolean stopped;
+  synchronized boolean record(int remaining,boolean active,long providerState,long receivedWall,long receivedElapsed){
+   if(providerState<=0||receivedWall<=0||receivedElapsed<=0||providerState-receivedWall>FUTURE_MS||providerState<stateAt||receivedElapsed<observed)return false;
+   if(!active){stateAt=providerState;observed=receivedElapsed;value=-1;stopped=true;return false;}
+   if(remaining<=0||remaining>86400)return false;
+   if(stopped&&providerState<=stateAt)return false;
+   if(value<0||providerState>stateAt){
+    if(!recent(providerState,receivedWall,SAMPLE_MS))return false;
+   }else{
+    long elapsed=receivedElapsed-observed;
+    if(elapsed<=0||elapsed>SAMPLE_MS||remaining>=value||value-remaining>elapsed/1000+30)return false;
+    int predicted=seconds(receivedElapsed);
+    if(predicted<0||remaining>predicted+10)return false;
+   }
+   stateAt=providerState;observed=receivedElapsed;value=remaining;stopped=false;return true;
+  }
+  synchronized long observed(){return value<0?0:observed;}
+  synchronized long deadline(){return value<0?0:observed+value*1000L;}
+  synchronized int seconds(long elapsed){
+   if(value<0||elapsed<observed||elapsed-observed>SAMPLE_MS)return -1;
+   long remaining=value-(elapsed-observed)/1000;
+   return remaining<=0?-1:(int)remaining;
+  }
+ }
+}

@@ -41,7 +41,20 @@ final class DirectCloudChecks {
   require(!ProviderConfig.parse("{\"ZONT_CLIENT_EMAIL\":\"not-an-email\"}").configured("zont"));
   DirectCloudModel.Vehicle star=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"controls\":[{\"type\":\"arm\"},{\"type\":\"ign_start\"},{\"type\":\"ign_stop\"}],\"car_state\":{\"arm\":true,\"ign\":false,\"r_start\":false},\"battery\":12.6}"),true);
   require("Close".equals(star.state.opt("central_lock"))&&"derived_from_guard".equals(star.state.opt("central_lock_source")));
-  require(star.commands.contains("guard_off")&&!star.state.has("rpm")&&!star.state.has("engine_running"));
+  require(star.commands.contains("guard_off")&&!star.state.has("rpm")&&Boolean.FALSE.equals(star.state.opt("engine_running")));
+  DirectCloudModel.Vehicle separate=DirectCloudModel.starline(new JSONObject().put("device_id",12).put("status",1)
+   .put("car_state",new JSONObject().put("run",true).put("ign",true).put("neutral",2)),true);
+  require("EngineOn".equals(separate.state.optString("ignition_switch"))&&Boolean.TRUE.equals(separate.state.opt("engine_running"))
+   &&!separate.state.has("remote_start")&&!separate.state.has("program_neutral"));
+  JSONObject detail=new JSONObject().put("data",new JSONObject().put("device_id","12").put("status",1).put("activity_ts",1797675689L)
+   .put("state",new JSONObject().put("run",true).put("ign",true).put("r_start",true).put("neutral",false)
+    .put("r_start_timer",520).put("ts",1797675689L)));
+  DirectCloudModel.Vehicle projected=DirectCloudModel.starlineDetail(star,detail,1797675690000L);
+  require(projected!=null&&Boolean.TRUE.equals(projected.state.opt("remote_start"))
+   &&Boolean.FALSE.equals(projected.state.opt("program_neutral"))&&projected.state.optInt("starline_timer_raw",-1)==520
+   &&projected.commands.equals(star.commands));
+  detail.getJSONObject("data").put("device_id","13");
+  require(DirectCloudModel.starlineDetail(star,detail,1797675690000L)==null);
   require(DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"car_state\":{\"arm\":true}}"),false).commands.isEmpty());
   DirectCloudModel.Vehicle starCatalog=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\",\"controls\"],\"controls\":{\"disarm_trunk\":{\"title\":\"Trunk\"},\"poke\":{\"title\":\"Search\"}},\"car_state\":{\"arm\":false}}"),true);
   require(starCatalog.commands.contains("trunk_open")&&starCatalog.commands.contains("search_on"));
@@ -69,7 +82,7 @@ final class DirectCloudChecks {
   require(DirectCloudModel.starlineCommand(dvr,"video_on").getInt("dvr")==1&&DirectCloudModel.starlineCommand(dvr,"video_off").getInt("dvr")==0);
   require(DirectCloudModel.starlineCommand(star,"guard_off").getInt("arm")==0);
   require(DirectCloudModel.starlineCommand(star,"autolaunch_on").getInt("ign_start")==1&&DirectCloudModel.starlineCommand(star,"autolaunch_off").getInt("ign_stop")==1);
-  require(Boolean.FALSE.equals(star.state.opt("remote_start"))&&!star.state.has("engine_running"));
+  require(Boolean.FALSE.equals(star.state.opt("remote_start"))&&Boolean.FALSE.equals(star.state.opt("engine_running")));
   require(DirectCloudModel.starlineFresh(1000000,1100000)&&!DirectCloudModel.starlineFresh(1000000,1800000)&&!DirectCloudModel.starlineFresh(0,1100000));
   JSONObject raw=new JSONObject("{\"functions\":[\"state\"],\"car_state\":{\"arm\":false},\"controls\":{\"arm_stop\":{\"title\":\"fixture\"}}}");require(DirectCloudModel.starlineControls(raw,true).size()==1&&"arm_stop".equals(DirectCloudModel.starlineControls(raw,true).get("guard_off"))&&DirectCloudModel.starlineControls(raw,false).isEmpty());raw.remove("controls");require(DirectCloudModel.starlineControls(raw,true).isEmpty());
   require("enabled".equals(DirectCloudModel.zontCommand("12","guard_on").getString("value")));
@@ -119,7 +132,7 @@ final class DirectCloudChecks {
   DirectCloudModel.Vehicle zontQueued=DirectCloudModel.zont(zontRaw,online);
   require(Boolean.TRUE.equals(zontQueued.state.opt("remote_start"))&&Boolean.FALSE.equals(zontQueued.state.opt("engine_running")));
   String zont=DirectCloudModel.ZONT,pandora=DirectCloudModel.PANDORA,starline=DirectCloudModel.STARLINE;
-  if(!"off".equals(WidgetExternal.observation(zontQueued,zont,2)))throw new AssertionError("ZONT cloud mode alone must not count as engine running");
+  if(!"on".equals(WidgetExternal.observation(zontQueued,zont,2)))throw new AssertionError("ZONT session mode is distinct from physical engine");
   auto.put("state","disabled");
   DirectCloudModel.Vehicle zontIdle=DirectCloudModel.zont(zontRaw,online);
   zontRaw.getJSONObject("io").put("engine-state",true);
@@ -138,14 +151,14 @@ final class DirectCloudChecks {
   JSONObject pRaw=new JSONObject().put("id",12).put("type","alarm");
   JSONObject pOld=new JSONObject().put("online",1).put("bit_state_1","0").put("state_utc",1000);
   DirectCloudModel.Vehicle pBefore=DirectCloudModel.pandora(pRaw,pOld);
-  DirectCloudModel.Vehicle pMixed=DirectCloudModel.pandora(pRaw,new JSONObject().put("online",1).put("bit_state_1","4").put("state_utc",1100));
+  DirectCloudModel.Vehicle pMixed=DirectCloudModel.pandora(pRaw,new JSONObject().put("online",1).put("bit_state_1","20").put("state_utc",1100));
   pMixed.state.put("provider_field_at",new JSONObject().put("bit_state_1",1000000));
   require(!WidgetExternal.observedTransition(pBefore,pMixed,pandora,2,1050000,1101000));
   pMixed.state.getJSONObject("provider_field_at").put("bit_state_1",1100000);
   require(WidgetExternal.observedTransition(pBefore,pMixed,pandora,2,1050000,1101000));
   JSONObject plain=new JSONObject();
-  JSONObject rpm=new JSONObject().put("value",0).put("quality","unverified").put("ha_observed_at","2026-01-01T10:00:00Z");
-  JSONObject engine=new JSONObject().put("value",true).put("quality","unverified").put("ha_observed_at","2026-01-01T10:00:02Z");
+  JSONObject rpm=new JSONObject().put("value",0).put("quality","unverified").put("ha_observed_at",java.time.Instant.now().minusSeconds(10).toString());
+  JSONObject engine=new JSONObject().put("value",true).put("quality","unverified").put("ha_observed_at",java.time.Instant.now().minusSeconds(8).toString());
   JSONObject zontHa=new JSONObject().put("rpm",rpm).put("engine_running",engine);
   require("engine_running".equals(RakApiVehicle.engineField(plain,zontHa)));
   require("on".equals(ProfileWidgetRead.haSnapshot(zontHa,plain).engine));
@@ -159,5 +172,12 @@ final class DirectCloudChecks {
   require("off".equals(ProfileWidgetRead.haSnapshot(starHa,plain).engine)&&"on".equals(ProfileWidgetRead.haSnapshot(starHa,plain).remote));
   starHa.put("remote_start",new JSONObject().put("value",JSONObject.NULL).put("quality","unavailable"));
   require("remote_start".equals(RakApiVehicle.engineField(plain,starHa))&&"unknown".equals(ProfileWidgetRead.haSnapshot(starHa,plain).remote));
+  JSONObject next=new JSONObject().put("connection",engine).put("engine_running",engine).put("remote_start_session",engine)
+   .put("remote_start_remaining_seconds",new JSONObject().put("value",500).put("unit","s").put("quality","unverified").put("ha_observed_at",java.time.Instant.now().toString()));
+  AutostartState session=RakApiVehicle.autostart(next,System.currentTimeMillis());
+  require(Boolean.TRUE.equals(session.running)&&Boolean.TRUE.equals(session.active)&&session.seconds!=null&&session.seconds>490&&session.action()==AutostartState.STOP);
+  next.put("remote_start_session",new JSONObject().put("value",JSONObject.NULL).put("quality","unavailable")).put("remote_start",engine);
+  session=RakApiVehicle.autostart(next,System.currentTimeMillis());
+  require(Boolean.TRUE.equals(session.running)&&session.active==null&&session.seconds==null&&session.action()==AutostartState.NONE);
  }
 }

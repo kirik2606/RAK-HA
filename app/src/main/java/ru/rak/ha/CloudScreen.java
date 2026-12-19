@@ -39,6 +39,10 @@ final class CloudScreen {
  RakDashboard rakLive; RakCommandJob rakCommand; JSONObject rakCaps=new JSONObject(); TecelClient tecel;ExternalCloudSession external;final TecelClient.AuthCache tecelAuth=TecelClient.SHARED_AUTH;final HashMap<String,JSONObject> tecelRaw=new HashMap<>();final HashMap<String,Long> tecelSeen=new HashMap<>();final HashMap<String,HashMap<String,Long>> tecelFields=new HashMap<>();String freshnessSignature="";long tecelClock;int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,tecelRateLimited;
  LinkStatus.InitialObservation initialTecel;String initialTecelDevice="";Runnable initialTecelRetry,initialTecelDeadline;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute; boolean routeMonitorRegistered; ConnectivityManager.NetworkCallback routeCallback;
+ JSONObject rakAutostartFields=new JSONObject();final AutostartState.DisplayClock haAutostartClock=new AutostartState.DisplayClock();
+ LinearLayout autostartReadout,autostartHero;TextView ignitionStatus,engineStatus,remoteStatus;
+ final Runnable autostartTick=this::tickAutostart;
+ void tickAutostart(){if(attached&&active&&a.resumed)renderAutostart(autostartStatus());}
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature="";int animatedEngine=-2,animatedGuard=-2; 
  static final long RESUME_COVER_IDLE_MS=30000;
  boolean startupSeen,interruptedStartup;long pausedAt=-1;StartupCover startup;
@@ -57,7 +61,7 @@ final class CloudScreen {
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;int refreshRequest=-1;java.util.function.BiConsumer<Boolean,String> settingsReadResult;
  static final class PendingAction {
-  final String key,device,entity,baseline;final int session;final long deadline;final long started=SystemClock.elapsedRealtime();volatile long sentWall;int request=-1;boolean accepted,manualGuard,rakManualSession,directManualSession;String rakBaseline="",rakStatus="";
+  final String key,device,entity,baseline;final int session;final long deadline;final long started=SystemClock.elapsedRealtime();volatile long sentWall,starlineBefore;int request=-1;boolean accepted,manualGuard,rakManualSession,directManualSession;String rakBaseline="",rakStatus="";
   PendingAction(String k,String d,String e,String b,int s){key=k;device=d;entity=e;baseline=b;session=s;deadline=SystemClock.elapsedRealtime()+ACTION_WAIT_MS;}
  }
  PendingAction pendingAction;
@@ -79,7 +83,7 @@ final class CloudScreen {
  void onActionTimeout(){expireAction(SystemClock.elapsedRealtime());}
  void expireAction(long now){if(pendingAction==null)return;long remaining=pendingAction.deadline-now;if(remaining>0){ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,remaining);return;}if(rakCommand!=null)rakCommand.close();clearAction();if(active&&a.resumed&&!a.gate.locked)a.banner("Выполнение не подтверждено","Проверьте автомобиль перед повторной командой.",false);}
  boolean starlineDirect(){return !a.demo()&&"starline".equals(OnlineSettings.source(p));}
- String engineEvidence(){if(!a.demo()&&!OnlineSettings.direct(p))return haEngineField();if(independentTecel())return tecelEngineField(false);return starlineDirect()?"remote_start":OnlineSettings.external(p)&&fieldFresh("engine_running")?"engine_running":"rpm";}
+ String engineEvidence(){if(!a.demo()&&!OnlineSettings.direct(p))return haEngineField();if(independentTecel())return tecelEngineField(false);return OnlineSettings.external(p)&&states.containsKey(tecelId("binary_sensor",selected,"remote_start"))?"remote_start":OnlineSettings.external(p)&&fieldFresh("engine_running")?"engine_running":"rpm";}
  String haEngineField(){
   JSONObject rpm=states.get(RakApiVehicle.id("rpm")),engine=states.get(RakApiVehicle.id("engine_running"));
   boolean remote=states.containsKey(RakApiVehicle.id("remote_start"));
@@ -101,9 +105,14 @@ final class CloudScreen {
   String entity=(!OnlineSettings.direct(p)||independentTecel())&&action.key.startsWith("autolaunch_")?confirmationEntity(action.key):action.entity;
   String evidence=action.key.startsWith("guard_")?"guard":entity.endsWith("_remote_start")?"remote_start":entity.endsWith("_engine_running")?"engine_running":"rpm";
   if(OnlineSettings.direct(p)&&!fieldFresh(evidence))return;
+  if(starlineDirect()&&"remote_start".equals(evidence)){
+   if(action.sentWall<=0||external==null||external.latest==null)return;
+   long at=DirectCloudModel.measuredAt(external.latest,"starline",evidence,0);
+   if(at<=action.starlineBefore||at<action.sentWall-1000||at>System.currentTimeMillis()+30000)return;
+  }
   JSONObject state=states.get(entity);if(state==null)return;
   if(OnlineSettings.direct(p)&&"pandora".equals(OnlineSettings.source(p))){
-   String field=action.key.startsWith("guard_")?"guard":action.entity.endsWith("_engine_running")?"engine_running":"rpm";
+   String field=action.key.startsWith("guard_")?"guard":action.entity.endsWith("_remote_start")?"remote_start":action.entity.endsWith("_engine_running")?"engine_running":"rpm";
    if(action.sentWall<=0||external==null||external.latest==null||!DirectCloudModel.postCommandSample(external.latest,field,action.sentWall,System.currentTimeMillis()))return;
   }
   boolean rak=!a.demo()&&!OnlineSettings.direct(p);
@@ -114,9 +123,11 @@ final class CloudScreen {
   }else if(action.directManualSession){if(!action.accepted||fieldAt(selected,evidence)<=action.started)return;}else if(action.manualGuard){if(!action.accepted||fieldAt(selected,"guard")<=action.started)return;}else{String changed=state.optString("last_changed","");if(action.baseline.isEmpty()||changed.isEmpty()||changed.compareTo(action.baseline)<=0)return;}
   String v=state.optString("state","");boolean target=false;String result="";
   switch(action.key){case "guard_on":target="on".equals(v);result="Команда закрытия выполнена";break;case "guard_off":target="off".equals(v);result="Команда открытия выполнена";break;case "autolaunch_on":case "autolaunch_off":
-   if(starlineDirect()&&action.entity.endsWith("_remote_start")){target=action.key.equals("autolaunch_on")?"on".equals(v):"off".equals(v);result=action.key.equals("autolaunch_on")?"Автозапуск активен":"Автозапуск не активен";break;}
+   if(OnlineSettings.external(p)&&action.entity.endsWith("_remote_start")){target=action.key.equals("autolaunch_on")?"on".equals(v):"off".equals(v);result=action.key.equals("autolaunch_on")?"Автозапуск активен":"Автозапуск не активен";break;}
    if((OnlineSettings.external(p)||independentTecel())&&entity.endsWith("_engine_running")){target=action.key.equals("autolaunch_on")?"on".equals(v):"off".equals(v);result=action.key.equals("autolaunch_on")?"Двигатель запущен":"Двигатель остановлен";break;}
    try{double rpm=Double.parseDouble(v);if(Double.isNaN(rpm)||Double.isInfinite(rpm)||rpm<0)return;target=action.key.equals("autolaunch_on")?rpm>0:rpm==0;result=action.key.equals("autolaunch_on")?"Двигатель запущен":"Двигатель остановлен";}catch(NumberFormatException ignored){return;}break;}
+  if(target&&"zont".equals(OnlineSettings.source(p))&&"autolaunch_on".equals(action.key)
+     &&(external==null||external.latest==null||!Boolean.TRUE.equals(external.latest.state.opt("engine_running"))))return;
   if(target&&action.directManualSession){endAction(true,"Состояние изменилось",RakCommandObservation.label(action.key)+" · по показаниям Tecel");return;}
   if(target&&action.manualGuard){endAction(true,"Состояние охраны получено","on".equals(v)?"Tecel сообщает: под охраной":"Tecel сообщает: снят с охраны");return;}
   if(target)endAction(true,rak||OnlineSettings.external(p)?"Состояние изменилось":"Команда выполнена",rak?RakCommandObservation.label(action.key)+" · по показаниям HA":OnlineSettings.external(p)?result+" · по показаниям облака":result);
@@ -160,8 +171,22 @@ final class CloudScreen {
   LinearLayout.LayoutParams helpParams=new LinearLayout.LayoutParams(-1,-2);helpParams.bottomMargin=a.dp(DesignTokens.GAP);
   left.addView(connectionHelp,helpParams);connectionHelp.setOnClickListener(v->showConnectionRecovery());
   hero=new SwipeCard(a,delta->{metricsPage=!metricsPage;updateHeroDots();});hero.setBackground(a.panel(MainActivity.PANEL,DesignTokens.HERO));hero.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));left.addView(hero,new LinearLayout.LayoutParams(-1,-2));
-  heroCar=a.vertical();hero.addView(heroCar);
-  diagram=new VehicleDiagram(a);diagram.reserveMetricSpace=true;carMetricHold=new MetricHold((v,x,y)->{VehicleDiagram d=(VehicleDiagram)v;int hit=d.metricAt(x,y);return hit>=0?hit:HistoryScreen.allowed(this)&&d.bodyAt(x,y)?4:-1;},i->{if(i<4)pickSlot(true,i);},i->openSlotHistory(true,i));diagram.setOnTouchListener(carMetricHold);diagram.setOnLongClickListener(v->{pickCarSlot();return true;});heroCar.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(180)));left.addOnLayoutChangeListener((view,ll,tt,rr,bb,ol,ot,orr,ob)->{int width=rr-ll;if(width<=0||diagram==null||!attached||view!=panes.controls)return;int target=Math.max(a.dp(150),Math.min(a.dp(280),(int)(width*.68f)));int windowHeight=panes.getHeight();if(windowHeight>0)target=Math.min(target,Math.max(a.dp(110),(int)(windowHeight*.56f)));if(diagram.getLayoutParams().height!=target){diagram.getLayoutParams().height=target;diagram.requestLayout();}if(rr-ll!=orr-ol)queue();});
+  heroCar=a.vertical();hero.addView(heroCar);autostartHero=a.vertical();heroCar.addView(autostartHero);
+  diagram=new VehicleDiagram(a);diagram.reserveMetricSpace=true;carMetricHold=new MetricHold((v,x,y)->{VehicleDiagram d=(VehicleDiagram)v;int hit=d.metricAt(x,y);return hit>=0?hit:HistoryScreen.allowed(this)&&d.bodyAt(x,y)?4:-1;},i->{if(i<4)pickSlot(true,i);},i->openSlotHistory(true,i));diagram.setOnTouchListener(carMetricHold);diagram.setOnLongClickListener(v->{pickCarSlot();return true;});autostartHero.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(180)));left.addOnLayoutChangeListener((view,ll,tt,rr,bb,ol,ot,orr,ob)->{int width=rr-ll;if(width<=0||diagram==null||!attached||view!=panes.controls)return;int target=Math.max(a.dp(150),Math.min(a.dp(280),(int)(width*.68f)));int windowHeight=panes.getHeight();if(windowHeight>0)target=Math.min(target,Math.max(a.dp(110),(int)(windowHeight*.56f)));if(diagram.getLayoutParams().height!=target){diagram.getLayoutParams().height=target;diagram.requestLayout();}if(rr-ll!=orr-ol)queue();});
+  autostartReadout=a.vertical();autostartReadout.setPadding(a.dp(12),a.dp(4),a.dp(12),a.dp(8));
+  ignitionStatus=a.text("",14,MainActivity.MUTED);engineStatus=a.text("",14,MainActivity.MUTED);remoteStatus=a.text("",14,MainActivity.MUTED);
+  for(TextView view:new TextView[]{ignitionStatus,engineStatus,remoteStatus}){view.setPadding(0,a.dp(3),0,a.dp(3));autostartReadout.addView(view);}
+  autostartHero.addView(autostartReadout,new LinearLayout.LayoutParams(-1,-2));
+  autostartHero.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,orr,ob)->{
+   if(!attached||view!=autostartHero||r-l<=0)return;
+   boolean wideState=r-l>=a.dp(525)&&a.getResources().getConfiguration().fontScale<=1.2f;
+   int direction=wideState?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL;
+   if(autostartHero.getOrientation()==direction)return;
+   autostartHero.setOrientation(direction);
+   autostartHero.removeView(autostartReadout);autostartHero.addView(autostartReadout,wideState?0:1,
+     new LinearLayout.LayoutParams(wideState?a.dp(200):-1,-2));
+   LinearLayout.LayoutParams d=(LinearLayout.LayoutParams)diagram.getLayoutParams();d.width=wideState?0:-1;d.weight=wideState?1:0;diagram.setLayoutParams(d);
+  });
   doorSummary=a.text("",13,MainActivity.MUTED);doorSummary.setGravity(Gravity.CENTER);heroCar.addView(doorSummary);
   heroMetrics=a.vertical();hero.addView(heroMetrics);heroLayoutKey="";heroCards.clear();heroIcons.clear();heroValues.clear();heroLabels.clear();heroAge=null;heroMetricHold=new MetricHold((v,x,y)->x>=0&&y>=0&&x<v.getWidth()&&y<v.getHeight()?(Integer)v.getTag():-1,i->pickSlot(false,i),i->openSlotHistory(false,i));
   heroDots=a.text("",12,MainActivity.ACCENT);heroDots.setGravity(Gravity.CENTER);heroDots.setPadding(0,a.dp(8),0,a.dp(8));heroDots.setMinHeight(a.dp(DesignTokens.TOUCH));left.addView(heroDots);heroDots.setOnClickListener(v->{if(hero!=null)hero.advance(1);});switchHero();
@@ -175,7 +200,7 @@ final class CloudScreen {
  }
  void switchHero(){if(hero!=null)hero.setPage(metricsPage?1:0);updateHeroDots();}
  void updateHeroDots(){if(heroDots==null)return;heroDots.setText(metricsPage?"•  ━  Датчики":"━  •  Автомобиль");heroDots.setContentDescription((metricsPage?"Датчики":"Автомобиль")+" · следующая карточка, свайп в любую сторону");}
- void detach(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();closeService();cancelMetricHolds();heroLayoutKey="";heroCards.clear();heroIcons.clear();heroValues.clear();heroLabels.clear();heroAge=null;stopStartup();displayedMetrics.clear();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
+ void detach(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();closeService();cancelMetricHolds();heroLayoutKey="";heroCards.clear();heroIcons.clear();heroValues.clear();heroLabels.clear();heroAge=null;stopStartup();displayedMetrics.clear();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);ui.removeCallbacks(autostartTick);autostartHero=null;autostartReadout=null;ignitionStatus=null;engineStatus=null;remoteStatus=null;queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
  void resume(){
   if(!LegalScreen.accepted(p))return;
   if(attached){ui.removeCallbacks(serviceTick);ui.post(serviceTick);}
@@ -260,7 +285,7 @@ final class CloudScreen {
   if(activeNetwork()!=null)connect();
  }
  void close(){pause();}
- void disconnect(String m){clearInitialTecel();closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}if(external!=null){external.close();external=null;}ready=false;requests.clear();message=m;queue();}
+ void disconnect(String m){rakAutostartFields=new JSONObject();haAutostartClock.clear();ui.removeCallbacks(autostartTick);clearInitialTecel();closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}if(external!=null){external.close();external=null;}ready=false;requests.clear();message=m;queue();}
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));if((type&InputType.TYPE_MASK_VARIATION)==InputType.TYPE_TEXT_VARIATION_PASSWORD){SecretField entry=SecretField.themed(a,hint,false);entry.input.setText(value);a.root.addView(entry);return entry.input;}EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  final RakPairingScreen pairing=new RakPairingScreen(this);
  final RakScenarioScreen scenarios=new RakScenarioScreen(this);
@@ -284,7 +309,11 @@ final class CloudScreen {
    if(!RakApiVehicle.available(caps,"location_available")&&a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();
    devices.clear();entities.clear();states.clear();rakCaps=caps;backupRoute=external;
    devices.put(selected,obj("id",selected,"name","Автомобиль"));
-   if(RakApiVehicle.available(caps,"vehicle_data_available"))for(String key:RakApiVehicle.STATE)if(state.has(key))rakField(key,state.optJSONObject(key));
+   rakAutostartFields=RakApiVehicle.available(caps,"vehicle_data_available")?state:new JSONObject();
+   if(RakApiVehicle.available(caps,"vehicle_data_available")){
+    for(String key:RakApiVehicle.STATE)if(state.has(key))rakField(key,state.optJSONObject(key));
+    if(state.has("remote_start_session"))rakField("remote_start",state.optJSONObject("remote_start_session"));
+   }
    if(RakApiVehicle.available(caps,"location_available"))for(String key:RakApiVehicle.LOCATION)if(location.has(key))rakField(key,location.optJSONObject(key));
    if(RakApiVehicle.available(caps,"vehicle_data_available")&&RakSensorCatalog.enabled(caps))for(RakSensorCatalog.Sensor sensor:extras){
     entities.put(sensor.id,obj("entity_id",sensor.id,"unique_id",sensor.id,"device_id",selected,"platform","rak_v1","name",sensor.name,"catalog_kind",sensor.kind));
@@ -434,7 +463,34 @@ final class CloudScreen {
  String command(String key){String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith("button.")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null)return null;found=id;}}return found;}
  boolean available(String id){JSONObject s=states.get(id);return s!=null&&!"unavailable".equals(s.optString("state"));}
  // Guard commands are not independent central-lock commands. Never infer engine operation from ignition alone.
- int engineCommand(){if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))return -1;if(starlineDirect()){String remote=stateOf("binary_sensor","remote_start");return "on".equals(remote)?3:"off".equals(remote)?2:-1;}if(OnlineSettings.external(p)&&fieldFresh("engine_running")){String engine=stateOf("binary_sensor","engine_running");if("on".equals(engine))return 3;if("off".equals(engine))return 2;}String value;if(!a.demo()&&!OnlineSettings.direct(p)){String field=haEngineField();value=VehicleSafety.commandValue(field,stateOf("rpm".equals(field)?"sensor":"binary_sensor",field));}else value=independentTecel()?tecelEngineValue():stateOf("sensor","rpm");int rpm=VehicleSafety.rpm(value);return rpm<0?-1:rpm>0?3:2;}
+ AutostartState autostartStatus(){
+  long now=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+  if(!a.demo()&&OnlineSettings.external(p))return DirectCloudModel.autostart(external==null?null:external.latest,OnlineSettings.source(p),now,elapsed);
+  if(!a.demo()&&!OnlineSettings.direct(p)){
+   AutostartState auto=RakApiVehicle.autostart(rakAutostartFields,now);
+   if(auto.seconds==null)return auto;
+   JSONObject expiry=rakAutostartFields.optJSONObject("remote_start_until"),remaining=rakAutostartFields.optJSONObject("remote_start_remaining_seconds");
+   String absolute=RakApiVehicle.freshValue(rakAutostartFields,"remote_start_until",now,true);
+   String key=AutostartState.exactDeadlineSeconds(VehicleSafety.observedMillis(absolute),now)>=0?"until:"+absolute:
+     remaining==null?"":"remaining:"+remaining.optString("value")+":"+RakApiVehicle.observed(remaining);
+   return auto.withSeconds(haAutostartClock.seconds(key,auto.seconds,elapsed));
+  }
+  Boolean ignition=fieldFresh("ignition")||a.demo()?AutostartState.flag(stateOf("binary_sensor","ignition")):null;
+  String key=a.demo()?"rpm":tecelEngineField(false);
+  boolean fresh=a.demo()||LinkStatus.observationRecent(fieldAt(selected,key),elapsed);
+  Boolean running=fresh?AutostartState.runningFromRpm("rpm".equals(key)?stateOf("sensor","rpm"):"",
+    "engine_running".equals(key)?AutostartState.flag(stateOf("binary_sensor",key)):null):null;
+  Boolean remote=a.demo()?running:null;
+  return new AutostartState(ignition,running,remote,null,AutostartState.phase(remote,false),AutostartState.Readiness.LEGACY,
+    ready&&(a.demo()||sourceReady()),a.demo(),null,null);
+ }
+ int engineCommand(){
+  if(!ready)return -1;
+  AutostartState state=autostartStatus();
+  if(independentTecel()&&!state.connected&&state.readiness==AutostartState.Readiness.LEGACY&&Boolean.FALSE.equals(state.running)
+    &&!state.sessionReported)return AutostartState.START;
+  return state.action();
+ }
  int guardCommand(){if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))return -1;String guard=independentTecel()?displayValue("binary_sensor","guard"):stateOf("binary_sensor","guard");return "on".equals(guard)?1:"off".equals(guard)?0:-1;}
  int dynamicCommand(int group){return group==0?engineCommand():guardCommand();}
  boolean usableCommand(int i){if(VehicleProfiles.drafting(p))return false;if(independentTecel())return i>=0&&i<KEYS.length&&dynamicCommand(commandGroup(KEYS[i]))==i&&manualClosedAction(i);if(a.demo())return demoWaitingKey.isEmpty()&&i>=0&&i<KEYS.length&&ready&&"on".equals(stateOf("binary_sensor","connection"));if(OnlineSettings.external(p)&&(external==null||external.busy))return false;if(OnlineSettings.direct(p)&&(!tecelFresh()||i<0||i>=KEYS.length||(i<2?guardCommand()!=i:engineCommand()!=i)))return false;if(OnlineSettings.direct(p)&&"tecel".equals(OnlineSettings.source(p))&&(tecel==null||!tecel.manualSessionAvailable(selected,KEYS[i])))return false;if(WidgetCommand.busy(a)||WidgetCommand.appCommand.get())return false;if(i<0||i>=KEYS.length||!ready||!"on".equals(stateOf("binary_sensor","connection"))||(pendingAction!=null||requests.containsValue("command")))return false;String id=command(KEYS[i]);return id!=null&&available(id);}
@@ -649,10 +705,10 @@ final class CloudScreen {
    if(uid.endsWith("_"+key)||id.endsWith("_"+key)){JSONObject s=states.get(id);if(s==null)continue;if(found!=null)return "";found=s.optString("state","");}}
   return found==null?"":found;
  }
- void publishWidget(){if(VehicleProfiles.drafting(p)||a.demo()||!ready||selected.isEmpty()||last<=0)return;if(OnlineSettings.external(p)){if(external!=null)external.publishWidget();return;}String[] values=new String[VehicleWidgets.KEYS.length];Map<String,String> ids=new HashMap<>();for(int i=0;i<values.length;i++){String key=VehicleWidgets.KEYS[i],domain=i==8||i>=10?"sensor":"binary_sensor";if("sensor".equals(domain)){String entity=exactSensor(key);JSONObject s=states.get(entity);values[i]=OnlineSettings.direct(p)?stateOf(domain,key):s==null?"":s.optString("state","");if(!entity.isEmpty())ids.put(key,entity);continue;}values[i]=stateOf(domain,key);String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null){found="";break;}found=id;}}if(found!=null&&!found.isEmpty())ids.put(key,found);}SharedPreferences.Editor widgetCommands=a.getSharedPreferences(VehicleWidgets.CACHE,0).edit();for(String metric:new String[]{"battery_voltage","rpm","speed","temperature"})widgetCommands.putString("unit_"+metric,sensorUnit(metric));for(String key:KEYS){String id=command(key);widgetCommands.putString("cmd_"+key,id==null?"":OnlineSettings.direct(p)?id:"v1");}widgetCommands.putBoolean("tecel_session_independent",independentTecel()).apply();boolean direct=OnlineSettings.direct(p);String engine=null,remote=null;
+ void publishWidget(){if(VehicleProfiles.drafting(p)||a.demo()||!ready||selected.isEmpty()||last<=0)return;if(OnlineSettings.external(p)){if(external!=null)external.publishWidget();return;}String[] values=new String[VehicleWidgets.KEYS.length];Map<String,String> ids=new HashMap<>();for(int i=0;i<values.length;i++){String key=VehicleWidgets.KEYS[i],domain=i==8||i>=10?"sensor":"binary_sensor";if("sensor".equals(domain)){String entity=exactSensor(key);JSONObject s=states.get(entity);values[i]=OnlineSettings.direct(p)?stateOf(domain,key):s==null?"":s.optString("state","");if(!entity.isEmpty())ids.put(key,entity);continue;}values[i]=stateOf(domain,key);String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null){found="";break;}found=id;}}if(found!=null&&!found.isEmpty())ids.put(key,found);}SharedPreferences.Editor widgetCommands=a.getSharedPreferences(VehicleWidgets.CACHE,0).edit();for(String metric:new String[]{"battery_voltage","rpm","speed","temperature"})widgetCommands.putString("unit_"+metric,sensorUnit(metric));for(String key:KEYS){String id=command(key);widgetCommands.putString("cmd_"+key,id==null?"":OnlineSettings.direct(p)?id:"v1");}widgetCommands.putBoolean("tecel_session_independent",independentTecel()).putInt("autostart_action",engineCommand()).putLong("autostart_checked",last).apply();boolean direct=OnlineSettings.direct(p);String engine=null,remote=null;
  if(direct){if(independentTecel())engine=VehicleSafety.engineState(tecelEngineValue());}
  else{String control=haEngineField();remote="remote_start".equals(control)?stateOf("binary_sensor","remote_start"):"";
-  String physical="remote_start".equals(control)?"rpm":control;engine=VehicleSafety.engineState(VehicleSafety.commandValue(physical,stateOf("rpm".equals(physical)?"sensor":"binary_sensor",physical)));}
+  Boolean physical=autostartStatus().running;engine=physical==null?"unknown":physical?"on":"off";}
  VehicleWidgets.publish(a,selected,values,metricStale(),last,ids,direct?criticalTimes():null,engine,remote);}
  // Each field has its own display quality. The connection is the only global mute.
  boolean diagramFieldOld(String domain,String key,String value){
@@ -671,17 +727,38 @@ final class CloudScreen {
   boolean offline=metricStale(),lockOld=diagramFieldOld("binary_sensor","central_lock",lock),guardOld=diagramFieldOld("binary_sensor","guard",guard);
   String[] doors=new String[6];boolean[] doorOld=new boolean[6];String[] keys={"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk"};String[] labels={"водительская","передняя правая","задняя левая","задняя правая","капот","багажник"};ArrayList<String> open=new ArrayList<>();int known=0;boolean doorsCached=false;
   for(int i=0;i<keys.length;i++){doors[i]=displayValue("binary_sensor",keys[i]);doorOld[i]=diagramFieldOld("binary_sensor",keys[i],doors[i]);if("on".equals(doors[i])){open.add(labels[i]);known++;doorsCached|=doorOld[i];}else if("off".equals(doors[i])){known++;doorsCached|=doorOld[i];}}
-  String engine="";int engineState=-1;boolean engineOld=true;
-  int rev=VehicleSafety.rpm(rpm);if(rev>=0){engineState=rev;engine=rev>0?"Заведён":"Заглушён";engineOld=diagramFieldOld("sensor","rpm",rpm);}
-  if((independentTecel()||!OnlineSettings.direct(p)&&states.containsKey(RakApiVehicle.id("engine_running")))&&"engine_running".equals(tecelEngineField(true))){String running=displayValue("binary_sensor","engine_running");engineState="on".equals(running)?1:"off".equals(running)?0:-1;engine=engineState==1?"Заведён":engineState==0?"Заглушён":"";engineOld=diagramFieldOld("binary_sensor","engine_running",running);}
-   if(OnlineSettings.external(p)&&!a.demo()){String id=tecelId("binary_sensor",selected,"engine_running");JSONObject s=displayState(id);String running=s==null?"":s.optString("state","");if("on".equals(running)||"off".equals(running)){boolean old=diagramFieldOld("binary_sensor","engine_running",running);if(engineState<0||engineOld&&!old){engineState="on".equals(running)?1:0;engine=engineState==1?"Заведён":"Заглушён";engineOld=old;}}}
-  if(engineState<0){if("on".equals(ignition)){engineState=2;engine="Зажигание вкл.";}else if("off".equals(ignition)){engineState=3;engine="Зажигание выкл.";}engineOld=diagramFieldOld("binary_sensor","ignition",ignition);}
-  diagram.updateFields(doors,offline,doorOld,lock,lockOld,guard,guardOld,engineState,engineOld,engine);renderCarMetrics();
+  AutostartState independent=autostartStatus();
+  int engineState=independent.running==null?-1:independent.running?1:0;
+  boolean engineOld=independent.running==null||offline;
+  String engine=engineState<0?"Двигатель: нет данных":engineState==1?"Двигатель работает":"Двигатель заглушён";
+  diagram.updateFields(doors,offline,doorOld,lock,lockOld,guard,guardOld,engineState,engineOld,engine);
+  renderAutostart(independent);renderCarMetrics();
   ArrayList<String> cached=new ArrayList<>();if(valid(guard)&&guardOld)cached.add("охрана");if(valid(lock)&&lockOld)cached.add("замок");if(engineState>=0&&engineOld)cached.add("двигатель");if(doorsCached)cached.add("двери");
   for(int i=0;i<CAR_DEFAULTS.length;i++){JSONObject e=slotEntity(slotKey(true,i));if(e!=null&&showAgeWarning(e.optString("entity_id"))&&!"—".equals(slotValue(slotKey(true,i),true)))cached.add(slotLabel(slotKey(true,i),true));}
   String summary=doorStatusSummary(open,known,doorsCached);
   String note=offline||!cached.isEmpty()?"Последние показания":"";
   String shown=summary.isEmpty()?note:note.isEmpty()?summary:summary+" · "+note;doorSummary.setText(shown);doorSummary.setVisibility(shown.isEmpty()?View.GONE:View.VISIBLE);doorSummary.setTextColor(!note.isEmpty()?neutral:open.isEmpty()?(known==6?good:neutral):amber);
+ }
+ void vehicleStateLabel(TextView view,String text,boolean live){
+  if(view==null)return;
+  if(!android.text.TextUtils.equals(view.getText(),text))view.setText(text);
+  view.setTextColor(live?MainActivity.TEXT:MainActivity.MUTED);
+ }
+ void renderAutostart(AutostartState state){
+  ui.removeCallbacks(autostartTick);
+  if(autostartReadout==null)return;
+  String key=state.ignition==null?"нет данных":state.ignition?"включено":"выключено";
+  String motor=state.running==null?"нет данных":state.running?"работает":"заглушён";
+  String timer=AutostartState.timer(state.seconds,state.minutes);
+  String remote=state.phase==AutostartState.Phase.STARTING?"запускается":state.phase==AutostartState.Phase.ON?
+    timer.isEmpty()?"активен · время неизвестно":"активен · "+timer:state.phase==AutostartState.Phase.OFF?"выключен":"нет данных";
+  if(state.readiness==AutostartState.Readiness.BLOCKED&&state.phase!=AutostartState.Phase.ON)remote+=" · запуск недоступен";
+  if(state.readiness==AutostartState.Readiness.UNKNOWN&&state.phase==AutostartState.Phase.OFF)remote+=" · готовность неизвестна";
+  if(state.phase!=AutostartState.Phase.ON&&state.neutral!=null)remote+=state.neutral?" · нейтраль подготовлена":" · программная нейтраль не активна";
+  vehicleStateLabel(ignitionStatus,"Зажигание · "+(!state.connected&&state.ignition!=null?"последнее: ":"")+key,state.connected&&state.ignition!=null);
+  vehicleStateLabel(engineStatus,"Двигатель · "+(!state.connected&&state.running!=null?"последнее: ":"")+motor,state.connected&&state.running!=null);
+  vehicleStateLabel(remoteStatus,"Автозапуск · "+(!state.connected&&state.phase!=AutostartState.Phase.UNKNOWN?"последнее: ":"")+remote,state.connected&&state.phase!=AutostartState.Phase.UNKNOWN);
+  if(attached&&active&&a.resumed&&(state.connected||state.seconds!=null))ui.postDelayed(autostartTick,state.seconds!=null?1000:3000);
  }
  Button draftFinish;
  String connectionIssue="";

@@ -23,7 +23,7 @@ final class VehicleSafety {
  private static boolean knownEngine(String value){return "on".equals(value)||"off".equals(value);}
  static String engineState(String commandValue){int v=rpm(commandValue);return v<0?"unknown":v>0?"on":"off";}
  // Only for the existing command-state comparator. Never publish these as RPM.
- static String commandValue(String field,String value){return !"engine_running".equals(field)&&!"remote_start".equals(field)?value:"on".equals(value)?"1":"off".equals(value)?"0":"unknown";}
+ static String commandValue(String field,String value){return !"engine_running".equals(field)&&!"remote_start".equals(field)&&!"remote_start_session".equals(field)?value:"on".equals(value)?"1":"off".equals(value)?"0":"unknown";}
  static boolean critical(String key){return "guard".equals(key)||"rpm".equals(key)||"connection".equals(key);}
  static boolean fresh(long at,long now){return at>0&&now>=at;}
  static long wallTime(long at,long elapsed,long wall){return fresh(at,elapsed)&&wall>elapsed-at?wall-(elapsed-at):0;}

@@ -83,7 +83,7 @@ final class RakPresentationProbe {
         c.tecelEntity("binary_sensor","123","connection");c.tecelState("binary_sensor","123","connection","on","",java.time.Instant.now().toString());
         c.tecelEntity("sensor","123","rpm");c.tecelState("sensor","123","rpm","1200","RPM",java.time.Instant.now().toString());
         for(String action:new String[]{"guard_on","guard_off","autolaunch_off"}){c.tecelEntity("button","123",action);c.tecelState("button","123",action,"unknown","",java.time.Instant.now().toString());}
-        require(c.engineCommand()==3&&c.guardCommand()==1,"commands follow displayed engine and last-known guard");
+        require(c.engineCommand()==-1&&c.guardCommand()==1,"unconfirmed autostart is never inferred from live RPM; guard remains independent");
         require(c.diagramFieldOld("sensor","rpm","1200")&&c.diagramFieldOld("binary_sensor","guard","on"),"unconfirmed cloud marks readings last-known");
         // Fixture has observed state, but no real subscription. Confirm that
         // live commands stay disabled until a simulated subscription ACK.

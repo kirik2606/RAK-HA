@@ -90,7 +90,10 @@ final class WidgetTecel implements TecelClient.Listener {
   for(String[] m:TecelModel.SENSORS)if("battery_voltage".equals(m[0])||"rpm".equals(m[0])||"speed".equals(m[0])||"temperature".equals(m[0]))units.putString("unit_"+m[0],m[2]);
   units.putBoolean("tecel_session_independent",true).apply();
   String evidence=VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"),value("engine_running"));
-  VehicleWidgets.publish(c,device,values,false,System.currentTimeMillis(),ids,criticalTimes(),VehicleSafety.engineState(VehicleSafety.commandValue(evidence,value(evidence))));
+  String physical=VehicleSafety.engineState(VehicleSafety.commandValue(evidence,value(evidence)));
+  long wall=System.currentTimeMillis();
+  c.getSharedPreferences(VehicleWidgets.CACHE,0).edit().putInt("autostart_action","off".equals(physical)&&LinkStatus.observationRecent(fieldAt(evidence),SystemClock.elapsedRealtime())?AutostartState.START:AutostartState.NONE).putLong("autostart_checked",wall).apply();
+  VehicleWidgets.publish(c,device,values,false,wall,ids,criticalTimes(),physical);
  }
  @Override public void event(String id,JSONObject patch){
   if(finished||!device.equals(id))return;
@@ -124,6 +127,7 @@ final class WidgetTecel implements TecelClient.Listener {
   if(!authorized()){finish("Команда отменена до отправки",false);return;}
   int i=WidgetCommand.index(grant.action);if(i<0){finish("Команда недоступна",false);return;}
   String key=WidgetCommand.KEYS[i];String evidence=i<2?"guard":VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"),value("engine_running"));if(WidgetCommand.target(i,VehicleSafety.commandValue(evidence,value(evidence)))){finish("По показаниям Tecel уже в нужном состоянии",true);return;}
+  if(i>=2&&(i!=AutostartState.START||!LinkStatus.observationRecent(fieldAt(evidence),SystemClock.elapsedRealtime())||!"off".equals(VehicleSafety.engineState(VehicleSafety.commandValue(evidence,value(evidence)))))){finish("Нет подтверждённого состояния автозапуска",false);return;}
   if(!client.confirmedCommandAvailable(device,key)){finish("Tecel не разрешает команду",false);return;}
   synchronized(WidgetCommand.lock){
    if(ticket!=WidgetCommand.generation||!authorized()){finish("Команда отменена до отправки",false);return;}

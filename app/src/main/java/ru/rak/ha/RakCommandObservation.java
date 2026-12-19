@@ -30,7 +30,7 @@ final class RakCommandObservation {
         try{return Instant.parse(value);}catch(RuntimeException invalid){return null;}
     }
     static String label(String key,String field){
-        if("remote_start".equals(field)){
+        if("remote_start".equals(field)||"remote_start_session".equals(field)){
             if("autolaunch_on".equals(key))return "Автозапуск активен";
             if("autolaunch_off".equals(key))return "Автозапуск не активен";
         }

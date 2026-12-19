@@ -85,6 +85,7 @@ final class ProfileTecelCommand implements TecelClient.Listener {
   if(cancelled.get()||outcome.get()!=null||attempted.get()||client==null||!client.watchConfirmed)return;
   if(!authorized()){finish("Команда отменена до отправки",false);return;}
   String key=WidgetCommand.KEYS[index];String evidence=index<2?"guard":VehicleSafety.engineField(observed.getOrDefault("rpm",0L),observed.getOrDefault("engine_running",0L),value("engine_running"));if(WidgetCommand.target(index,VehicleSafety.commandValue(evidence,value(evidence)))){finish("По показаниям Tecel уже в нужном состоянии",true);return;}
+  if(index>=2&&(index!=AutostartState.START||!LinkStatus.observationRecent(observed.getOrDefault(evidence,0L),SystemClock.elapsedRealtime())||!"off".equals(VehicleSafety.engineState(VehicleSafety.commandValue(evidence,value(evidence)))))){finish("Нет подтверждённого состояния автозапуска",false);return;}
   if(!client.confirmedCommandAvailable(route.device,key)){finish("Tecel не разрешает команду",false);return;}
   synchronized(WidgetCommand.lock){
    if(!authorized()){finish("Команда отменена до отправки",false);return;}

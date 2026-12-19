@@ -40,6 +40,7 @@ final class ProfileWidgetCommand {
       JSONObject caps=session.capabilities();String verb=RakApiVehicle.action(key);
       if(!RakApiVehicle.available(caps,"vehicle_data_available")){ProfileWidgetRead.invalidateTelemetry(c,route);message="Доступ к данным отозван";return;}if(!RakApiVehicle.permittedCommand(caps,verb)){ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(RakApiVehicle.fields(session.state()),caps));message="Команда недоступна";return;}
       JSONObject fields=RakApiVehicle.fields(session.state());ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(fields,caps));
+      if(index>=2&&RakApiVehicle.autostart(fields,System.currentTimeMillis()).action()!=index){message="Нет подтверждённого состояния автозапуска";return;}
       String field=index<2?"guard":RakApiVehicle.engineField(caps,fields),value=RakApiVehicle.commandValue(field,fields.optJSONObject(field));
       boolean explicit=RakApiVehicle.explicitManualAction(caps,verb);
       if(!explicit&&(!"on".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection")))||!WidgetCommand.known(index,value))){message="Нет подтверждённого состояния HA";return;}
@@ -64,16 +65,17 @@ final class ProfileWidgetCommand {
      try(DirectCloudApi api=new DirectCloudApi(route.source,new JSONObject(route.credentials(c)))){
       DirectCloudModel.Vehicle before=selected(api,route);String initial=WidgetExternal.observation(before,route.source,index);
       ProfileWidgetRead.publish(c,route,ProfileWidgetRead.directSnapshot(before,route.source));
+      if(index>=2&&DirectCloudModel.autostart(before,route.source,System.currentTimeMillis(),SystemClock.elapsedRealtime()).action()!=index){message="Нет подтверждённого состояния автозапуска";return;}
       if(!WidgetExternal.fresh(before,route.source)||!"on".equals(WidgetExternal.value(before,"connection"))||!WidgetExternal.known(initial)||!before.commands.contains(key)){message="Нет подтверждённого состояния или команда недоступна";return;}
       if(WidgetExternal.target(index,initial)){message="По данным облака уже в нужном состоянии";confirmed=true;return;}
       if(!valid.getAsBoolean()||ExternalCloudSession.active.get()>0||TecelClient.inUse())return;
       attempted=true;message="Результат неизвестен · не повторяйте команду";
       long attemptedWall=System.currentTimeMillis();
-      try{if(api.send(route.device,key)&&"starline".equals(route.source)){message="StarLine подтвердил выполнение команды";confirmed=true;return;}}catch(Exception ignored){/* no replay */}
+      try{if(api.send(route.device,key)&&"starline".equals(route.source)&&index<2){message="StarLine подтвердил выполнение команды";confirmed=true;return;}}catch(Exception ignored){/* no replay */}
       long limit=SystemClock.elapsedRealtime()+20000;
       while(route.current(c)&&SystemClock.elapsedRealtime()+5000<limit&&DirectCloudApi.cooldown(route.source)==0&&ExternalCloudSession.active.get()==0){
        Thread.sleep(5000);if(!route.current(c)||SystemClock.elapsedRealtime()>=limit)break;
-       DirectCloudModel.Vehicle after=selected(api,route);ProfileWidgetRead.publish(c,route,ProfileWidgetRead.directSnapshot(after,route.source));
+       DirectCloudModel.Vehicle detail="starline".equals(route.source)&&index>=2?api.readStarlineSelected(route.device):null;DirectCloudModel.Vehicle after=detail==null?selected(api,route):detail;ProfileWidgetRead.publish(c,route,ProfileWidgetRead.directSnapshot(after,route.source));
        if(SystemClock.elapsedRealtime()<limit&&WidgetExternal.observedTransition(before,after,route.source,index,attemptedWall,System.currentTimeMillis())){message="Состояние изменилось · по данным облака";confirmed=true;break;}
       }
      }

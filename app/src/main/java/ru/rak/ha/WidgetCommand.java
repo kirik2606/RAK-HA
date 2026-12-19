@@ -56,6 +56,7 @@ public final class WidgetCommand extends BroadcastReceiver {
      }
      WidgetTransport.Snapshot before=new WidgetTransport.Snapshot(RakApiVehicle.fields(session.state()),caps);
      transport.publish(before);
+     if(i>=2&&RakApiVehicle.autostart(before.fields,System.currentTimeMillis()).action()!=i){message="Нет подтверждённого состояния автозапуска";return;}
      String field=i<2?"guard":RakApiVehicle.engineField(caps,before.fields);String value=RakApiVehicle.commandValue(field,before.fields.optJSONObject(field));
      boolean explicit=RakApiVehicle.explicitManualAction(caps,action);
      if(!explicit&&(!"on".equals(RakApiVehicle.value("connection",before.fields.optJSONObject("connection")))||!known(i,value))){

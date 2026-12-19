@@ -17,8 +17,10 @@ legacy_workflow = (root / ".github/workflows/build.yml").read_text()
 is_telemetry_review = version == "5.4.5-rc.1"
 review_workflow = (root / ".github/workflows/telemetry-review.yml").read_text() if is_telemetry_review else ""
 is_telemetry_stable = version == "5.4.5"
+is_autostart_stable = version == "5.4.6"
+autostart_stable_workflow = (root / ".github/workflows/autostart-stable.yml").read_text() if is_autostart_stable else ""
 telemetry_stable_workflow = (root / ".github/workflows/telemetry-stable.yml").read_text() if is_telemetry_stable else ""
-workflow = legacy_workflow + review_workflow + telemetry_stable_workflow
+workflow = legacy_workflow + review_workflow + telemetry_stable_workflow + autostart_stable_workflow
 if is_telemetry_review:
     assert "gh release create" not in review_workflow and "contents: write" not in review_workflow
     assert "rak-signed-telemetry-review-5.4.5-rc.1" in review_workflow
@@ -265,7 +267,11 @@ assert 'if(a.demo()||startupSeen)return;' in cloud and "RESUME_COVER_IDLE_MS=300
 snapshot = (java / "DashboardSnapshot.java").read_text()
 assert "c.dashboardSensor(e)" in snapshot and "values.keySet().retainAll(next.keySet())" in snapshot
 assert "c.states.put" not in snapshot and "c.entities.put" not in snapshot
-assert cloud.count('if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))') == 2
+if is_autostart_stable:
+    assert 'return state.action();' in cloud and 'AutostartState autostartStatus()' in cloud
+    assert 'DirectCloudModel.autostart(v,provider,System.currentTimeMillis(),SystemClock.elapsedRealtime()).action()!=expected' in (java / "DirectCloudApi.java").read_text()
+else:
+    assert cloud.count('if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))') == 2
 assert 'dynamicCommand(commandGroup(KEYS[i]))==i&&manualClosedAction(i)' in cloud
 assert 'if(independent!=independentTecel()||!usableCommand(expected)' in cloud
 assert 'setFixedView(content)' in (java / "HistoryScreen.java").read_text()
@@ -386,7 +392,7 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == ("2.0.6" if is_telemetry_stable else "2.0.5")
+    assert current["stable_integration"]["version"] == ("2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
@@ -407,6 +413,14 @@ elif is_telemetry_stable:
     assert "tests/stage_telemetry_review_upgrade.py" in telemetry_stable_workflow
     assert "previous: ['5.4.4', '5.4.5-rc.1']" in telemetry_stable_workflow
     assert "test_signed_upgrade.sh" in telemetry_stable_workflow and "signed-upgrade, visual-smoke" in telemetry_stable_workflow
+elif is_autostart_stable:
+    assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix, "Autostart CI matrix differs from COMPATIBILITY.json"
+    assert {row["version"] for row in current["integration"]} == {"2.0.6", "2.0.7"}
+    assert {row["version"] for row in current["rak_car"]} == {"2.0.4", "2.0.5"}
+    assert "previous: ['5.4.5', '5.4.6-rc.1']" in autostart_stable_workflow
+    assert "tests/ci_upgrade_plan.py stage" in autostart_stable_workflow
+    assert "refs/heads/rc/5.4.6' && github.event_name" in autostart_stable_workflow
+    assert "git/ref/heads/feature/verified-autostart-v546" in autostart_stable_workflow
 else:
     assert candidate_matrix == []
     assert "Integration 2.0.5 Stable" in workflow
@@ -627,7 +641,11 @@ assert "LinkStatus.sessionLabel(v)" in cloud
 
 assert "void chooseHaManual(" not in cloud and "void chooseUnknown(" not in cloud
 assert "boolean enabled=k>=0&&usableCommand(k)" in cloud
-assert "desiredAction(group,actionStale,guard,commandEngine)" in widgets
+if is_autostart_stable:
+    assert 'LinkStatus.observationRecent(p.getLong("autostart_checked",0),now)' in widgets
+    assert 'group==0?desiredAction(0,actionStale,guard,engine):actionStale?-1:commandEngine' in widgets
+else:
+    assert "desiredAction(group,actionStale,guard,commandEngine)" in widgets
 
 ha_finished=cloud.split("void rakCommandFinished(",1)[1].split("void resetSource(",1)[0]
 assert "a.notice(result)" not in ha_finished
@@ -689,7 +707,11 @@ assert 'external.manualRefresh()' in cloud
 # RC13: command reads are bounded and never repeat vehicle control.
 assert "rakLive!=null)startBurst()" in cloud
 assert "source.refreshAfterCommand(device)" in cloud and "pendingAction==awaiting" not in cloud
-assert "startCommandReads();" in external_live and "commandReads>=3" in external_live
+if is_autostart_stable:
+    assert "startCommandReads();" in external_live and "AutostartState.acceptPostCommandRead" in external_live
+    assert "reads<3" in (java / "AutostartState.java").read_text()
+else:
+    assert "startCommandReads();" in external_live and "commandReads>=3" in external_live
 assert "cachedLocation" in (java/"RakDashboard.java").read_text()
 
 cloud_screen = (java / "CloudScreen.java").read_text()

@@ -32,7 +32,7 @@ final class TecelModel {
    case "guard":return VehicleSafety.guard(value);
    case "alarm":return "Off".equals(value)?"off":"on";
    case "engine_running":return VehicleSafety.tecelEngine(value);
-   case "ignition":return "EngineOffNoKey".equals(value)||"EngineOff".equals(value)?"off":"on";
+   case "ignition":return "EngineOffNoKey".equals(value)||"EngineOff".equals(value)?"off":"EngineOn".equals(value)||"EngineStarted".equals(value)?"on":"unknown";
    case "parking_brake":return "On".equals(value)?"on":"Off".equals(value)?"off":"unknown";
    case "gps":return "Actual".equals(value)?"on":"NotActual".equals(value)||"Invalid".equals(value)?"off":"unknown";
    default:return "Open".equals(value)?"on":"Closed".equals(value)||"Close".equals(value)?"off":"unknown";

@@ -16,16 +16,18 @@ final class RakApiVehicle {
             "front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake",
             "serial_no","last_update","last_device_exchange_time","sim_vendor","sim_balance",
             "driver_seat_heating","front_pass_seat_heating","rear_left_seat_heating","rear_right_seat_heating",
-            "front_window_heating","rear_window_heating","mirror_heating","wheel_heating"};
+            "front_window_heating","rear_window_heating","mirror_heating","wheel_heating",
+            "remote_start_session","remote_start_readiness","remote_start_reason","program_neutral",
+            "remote_start_until","remote_start_remaining_seconds","remote_start_remaining_minutes"};
     static final String[] LOCATION = {"latitude","longitude","gps","gnss_speed","altitude","satellites","azimuth"};
-    private static final Set<String> BINARY = new HashSet<>(Arrays.asList("ignition","engine_running","remote_start","connection","guard","alarm",
+    private static final Set<String> BINARY = new HashSet<>(Arrays.asList("ignition","engine_running","remote_start","remote_start_session","program_neutral","connection","guard","alarm",
             "driver_door","front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake","gps"));
     private static final Set<String> TEXT = new HashSet<>(Arrays.asList("serial_no","sim_vendor",
             "driver_seat_heating","front_pass_seat_heating","rear_left_seat_heating","rear_right_seat_heating",
             "front_window_heating","rear_window_heating","mirror_heating","wheel_heating",
-            "last_update","last_device_exchange_time"));
+            "last_update","last_device_exchange_time","remote_start_readiness","remote_start_reason","remote_start_until"));
     static boolean textField(String key){return TEXT.contains(key);}
-    static boolean timeField(String key){return "last_update".equals(key)||"last_device_exchange_time".equals(key);}
+    static boolean timeField(String key){return "last_update".equals(key)||"last_device_exchange_time".equals(key)||"remote_start_until".equals(key);}
     static boolean knownField(String key){return Arrays.asList(STATE).contains(key)||Arrays.asList(LOCATION).contains(key);}
     static boolean numberField(String key){return knownField(key)&&!BINARY.contains(key)&&!textField(key);}
     private RakApiVehicle() {}
@@ -67,16 +69,55 @@ final class RakApiVehicle {
     }
     static String engineField(JSONObject caps,JSONObject fields){
         JSONObject engine=fields.optJSONObject("engine_running");
-        return VehicleSafety.haEngineField(fields.has("remote_start"), evidenceTime(fields.optJSONObject("rpm")), evidenceTime(engine), value("engine_running",engine));
+        String remote=remoteSessionField(fields);if(fields.has(remote))return remote;
+        return VehicleSafety.haEngineField(false, evidenceTime(fields.optJSONObject("rpm")), evidenceTime(engine), value("engine_running",engine));
     }
     static String baseline(String field,JSONObject before){
-        if("guard".equals(field)||"remote_start".equals(field))return observed(before.optJSONObject(field));
+        if("guard".equals(field)||"remote_start".equals(field)||"remote_start_session".equals(field))return observed(before.optJSONObject(field));
         return RakCommandObservation.latest(observed(before.optJSONObject("rpm")),observed(before.optJSONObject("engine_running")));
     }
     static String evidenceTime(JSONObject field){
         String measured=measured(field);return measured.isEmpty()?observed(field):measured;
     }
     static String commandValue(String field,JSONObject data){return VehicleSafety.commandValue(field,value(field,data));}
+    static String remoteSessionField(JSONObject fields){return fields.has("remote_start_session")?"remote_start_session":"remote_start";}
+    static String freshValue(JSONObject fields,String key,long now,boolean receipt){
+        JSONObject field=fields.optJSONObject(key);
+        long stamp=VehicleSafety.observedMillis(receipt?observed(field):evidenceTime(field));
+        return AutostartState.recent(stamp,now,AutostartState.SAMPLE_MS)?value(key,field):"unknown";
+    }
+    static Integer quantity(JSONObject fields,String key,String expectedUnit,long now,boolean receipt,int max){
+        JSONObject field=fields.optJSONObject(key);
+        if(!expectedUnit.equals(unit(field)))return null;
+        try{int n=Integer.parseInt(freshValue(fields,key,now,receipt));return n>0&&n<=max?n:null;}
+        catch(NumberFormatException invalid){return null;}
+    }
+    static AutostartState autostart(JSONObject fields,long now){
+        String remote=remoteSessionField(fields), read="remote_start_readiness";
+        Boolean active=AutostartState.flag(freshValue(fields,remote,now,false));
+        Boolean ignition=AutostartState.flag(freshValue(fields,"ignition",now,false));
+        Boolean neutral=AutostartState.flag(freshValue(fields,"program_neutral",now,false));
+        Boolean running=AutostartState.flag(freshValue(fields,"engine_running",now,false));
+        JSONObject sensor=fields.optJSONObject("rpm"), engine=fields.optJSONObject("engine_running");
+        long rpmAt=VehicleSafety.observedMillis(evidenceTime(sensor)),engineAt=VehicleSafety.observedMillis(evidenceTime(engine));
+        String rpm=freshValue(fields,"rpm",now,false);
+        if(running==null||rpmAt>engineAt&&VehicleSafety.rpm(rpm)>=0)running=AutostartState.runningFromRpm(rpm,null);
+        boolean online="on".equals(value("connection",fields.optJSONObject("connection")));
+        Integer seconds=null,minutes=null;
+        if(Boolean.TRUE.equals(active)&&online){
+            int amount=AutostartState.exactDeadlineSeconds(VehicleSafety.observedMillis(freshValue(fields,"remote_start_until",now,true)),now);
+            if(amount>=0)seconds=amount;
+            if(seconds==null){
+                String key="remote_start_remaining_seconds";
+                Integer n=quantity(fields,key,"s",now,true,86400);
+                long at=VehicleSafety.observedMillis(observed(fields.optJSONObject(key)));
+                if(n!=null&&at>0){int left=n-(int)(Math.max(0,now-at)/1000);if(left>0)seconds=left;}
+            }
+            if(seconds==null)minutes=quantity(fields,"remote_start_remaining_minutes","min",now,false,1440);
+        }
+        return new AutostartState(ignition,running,active,neutral,AutostartState.phase(active,false),
+          AutostartState.readiness(freshValue(fields,read,now,false),fields.has(read)),online,fields.has(remote),seconds,minutes);
+    }
     static String unit(JSONObject field) {
         Object unit = field == null ? null : field.opt("unit");
         return unit instanceof String ? (String)unit : "";

@@ -15,7 +15,7 @@ final class ExternalCloudSession implements AutoCloseable {
  boolean nextCommandRead(long delay){
   c.ui.removeCallbacks(commandPoll);
   long wait=Math.max(delay,DirectCloudApi.cooldown(provider));
-  if(!current()||c.blocked||commandReads>=3||SystemClock.elapsedRealtime()+wait>=commandReadUntil||(!commandReadRequired&&c.pendingAction==null))return false;
+  if(!current()||c.blocked||!AutostartState.acceptPostCommandRead(commandReads,wait,SystemClock.elapsedRealtime(),commandReadUntil,!commandReadRequired&&c.pendingAction==null))return false;
   c.ui.removeCallbacks(poll);c.ui.postDelayed(commandPoll,wait);return true;
  }
  void commandRead(){
@@ -90,7 +90,16 @@ final class ExternalCloudSession implements AutoCloseable {
      catch(Exception e){android.util.Log.d("RAK-Pandora","Alive response unavailable");}
     }
    }
-   DirectCloudModel.Vehicle found=null;for(DirectCloudModel.Vehicle v:api.read())if(device.equals(v.id)){found=v;break;}DirectCloudModel.Vehicle result=found;
+   DirectCloudModel.Vehicle found=null;
+   CloudScreen.PendingAction pending=c.pendingAction;
+   boolean starlineDetail="starline".equals(provider)&&latest!=null&&(confirming&&pending!=null&&pending.key.startsWith("autolaunch_")
+     ||!confirming&&Boolean.TRUE.equals(latest.state.opt("remote_start"))&&latest.state.optLong("starline_state_at",0)==0);
+   if(starlineDetail){
+    try{found=api.readStarlineSelected(device);}
+    catch(DirectCloudApi.Failure e){if(e.auth||e.limited)throw e;c.ui.post(()->{busy=false;if(current())next(confirming);});return;}
+   }
+   if(found==null)for(DirectCloudModel.Vehicle v:api.read(device))if(device.equals(v.id)){found=v;break;}
+   DirectCloudModel.Vehicle result=found;
    if(!confirming&&"pandora".equals(provider)&&result!=null)tryPandoraWake();
    c.ui.post(()->{busy=false;if(!current())return;if(result==null){c.ready=false;c.message="Выбранный автомобиль недоступен";c.finishManual(false,c.message);c.queue();}else{latest=api.vehicles.getOrDefault(device,result);c.externalSnapshot(latest);if("pandora".equals(provider)&&reopenStream){reopenStream=false;if(stream!=null){stream.close();stream=null;streamReady=false;api.pandoraStreamLost(device);}}ensureStream();}next(confirming);});}
   catch(Exception e){c.ui.post(()->{busy=false;if(!current())return;c.ready=false;c.message=e instanceof DirectCloudApi.Failure?e.getMessage():"Не удалось получить данные";c.finishManual(false,c.message);c.queue();if(e instanceof DirectCloudApi.Failure&&((DirectCloudApi.Failure)e).auth){c.blocked=true;c.clearAction();return;}next(false);});}
@@ -105,8 +114,8 @@ final class ExternalCloudSession implements AutoCloseable {
   schedule("pandora".equals(provider)&&streamReady?300000:"zont".equals(provider)||"starline".equals(provider)?300000:120000);}
  void command(String id,String key){if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}busy=true;c.ui.removeCallbacks(poll);c.ui.removeCallbacks(commandPoll);commandReadUntil=0;
   CloudScreen.PendingAction pending=c.pendingAction;
-  new Thread(()->{boolean executed=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;if(pending!=null)pending.sentWall=System.currentTimeMillis();executed=api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
-   final boolean confirmed=executed&&"starline".equals(provider);
+  new Thread(()->{boolean executed=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;if(pending!=null){pending.sentWall=System.currentTimeMillis();if("starline".equals(provider)&&latest!=null)pending.starlineBefore=DirectCloudModel.measuredAt(latest,provider,"remote_start",0);}executed=api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
+   final boolean confirmed=executed&&"starline".equals(provider)&&!key.startsWith("autolaunch_");
    c.ui.post(()->{busy=false;if(!current())return;
     if(confirmed&&pending!=null&&c.pendingAction==pending)c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");
     startCommandReads();

@@ -48,11 +48,11 @@ final class WidgetTransport implements AutoCloseable {
             for(String key:new String[]{"battery_voltage","rpm","speed","temperature"})ed.putString("unit_"+key,RakApiVehicle.unit(s.fields.optJSONObject(key)));
             for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,RakApiVehicle.permittedCommand(s.capabilities,RakApiVehicle.action(key))?"v1":"");
             boolean independent=RakApiVehicle.available(s.capabilities,"tecel_session_independent");
-            ed.putBoolean("tecel_session_independent",independent).apply();
-            String field=RakApiVehicle.engineField(s.capabilities,s.fields);
-            String remote="remote_start".equals(field)?RakApiVehicle.value(field,s.fields.optJSONObject(field)):"";
-            String physical="remote_start".equals(field)?"rpm":field;
-            VehicleWidgets.publish(c,device,values,!independent&&!"on".equals(values[9]),s.received,ids,null,VehicleSafety.engineState(RakApiVehicle.commandValue(physical,s.fields.optJSONObject(physical))),remote);
+            AutostartState auto=RakApiVehicle.autostart(s.fields,s.received);
+            ed.putBoolean("tecel_session_independent",independent).putInt("autostart_action",auto.action()).putLong("autostart_checked",s.received).apply();
+            String remote=auto.active==null?"unknown":auto.active?"on":"off";
+            String physical=auto.running==null?"unknown":auto.running?"on":"off";
+            VehicleWidgets.publish(c,device,values,!independent&&!"on".equals(values[9]),s.received,ids,null,physical,remote);
         });
     }
 }
