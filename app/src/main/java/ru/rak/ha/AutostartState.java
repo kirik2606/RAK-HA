@@ -54,6 +54,15 @@ final class AutostartState {
  static boolean acceptPostCommandRead(int reads,long wait,long now,long deadline,boolean targetAlreadyObserved){
   return !targetAlreadyObserved&&reads>=0&&reads<3&&wait>=0&&now>=0&&deadline>now&&wait<deadline-now;
  }
+ // Reused START is not an extension if the existing session can expire during transport.
+ static final int REUSED_START_MARGIN_SECONDS=10,STARLINE_REUSE_MARGIN_SECONDS=20;
+ static boolean canExtend(boolean connected,boolean active,Integer seconds,boolean dedicated,Integer minutes,long ageMillis){
+  if(!connected||!active)return false;
+  if(seconds!=null)return seconds>(dedicated?0:REUSED_START_MARGIN_SECONDS);
+  if(dedicated||minutes==null||minutes<=1||ageMillis<0||ageMillis>SAMPLE_MS)return false;
+  long lowerBoundMillis=(minutes-1L)*60000L-ageMillis;
+  return lowerBoundMillis>REUSED_START_MARGIN_SECONDS*1000L;
+ }
  static boolean recent(long measured,long now,long maxAge){
   return measured>0&&now>0&&measured-now<=FUTURE_MS&&now-measured<=maxAge;
  }

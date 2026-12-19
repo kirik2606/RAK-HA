@@ -121,6 +121,15 @@ final class RakApiVehicle {
         return new AutostartState(ignition,running,active,neutral,AutostartState.phase(active,false),
           AutostartState.readiness(freshValue(fields,read,now,false),fields.has(read)),online,fields.has(remote),seconds,minutes);
     }
+    static boolean autostartExtend(JSONObject fields,long now){
+        AutostartState live=autostart(fields,now);
+        String until="remote_start_until",min="remote_start_remaining_minutes";
+        int dedicated=AutostartState.exactDeadlineSeconds(VehicleSafety.observedMillis(freshValue(fields,until,now,true)),now);
+        if(dedicated<=0&&live.seconds!=null&&live.seconds<=AutostartState.STARLINE_REUSE_MARGIN_SECONDS)return false;
+        long coarseAt=VehicleSafety.observedMillis(evidenceTime(fields.optJSONObject(min)));
+        return AutostartState.canExtend(live.connected,Boolean.TRUE.equals(live.active),live.seconds,dedicated>0,live.minutes,
+          coarseAt>0&&coarseAt<=now?now-coarseAt:-1);
+    }
     static String unit(JSONObject field) {
         Object unit = field == null ? null : field.opt("unit");
         return unit instanceof String ? (String)unit : "";

@@ -42,7 +42,13 @@ final class CloudScreen {
  JSONObject rakAutostartFields=new JSONObject();final AutostartState.DisplayClock haAutostartClock=new AutostartState.DisplayClock();
  LinearLayout autostartReadout,autostartHero;TextView ignitionStatus,engineStatus,remoteStatus;
  final Runnable autostartTick=this::tickAutostart;
- void tickAutostart(){if(attached&&active&&a.resumed)renderAutostart(autostartStatus());}
+ boolean extendWasEnabled;
+ void tickAutostart(){
+  if(!attached||!active||!a.resumed)return;
+  boolean before=extendWasEnabled;
+  renderAutostart(autostartStatus());
+  if(before!=extendWasEnabled)queue();
+ }
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature="";int animatedEngine=-2,animatedGuard=-2; 
  static final long RESUME_COVER_IDLE_MS=30000;
  boolean startupSeen,interruptedStartup;long pausedAt=-1;StartupCover startup;
@@ -769,6 +775,7 @@ final class CloudScreen {
  void renderAutostart(AutostartState state){
   ui.removeCallbacks(autostartTick);
   if(autostartReadout==null)return;
+  extendWasEnabled=ExtraVehicleActions.enabled(this,"autolaunch_extend");
   String key=state.ignition==null?"нет данных":state.ignition?"включено":"выключено";
   String motor=state.running==null?"нет данных":state.running?"работает":"заглушён";
   String timer=AutostartState.timer(state.seconds,state.minutes);

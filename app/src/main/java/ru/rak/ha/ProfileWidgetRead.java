@@ -106,7 +106,7 @@ public final class ProfileWidgetRead extends Worker {
   DataSnapshot out=new DataSnapshot();long now=System.currentTimeMillis();
   for(String k:VehicleWidgets.KEYS)out.values.put(k,WidgetExternal.value(v,k));
   for(String[] m:TecelModel.SENSORS)out.units.put(m[0],m[2]);
-  out.commands.addAll(v.commands);out.autostartAction=DirectCloudModel.autostart(v,source,now,android.os.SystemClock.elapsedRealtime()).action();out.engine=WidgetExternal.engine(v);out.remote=WidgetExternal.remote(v);out.activity=v.activity;
+  out.commands.addAll(v.commands);AutostartState auto=DirectCloudModel.autostart(v,source,now,android.os.SystemClock.elapsedRealtime());out.autostartAction=auto.action();out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.activity=v.activity;
   out.guardAt=WidgetExternal.known(out.values.get("guard"))&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"guard",now):0;out.rpmAt=WidgetExternal.known(out.engine)&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"rpm",now):0;out.connectionAt=WidgetExternal.known(out.values.get("connection"))?now:0;
   out.stale=!"on".equals(out.values.get("connection"))||!WidgetExternal.fresh(v,source);return out;
  }

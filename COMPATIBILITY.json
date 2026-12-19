@@ -1349,7 +1349,7 @@
         },
         {
           "version": "2.0.7",
-          "revision": "dadd5ae7feac2e4352b5e0153b25a4a0ad23c2a4"
+          "revision": "4bff115ac5e3d907bb2a366257d03fc374899504"
         }
       ],
       "android_api": [
@@ -1366,13 +1366,13 @@
         },
         {
           "version": "2.0.5",
-          "revision": "421c7dfdc730f19ae54165886eae185276a6f50a",
+          "revision": "79c6c93469aed2b83c15ddd9e28e58cdc06715c4",
           "verification": "Exact candidate source; provider behavior covered by synthetic observations."
         }
       ],
       "stable_integration": {
         "version": "2.0.7",
-        "revision": "dadd5ae7feac2e4352b5e0153b25a4a0ad23c2a4"
+        "revision": "4bff115ac5e3d907bb2a366257d03fc374899504"
       },
       "backward_compatibility": "Optional typed fields via JSON API v2; older gateway retains explicit compatible actions only when evidence is sufficient. Signed upgrade from 5.4.5 and 5.4.6-rc.1."
     }

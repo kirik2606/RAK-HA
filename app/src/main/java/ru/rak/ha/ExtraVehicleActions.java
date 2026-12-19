@@ -35,13 +35,13 @@ final class ExtraVehicleActions {
   if(!supported(c,key)||!c.attached||!c.ready||!c.active||!c.a.resumed||!"cloud".equals(c.a.page)||c.a.gate==null||c.a.gate.locked||VehicleProfiles.drafting(c.p)||!LegalScreen.accepted(c.p)||!c.waitingKey().isEmpty())return false;
   if(!"on".equals(c.stateOf("binary_sensor","connection")))return false;
   if(c.a.demo())return !"autolaunch_extend".equals(key)||c.engineCommand()==3;
-  if(!OnlineSettings.direct(c.p))return c.rakLive!=null&&c.rakCommand==null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&RakApiVehicle.additionalCatalog(c.rakCaps,key,true);
-  if("tecel".equals(OnlineSettings.source(c.p)))return c.tecel!=null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&c.tecel.confirmedCommandAvailable(c.selected,key)&&(!"autolaunch_extend".equals(key)||c.engineCommand()==3);
+  if(!OnlineSettings.direct(c.p))return c.rakLive!=null&&c.rakCommand==null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&RakApiVehicle.additionalCatalog(c.rakCaps,key,true)&&(!"autolaunch_extend".equals(key)||RakApiVehicle.autostartExtend(c.rakAutostartFields,System.currentTimeMillis()));
+  if("tecel".equals(OnlineSettings.source(c.p)))return c.tecel!=null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&c.tecel.confirmedCommandAvailable(c.selected,key)&&!"autolaunch_extend".equals(key);
   if(c.external==null||c.external.busy||WidgetCommand.busy(c.a)||WidgetCommand.appCommand.get()||!c.tecelFresh()||DirectCloudApi.cooldown(c.external.provider)>0)return false;
   if("starline".equals(c.external.provider)&&!DirectCloudModel.starlineFresh(c.external.latest.activity,System.currentTimeMillis()))return false;
   if("zont".equals(c.external.provider)&&(key.startsWith("siren_")||"autolaunch_combined".equals(key)))return DirectCloudModel.zontExtraAllowed(c.external.latest,key);
   if("zont".equals(c.external.provider)&&key.startsWith("heater_"))return DirectCloudModel.zontHeaterAllowed(c.external.latest,key);
-  if("autolaunch_extend".equals(key))return c.engineCommand()==3&&c.fieldFresh(c.engineEvidence())&&c.fieldFresh("remote_start")&&DirectCloudModel.extendAllowed(c.external.latest,System.currentTimeMillis())&&(!"zont".equals(c.external.provider)||c.external.latest.state.has("remote_until"));
+  if("autolaunch_extend".equals(key))return DirectCloudModel.extendCommandAllowed(c.external.latest,c.external.provider,System.currentTimeMillis(),SystemClock.elapsedRealtime());
   return true;
  }
  static String signature(CloudScreen c){StringBuilder s=new StringBuilder("|extra:").append(editorAvailable(c)).append(':');for(String k:IDS)s.append(k).append(':').append(supported(c,k)).append(':').append(enabled(c,k)).append(';');for(String k:selected(c))s.append("selected:").append(k).append(';');return s.toString();}
@@ -80,6 +80,10 @@ final class ExtraVehicleActions {
   ArrayList<String> chosen=selected(c);MainActivity a=c.a;
   for(int i=0;i<chosen.size();i+=2){LinearLayout row=new LinearLayout(a);row.setBaselineAligned(false);host.addView(row);
    for(int j=i;j<Math.min(i+2,chosen.size());j++){String key=chosen.get(j);HoldButton b=(HoldButton)a.tile(ICONS[index(key)]);b.setText(label(key));b.setContentDescription(label(key));boolean on=enabled(c,key);b.setEnabled(on);b.setAlpha(on?1f:.45f);
+    if(!on&&"autolaunch_extend".equals(key)&&!a.demo()&&!key.equals(c.waitingKey())){
+     String reason=!Boolean.TRUE.equals(c.autostartStatus().active)?"Нет активной сессии":"Нет доступного времени для продления";
+     b.setText(label(key)+"\n"+reason);b.setContentDescription(label(key)+". "+reason);b.setTooltipText(reason);
+    }
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN));row.addView(b,lp);
     b.configure(hold,()->invoke(c,key,false),()->invoke(c,key,true));
     if(key.equals(c.waitingKey())){b.setEnabled(false);b.setAlpha(1f);b.setText("Отправка…");b.showCommandWaiting(c.waitingSince>0?c.waitingSince:SystemClock.uptimeMillis());}

@@ -56,6 +56,10 @@ final class RakCommandJob implements AutoCloseable {
             if(!valid())return;
             RakApiSession.Offer offer=s.prepareConfirmedCommand(action,true);
             if(!valid())return;
+            if("autolaunch_extend".equals(key)&&!RakApiVehicle.autostartExtend(RakApiVehicle.fields(s.state()),System.currentTimeMillis())){
+                message="Нет подтверждённого времени для продления";return;
+            }
+            if(!valid())return;
             if(!extra)baseline=RakApiVehicle.baseline(expected<2?"guard":RakApiVehicle.engineField(caps,fields),fields);
             executing=true;mayHaveExecuted=true;status="unknown";
             // Start the read-only dashboard observation while the single command is in flight.

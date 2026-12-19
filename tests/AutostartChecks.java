@@ -29,6 +29,13 @@ public final class AutostartChecks {
   check(t.record(200,true,started+146000,started+146000,147000),"genuinely later verified session may establish a new anchor");
   check(AutostartState.exactDeadlineSeconds(started+45000,started)==45,"only explicit absolute deadline yields exact relative seconds");
   check(AutostartState.exactDeadlineSeconds(started,started)==-1,"past deadline is unknown/expired, no assertion of physical stop");
+  check(!AutostartState.canExtend(true,true,null,false,null,0),"supported and active does not allow Extend when timer is absent");
+  check(!AutostartState.canExtend(true,false,80,false,null,0),"stopped or unknown session cannot be extended");
+  check(!AutostartState.canExtend(true,true,0,true,null,0),"expired dedicated deadline is not positive");
+  check(AutostartState.canExtend(true,true,1,true,null,0),"positive dedicated deadline permits vendor-qualified extension");
+  check(!AutostartState.canExtend(true,true,10,false,null,0)&&AutostartState.canExtend(true,true,11,false,null,0),"reused Start must have deadline margin");
+  check(!AutostartState.canExtend(true,true,null,false,1,0),"one rounded minute supplies no safe lower bound");
+  check(!AutostartState.canExtend(true,true,null,false,2,50000)&&AutostartState.canExtend(true,true,null,false,2,49000),"coarse conservative duration accounts for observation age");
   AutostartState.DisplayClock ha=new AutostartState.DisplayClock();
   check(ha.seconds("same",30,1000)==30&&ha.seconds("same",50,6000)==25,"wall clock changes do not rewind a HA countdown");
   check(AutostartState.acceptPostCommandRead(2,1000,9000,20000,false),"ACK without observed session retains the capped post-command read");

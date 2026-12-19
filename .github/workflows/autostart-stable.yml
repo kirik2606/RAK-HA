@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           car_sha="$(jq -er '.releases["5.4.6"].rak_car[] | select(.version=="2.0.5") | .revision' COMPATIBILITY.json)"
-          test "$car_sha" = '421c7dfdc730f19ae54165886eae185276a6f50a'
+          test "$car_sha" = '79c6c93469aed2b83c15ddd9e28e58cdc06715c4'
           gh api "repos/kirik2606/RAK-Car-Integration/commits/$car_sha" --jq .sha | grep -Fx "$car_sha"
           gh api "repos/kirik2606/RAK-Car-Integration/contents/custom_components/rak_car/manifest.json?ref=$car_sha" --jq .content | base64 --decode | jq -e '.version=="2.0.5"' >/dev/null
   publish-stable:
@@ -424,19 +424,19 @@ jobs:
             extra_candidate: true
           - api: 29
             server: '2.0.7'
-            revision: dadd5ae7feac2e4352b5e0153b25a4a0ad23c2a4
+            revision: 4bff115ac5e3d907bb2a366257d03fc374899504
             extra_candidate: true
           - api: 35
             server: '2.0.7'
-            revision: dadd5ae7feac2e4352b5e0153b25a4a0ad23c2a4
+            revision: 4bff115ac5e3d907bb2a366257d03fc374899504
             extra_candidate: true
           - api: 36
             server: '2.0.7'
-            revision: dadd5ae7feac2e4352b5e0153b25a4a0ad23c2a4
+            revision: 4bff115ac5e3d907bb2a366257d03fc374899504
             extra_candidate: true
           - api: '37.0'
             server: '2.0.7'
-            revision: dadd5ae7feac2e4352b5e0153b25a4a0ad23c2a4
+            revision: 4bff115ac5e3d907bb2a366257d03fc374899504
             extra_candidate: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

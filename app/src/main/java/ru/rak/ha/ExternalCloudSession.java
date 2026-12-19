@@ -147,7 +147,7 @@ final class ExternalCloudSession implements AutoCloseable {
    try{if(current()&&LegalScreen.accepted(c.p)&&!SecureStorage.deviceLocked(c.a))acknowledged=api.send(id,key);}catch(Exception ignored){/* Never retry an uncertain command. */}
    final boolean accepted=acknowledged;
    c.ui.post(()->{busy=false;if(!current())return;if(c.pendingAction==pending){
-    if(accepted&&"starline".equals(provider))c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");else c.endAction(false,accepted?"Команда принята сервером":"Результат не подтверждён",accepted?"Выполнение автомобилем не подтверждено.":"Проверьте автомобиль перед повторной командой.");
+    if(accepted&&"starline".equals(provider)&&!"autolaunch_extend".equals(key))c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");else c.endAction(false,accepted?"Команда принята сервером":"Результат не подтверждён",accepted?"Выполнение автомобилем не подтверждено.":"Проверьте автомобиль перед повторной командой.");
    }startCommandReads();c.queue();});
   },"external-additional-command").start();
  }

@@ -304,6 +304,14 @@ final class DirectCloudModel {
   if(v.state.has("remote_until")){long until=v.state.optLong("remote_until",0);long remaining=until-now/1000;return Boolean.TRUE.equals(v.state.opt("engine_running"))&&remaining>0&&remaining<300&&v.state.optInt("zont_firmware_build",-1)>=236;}
   return !v.state.has("engine_running")||Boolean.TRUE.equals(v.state.opt("engine_running"));
  }
+ static boolean extendCommandAllowed(Vehicle v,String provider,long now,long elapsed){
+  if(!extendAllowed(v,now))return false;
+  AutostartState live=autostart(v,provider,now,elapsed);
+  if(STARLINE.equals(provider)&&(live.seconds==null||live.seconds<=AutostartState.STARLINE_REUSE_MARGIN_SECONDS))return false;
+  long coarseAt=PANDORA.equals(provider)?measuredAt(v,provider,"remote_start_remaining_minutes",0):0;
+  return AutostartState.canExtend(live.connected,Boolean.TRUE.equals(live.active),live.seconds,ZONT.equals(provider),live.minutes,
+   coarseAt>0&&coarseAt<=now?now-coarseAt:-1);
+ }
  static JSONObject zontExtension(Vehicle v,long now)throws JSONException{
   if(!extendAllowed(v,now)||!v.state.has("remote_until"))throw new IllegalArgumentException("No active remote start timer");
   return obj("device_id",Long.parseLong(v.id),"portname","auto-ignition","type","auto-ignition","value",obj("state","delay","time",300));

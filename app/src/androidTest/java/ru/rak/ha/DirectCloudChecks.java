@@ -94,6 +94,13 @@ final class DirectCloudChecks {
   require(star.commands.contains("autolaunch_extend")&&!DirectCloudModel.extendAllowed(star,1000000));
   DirectCloudModel.Vehicle active=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"controls\":[{\"type\":\"ign_start\"},{\"type\":\"disarm_trunk\"},{\"type\":\"poke\"},{\"type\":\"webasto\"}],\"car_state\":{\"r_start\":true}}"),true);
   require(DirectCloudModel.extendAllowed(active,1000000)&&!active.commands.contains("search_off"));
+  active.state.put("starline_state_at",1000000L);
+  DirectCloudModel.Vehicle extend=new DirectCloudModel.Vehicle(active.id,active.name,active.state,active.commands,active.starControls,1000000L);
+  require(!DirectCloudModel.extendCommandAllowed(extend,DirectCloudModel.STARLINE,1001000L,1000L));
+  extend.state.put("starline_timer_observed",1000L).put("starline_timer_deadline_elapsed",22000L);
+  require(DirectCloudModel.extendCommandAllowed(extend,DirectCloudModel.STARLINE,1001000L,1000L));
+  require(!DirectCloudModel.extendCommandAllowed(extend,DirectCloudModel.STARLINE,1002000L,2000L));
+  require(!DirectCloudModel.extendCommandAllowed(extend,DirectCloudModel.STARLINE,1013000L,13000L));
   require(DirectCloudModel.starlineCommand(active,"autolaunch_extend").getInt("ign_start")==1);
   require(DirectCloudModel.starlineCommand(active,"trunk_open").getInt("disarm_trunk")==1);
   require(DirectCloudModel.starlineCommand(active,"search_on").getInt("poke")==1);
@@ -180,6 +187,11 @@ final class DirectCloudChecks {
    .put("remote_start_remaining_seconds",new JSONObject().put("value",500).put("unit","s").put("quality","unverified").put("ha_observed_at",java.time.Instant.now().toString()));
   AutostartState session=RakApiVehicle.autostart(next,System.currentTimeMillis());
   require(Boolean.TRUE.equals(session.running)&&Boolean.TRUE.equals(session.active)&&session.seconds!=null&&session.seconds>490&&session.action()==AutostartState.STOP);
+  require(RakApiVehicle.autostartExtend(next,System.currentTimeMillis()));
+  JSONObject verifiedTimer=next.optJSONObject("remote_start_remaining_seconds");
+  next.remove("remote_start_remaining_seconds");
+  require(!RakApiVehicle.autostartExtend(next,System.currentTimeMillis()));
+  next.put("remote_start_remaining_seconds",verifiedTimer);
   next.put("remote_start_session",new JSONObject().put("value",JSONObject.NULL).put("quality","unavailable")).put("remote_start",engine);
   session=RakApiVehicle.autostart(next,System.currentTimeMillis());
   require(Boolean.TRUE.equals(session.running)&&session.active==null&&session.seconds==null&&session.action()==AutostartState.NONE);
