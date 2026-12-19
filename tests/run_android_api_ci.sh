@@ -38,6 +38,14 @@ if [[ "${RAK_SERVER_VERSION:-}" == 2.0.6rc1 || "${RAK_SERVER_VERSION:-}" == 2.0.
 fi
 adb shell am force-stop ru.rak.ha
 adb shell pm clear ru.rak.ha | grep -Fxq Success
+adb shell input keyevent 82
+result="$(adb shell am instrument -w -e isolated 1 -e mode starline_timer_diagnostic ru.rak.ha.test/ru.rak.ha.RakApiProbe)"
+printf '%s\n' "$result"
+grep -q '^INSTRUMENTATION_RESULT: probe=PASS' <<< "$result"
+grep -q '^INSTRUMENTATION_CODE: -1' <<< "$result"
+echo "PASS: starline_timer_diagnostic"
+adb shell am force-stop ru.rak.ha
+adb shell pm clear ru.rak.ha | grep -Fxq Success
 # Bind the disposable provider for the native host interaction probe.
 adb shell appwidget grantbind --package ru.rak.ha --user 0
 adb shell input keyevent 82

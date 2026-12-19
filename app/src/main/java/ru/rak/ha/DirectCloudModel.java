@@ -8,6 +8,7 @@ final class DirectCloudModel {
  static final String PANDORA="pandora",STARLINE="starline",ZONT="zont";
  static final String[] ACTIONS={"guard_on","guard_off","autolaunch_on","autolaunch_off","autolaunch_extend","trunk_open","search_on","search_off","heater_on","heater_off","video_on","video_off"};
  static final class Vehicle {
+  StarLineTimerSnapshot starLineTimer;
   final String id,name;final JSONObject state;final Set<String> commands;final Map<String,String> starControls;final long activity;
   Vehicle(String id,String name,JSONObject state,Set<String> commands){this(id,name,state,commands,Collections.emptyMap(),0);}
   Vehicle(String id,String name,JSONObject state,Set<String> commands,Map<String,String> starControls,long activity){

@@ -32,7 +32,25 @@ final class DirectCloudChecks {
   require("captcha".equals(DirectCloudApi.starLoginResponse(new JSONObject("{\"state\":0,\"desc\":{\"captchaSid\":\"fixture\",\"captchaImg\":\"http://id.starline.ru/apiV3/captcha/fixture\"}}")).type));
   try{DirectCloudApi.starLoginResponse(new JSONObject("{\"state\":0,\"desc\":{\"captchaSid\":\"fixture\",\"captchaImg\":\"https://example.invalid/apiV3/captcha/fixture\"}}"));throw new AssertionError("foreign CAPTCHA accepted");}catch(DirectCloudApi.Failure expected){}
  }
+
+ static void timerDiagnostics()throws Exception{
+  long now=1730000000000L;
+  JSONObject state=new JSONObject().put("r_start_timer",45).put("r_start",true).put("ts",1729999997L).put("secret","dummy-never-export");
+  JSONObject data=new JSONObject().put("device_id",12).put("state",state).put("position","dummy-never-export");
+  JSONObject detail=new JSONObject().put("data",data);
+  StarLineTimerSnapshot sample=DirectCloudApi.starLineTimerSample(detail,"12");
+  require(sample!=null&&sample.timer==45L&&Boolean.TRUE.equals(sample.active)&&sample.stamp==1729999997L);
+  require(sample.quality(now)==StarLineTimerSnapshot.Quality.OBSERVED&&!sample.export(now).contains("dummy-never-export"));
+  require(sample.quality(now+121000)==StarLineTimerSnapshot.Quality.EXPIRED);
+  require(DirectCloudApi.starLineTimerSample(detail,"34")==null);
+  require(DirectCloudApi.starLineTimerSample(new JSONObject().put("data",new JSONObject().put("device_id",12)),"12")==null);
+  state.remove("ts");
+  require(DirectCloudApi.starLineTimerSample(detail,"12").quality(now)==StarLineTimerSnapshot.Quality.MISSING);
+  require(!StarLineTimerSnapshot.sameBinding("p1:2","12","p2:3","12"));
+  require(!StarLineTimerSnapshot.sameBinding("p1:2","12","p1:2","34"));
+ }
  static void run()throws Exception{
+  timerDiagnostics();
   pandoraAuthChecks();starlineAuthChecks();ProviderTransportChecks.run();
   ProviderConfig empty=ProviderConfig.parse("{}");require(empty.configured("starline")&&!empty.configured("zont")&&empty.configured("pandora"));
   ProviderConfig identity=ProviderConfig.parse("{\"STARLINE_APP_ID\":\"fixture-id\",\"STARLINE_APP_SECRET\":\"fixture-secret\",\"ZONT_CLIENT_EMAIL\":\"dev@example.invalid\"}");

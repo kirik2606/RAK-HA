@@ -18,7 +18,13 @@ is_telemetry_review = version == "5.4.5-rc.1"
 review_workflow = (root / ".github/workflows/telemetry-review.yml").read_text() if is_telemetry_review else ""
 is_telemetry_stable = version == "5.4.5"
 telemetry_stable_workflow = (root / ".github/workflows/telemetry-stable.yml").read_text() if is_telemetry_stable else ""
-workflow = legacy_workflow + review_workflow + telemetry_stable_workflow
+is_starline_diagnostic = version == "5.4.6-rc.1"
+diagnostic_workflow = (root / ".github/workflows/starline-diagnostic.yml").read_text() if is_starline_diagnostic else ""
+workflow = legacy_workflow + review_workflow + telemetry_stable_workflow + diagnostic_workflow
+if is_starline_diagnostic:
+    assert "gh release create v5.4.6-rc.1 " in diagnostic_workflow
+    assert "--prerelease --latest=false" in diagnostic_workflow and "--latest=true" not in diagnostic_workflow
+    assert 'test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v5.4.5' in diagnostic_workflow
 if is_telemetry_review:
     assert "gh release create" not in review_workflow and "contents: write" not in review_workflow
     assert "rak-signed-telemetry-review-5.4.5-rc.1" in review_workflow
@@ -330,7 +336,7 @@ print("RAK repository consistency checks passed")
 # Compile in one producer job; emulators and publication consume same-run artifacts.
 for checked_workflow, package_job, package_end in [(legacy_workflow, "build", "safety-and-lint")] + (
     [(review_workflow, "signed-review-artifact", "safety-and-lint")] if is_telemetry_review else []
-):
+) + ([(diagnostic_workflow, "publish-diagnostic", "safety-and-lint")] if is_starline_diagnostic else []):
     for job, end in ((package_job, package_end), ("android-api-v2", "signed-upgrade"), ("signed-upgrade", "visual-smoke"), ("visual-smoke", None)):
         body = checked_workflow.split("\n  " + job + ":\n", 1)[1]
         if end:
@@ -407,6 +413,11 @@ elif is_telemetry_stable:
     assert "tests/stage_telemetry_review_upgrade.py" in telemetry_stable_workflow
     assert "previous: ['5.4.4', '5.4.5-rc.1']" in telemetry_stable_workflow
     assert "test_signed_upgrade.sh" in telemetry_stable_workflow and "signed-upgrade, visual-smoke" in telemetry_stable_workflow
+elif is_starline_diagnostic:
+    assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix
+    assert {row["version"] for row in current["integration"]} == {"2.0.5", "2.0.6"}
+    assert "previous: ['5.4.5']" in diagnostic_workflow
+    assert "rak-diagnostic-tested-" in diagnostic_workflow
 else:
     assert candidate_matrix == []
     assert "Integration 2.0.5 Stable" in workflow
@@ -429,6 +440,10 @@ if is_candidate:
         assert "test_signed_upgrade.sh" in review_workflow
         assert "bash tests/run_android_api_ci.sh" in review_workflow
         assert "telemetry_audit" in (root / "tests/run_android_api_ci.sh").read_text()
+    elif is_starline_diagnostic:
+        assert current["previous_apk"] == "5.4.5"
+        assert {row["version"] for row in current["rak_car"]} == {"2.0.3", "2.0.4"}
+        assert "test_signed_upgrade.sh" in diagnostic_workflow
     else:
         assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
         assert "v" + version + " " in workflow and "--prerelease" in workflow

@@ -254,6 +254,8 @@ public final class RakApiProbe extends Instrumentation {
             } else if ("diagnostics".equals(mode)) {
                 RakDiagnosticChecks.run(context);
                 diagnosticUi(context);
+            } else if ("starline_timer_diagnostic".equals(mode)) {
+                StarLineDiagnosticUiProbe.run(this,context);
             } else if ("telemetry_audit".equals(mode)) {
                 DirectCloudChecks.haTelemetryChecks();
             } else if ("sensor_types".equals(mode)) {
