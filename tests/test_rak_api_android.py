@@ -228,6 +228,15 @@ def main():
     # Address checks now validate both origins. Separate the remaining suite from route admission.
     time.sleep(61)
     await_ha_ready(admin)
+    # Re-observe the stopped engine in the isolated native legacy fixture.
+    # Earlier pairing intentionally spans admission windows; a cached 0 RPM must not enable Start.
+    from datetime import datetime, timezone
+    for fixture_path in ("/api/states/sensor.synthetic_a_rpm", "/api/states/binary_sensor.synthetic_a_connection"):
+        synthetic = expect("GET", fixture_path, 200, token=admin)
+        expect("POST", fixture_path, 200, token=admin, body={
+            "state": synthetic["state"], "attributes": {**synthetic["attributes"],
+            "synthetic_observation": datetime.now(timezone.utc).isoformat()},
+        })
     run("presentation", widget_id=widget_id)
     assert_press_counts({}, "presentation")
     # UI probes can leave asynchronous session cleanup in progress. Drain only the

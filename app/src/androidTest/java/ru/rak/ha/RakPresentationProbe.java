@@ -101,12 +101,12 @@ final class RakPresentationProbe {
         require(!c.explicitUnknownGuard("guard_off",1,-1,true),"unknown guard never sends on hold");
         c.tecelState("binary_sensor","123","connection","off","",java.time.Instant.now().toString());
         require(c.sourceReady()&&!c.metricStale()&&!c.diagramFieldOld("sensor","rpm","1200"),"closed vehicle session does not stale recent RPM");
-        require(c.engineCommand()==3&&c.guardCommand()==1,"closed session retains both displayed actions");
+        require(c.engineCommand()==-1&&c.guardCommand()==1,"closed Tecel session retains readings, not an unverified autostart action");
         require(VehicleWidgets.desiredAction(0,false,"on",1)==0
                 &&VehicleWidgets.desiredAction(0,false,"off",0)==1
-                &&VehicleWidgets.desiredAction(1,false,"on",1)==3
-                &&VehicleWidgets.desiredAction(1,false,"off",0)==2,
-                "widget actions match displayed guard and engine");
+                &&AutostartState.action(true,false,true,true,AutostartState.Readiness.LEGACY)==3
+                &&AutostartState.action(true,false,false,false,AutostartState.Readiness.LEGACY)==2,
+                "widget and dashboard preserve manual guard actions and explicit session selection");
         require(VehicleWidgets.desiredAction(0,false,"unknown",-1)==-1
                 &&VehicleWidgets.desiredAction(1,false,"unknown",-1)==-1
                 &&VehicleWidgets.desiredAction(0,true,"on",1)==-1,
