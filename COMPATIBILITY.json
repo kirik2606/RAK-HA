@@ -1263,6 +1263,44 @@
         }
       ],
       "backward_compatibility": "New HA observations are additive. Preserve the published 5.4.4 UI and upgrade profiles, PIN, commands and direct provider routes."
+    },
+    "5.4.5": {
+      "version_code": 144,
+      "channel": "stable",
+      "previous_apk": "5.4.4",
+      "integration": [
+        {
+          "version": "2.0.5",
+          "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
+        },
+        {
+          "version": "2.0.6",
+          "revision": "7e7388155f94da68c67b70fbb248db6fce2c14dd"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.3",
+          "revision": "c779289545a78a7a7fca258ab38df8e3b271f9c9",
+          "verification": "Published source; gateway backward compatibility on isolated HA."
+        },
+        {
+          "version": "2.0.4",
+          "revision": "2cad7fb356f37207adc1ff42f54e6cdf6b0aa59b",
+          "verification": "Exact stable source release; no physical vehicle exercised in CI."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.6",
+        "revision": "7e7388155f94da68c67b70fbb248db6fce2c14dd"
+      },
+      "backward_compatibility": "Additive measured telemetry. Preserves 5.4.4 UI and supports signed upgrades from published 5.4.4 and the exact 5.4.5-rc.1 review artifact."
     }
   }
 }

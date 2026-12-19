@@ -30,7 +30,7 @@ trap cleanup EXIT
 # Validate the actual offline smoke path on the same full-suite emulator first.
 # No HA profile, no adb reverse and no network commands during the demo.
 bash tests/test_visual_smoke.sh
-if [[ "${RAK_SERVER_VERSION:-}" == 2.0.6rc1 ]]; then
+if [[ "${RAK_SERVER_VERSION:-}" == 2.0.6rc1 || "${RAK_SERVER_VERSION:-}" == 2.0.6 ]]; then
   result="$(adb shell am instrument -w -e isolated 1 -e mode telemetry_audit ru.rak.ha.test/ru.rak.ha.RakApiProbe)"
   grep -q '^INSTRUMENTATION_RESULT: probe=PASS' <<< "$result"
   grep -q '^INSTRUMENTATION_CODE: -1' <<< "$result"

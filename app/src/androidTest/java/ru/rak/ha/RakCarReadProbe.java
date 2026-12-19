@@ -39,7 +39,7 @@ final class RakCarReadProbe {
                 require("off".equals(RakApiVehicle.value("engine_running",RakApiVehicle.fields(s.state()).optJSONObject("engine_running"))),
                         "explicit engine state is available in the regular telemetry read");
             }
-            if("2.0.6rc1".equals(server)){
+            if("2.0.6rc1".equals(server)||"2.0.6".equals(server)){
                 expectedStateFields += 2;
                 require("on".equals(RakApiVehicle.value("remote_start",fields.getJSONObject("remote_start"))),"separate StarLine autostart field");
                 require(Double.parseDouble(RakApiVehicle.value("fuel_percent",fields.getJSONObject("fuel_percent")))==42,"fuel percentage stays separate");

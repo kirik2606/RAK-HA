@@ -16,7 +16,9 @@ version = re.search(r"versionName '([^']+)'", gradle).group(1)
 legacy_workflow = (root / ".github/workflows/build.yml").read_text()
 is_telemetry_review = version == "5.4.5-rc.1"
 review_workflow = (root / ".github/workflows/telemetry-review.yml").read_text() if is_telemetry_review else ""
-workflow = legacy_workflow + review_workflow
+is_telemetry_stable = version == "5.4.5"
+telemetry_stable_workflow = (root / ".github/workflows/telemetry-stable.yml").read_text() if is_telemetry_stable else ""
+workflow = legacy_workflow + review_workflow + telemetry_stable_workflow
 if is_telemetry_review:
     assert "gh release create" not in review_workflow and "contents: write" not in review_workflow
     assert "rak-signed-telemetry-review-5.4.5-rc.1" in review_workflow
@@ -384,7 +386,7 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == "2.0.5"
+    assert current["stable_integration"]["version"] == ("2.0.6" if is_telemetry_stable else "2.0.5")
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
@@ -397,6 +399,14 @@ if is_telemetry_review:
     assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix, "Telemetry review CI matrix differs from COMPATIBILITY.json"
     assert {row["version"] for row in current["integration"]} == {"2.0.5", "2.0.6rc1"}
     assert "RAK_SERVER_VERSION: ${{ matrix.server }}" in review_workflow
+elif is_telemetry_stable:
+    assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix, "Telemetry stable CI matrix differs from COMPATIBILITY.json"
+    assert {row["version"] for row in current["integration"]} == {"2.0.5", "2.0.6"}
+    assert {row["version"] for row in current["rak_car"]} == {"2.0.3", "2.0.4"}
+    assert "RAK_SERVER_VERSION: ${{ matrix.server }}" in telemetry_stable_workflow
+    assert "tests/stage_telemetry_review_upgrade.py" in telemetry_stable_workflow
+    assert "previous: ['5.4.4', '5.4.5-rc.1']" in telemetry_stable_workflow
+    assert "test_signed_upgrade.sh" in telemetry_stable_workflow and "signed-upgrade, visual-smoke" in telemetry_stable_workflow
 else:
     assert candidate_matrix == []
     assert "Integration 2.0.5 Stable" in workflow
