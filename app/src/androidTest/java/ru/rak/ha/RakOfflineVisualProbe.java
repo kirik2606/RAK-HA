@@ -82,6 +82,7 @@ final class RakOfflineVisualProbe {
         while(SystemClock.elapsedRealtime()<until){
             AtomicBoolean pass=new AtomicBoolean();ui(stage,()->pass.set(condition.getAsBoolean()));if(pass.get())return;Thread.sleep(70);
         }
+        android.util.Log.w("RakOfflineVisual","Synthetic wait timed out: "+stage);
         throw new AssertionError("Timed out: "+stage);
     }
     static HoldButton engine(MainActivity a){
@@ -153,6 +154,24 @@ final class RakOfflineVisualProbe {
         require(shell.getTop()>=a.bannerHost.getPaddingTop()&&shell.getBottom()<=a.bannerHost.getHeight()-a.bannerHost.getPaddingBottom());
     }
     void run(String theme)throws Exception{
+        Thread main=android.os.Looper.getMainLooper().getThread(), runner=Thread.currentThread();
+        Thread sampler=new Thread(()->{
+            for(int n=0;n<27&&!Thread.currentThread().isInterrupted();n++){
+                try{Thread.sleep(1500);}catch(InterruptedException stopped){break;}
+                StringBuilder line=new StringBuilder("Synthetic bounded focus trace");
+                for(Thread thread:new Thread[]{main,runner}){
+                    StackTraceElement[] frames=thread.getStackTrace();
+                    line.append(thread==main?" main ":" probe ").append(thread.getState());
+                    for(int i=0;i<Math.min(thread==main?10:6,frames.length);i++)
+                        line.append(' ').append(frames[i].getClassName()).append('.').append(frames[i].getMethodName()).append(':').append(frames[i].getLineNumber());
+                }
+                android.util.Log.w("RakOfflineVisual",line.toString());
+            }
+        },"offline-visual-bounded-focus");
+        sampler.setDaemon(true);sampler.start();
+        try{runProbe(theme);}finally{sampler.interrupt();}
+    }
+    void runProbe(String theme)throws Exception{
         require(!RakApiProfiles.configured(SecureStorage.prefs(context))&&!OnlineSettings.saved(SecureStorage.prefs(context)));
         require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit());
         boolean first=!LegalScreen.accepted(SecureStorage.prefs(context));
