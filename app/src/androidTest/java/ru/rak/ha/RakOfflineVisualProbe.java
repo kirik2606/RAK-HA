@@ -82,6 +82,7 @@ final class RakOfflineVisualProbe {
         while(SystemClock.elapsedRealtime()<until){
             AtomicBoolean pass=new AtomicBoolean();ui(stage,()->pass.set(condition.getAsBoolean()));if(pass.get())return;Thread.sleep(70);
         }
+        android.util.Log.w("RakOfflineVisual","Synthetic wait timed out: "+stage);
         throw new AssertionError("Timed out: "+stage);
     }
     static HoldButton engine(MainActivity a){
@@ -91,6 +92,11 @@ final class RakOfflineVisualProbe {
     static void touch(HoldButton button,long down,int action,float x,float y){
         android.view.MotionEvent e=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
         try{button.dispatchTouchEvent(e);}finally{e.recycle();}
+    }
+    void nativeTouch(long down,int action,int[] point){
+        android.view.MotionEvent e=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,point[0],point[1],0);
+        e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        try{require(instrumentation.getUiAutomation().injectInputEvent(e,true));}finally{e.recycle();}
     }
     void demoActions(MainActivity a)throws Exception{
         ui("demo-tap-confirm-cancel",()->{
@@ -107,11 +113,24 @@ final class RakOfflineVisualProbe {
             touch(b,down,android.view.MotionEvent.ACTION_DOWN,x,y);require(b.tracking);
             touch(b,down,android.view.MotionEvent.ACTION_CANCEL,x,y);require(!b.tracking&&a.cloud.waitingKey().isEmpty());
         });
-        ui("demo-hold-start",()->{
-            HoldButton b=engine(a);long down=SystemClock.uptimeMillis();
-            touch(b,down,android.view.MotionEvent.ACTION_DOWN,b.getWidth()/2f,b.getHeight()/2f);require(b.tracking);
+        int[] point=new int[2];
+        java.util.concurrent.atomic.AtomicReference<HoldButton> original=new java.util.concurrent.atomic.AtomicReference<>();
+        ui("demo-hold-visible-native-target",()->{
+            HoldButton b=engine(a);android.graphics.Rect visible=new android.graphics.Rect();
+            require(b.hasWindowFocus()&&b.isEnabled()&&b.getLocalVisibleRect(visible)&&!visible.isEmpty());
+            b.getLocationOnScreen(point);point[0]+=visible.centerX();point[1]+=visible.centerY();original.set(b);
         });
-        await("demo-hold-sends-once",()->"autolaunch_off".equals(a.cloud.waitingKey())&&a.dialogs.isEmpty());
+        long down=SystemClock.uptimeMillis();
+        nativeTouch(down,android.view.MotionEvent.ACTION_DOWN,point);
+        android.util.Log.w("RakOfflineVisual","Native ACTION_DOWN sent");
+        try{
+            ui("demo-hold-start",()->{
+                HoldButton b=original.get();
+                android.util.Log.w("RakOfflineVisual","Native hold tracking="+b.tracking+",focus="+b.hasWindowFocus()+",attached="+b.isAttachedToWindow()+",same="+(b==engine(a)));
+                require(b.tracking);
+            });
+            await("demo-hold-sends-once",()->"autolaunch_off".equals(a.cloud.waitingKey())&&a.dialogs.isEmpty());
+        }finally{nativeTouch(down,android.view.MotionEvent.ACTION_UP,point);}
         await("demo-stop-result",()->a.cloud.waitingKey().isEmpty()&&"Автозапуск".contentEquals(engine(a).getText()));
     }
     void firstSmsCar(MainActivity a){
