@@ -78,6 +78,13 @@ final class RakApiSession implements AutoCloseable {
     JSONObject capabilities() throws Exception { transport.trace.begin(RakConnectionLog.Stage.CAPABILITIES);try{JSONObject result=call("capabilities",null);transport.trace.ok();return result;}catch(Exception e){transport.trace.fail(e);transport.trace.attach(e);throw e;} }
     JSONObject state() throws Exception { return call("vehicle.state", null); }
     JSONObject stateExtended() throws Exception { return call("vehicle.state_extended", null); }
+    HaVehicleRefresh.Status refreshVehicle() throws Exception {
+        JSONObject result=call("vehicle.refresh",null);
+        Object value=result.opt("status");
+        HaVehicleRefresh.Status status=value instanceof String?HaVehicleRefresh.status((String)value):null;
+        if(result.length()!=1||status==null)throw new IOException("Invalid vehicle refresh result");
+        return status;
+    }
     JSONObject location() throws Exception { return call("vehicle.location", null); }
     JSONObject history(String field, Instant start, Instant end) throws Exception {
         if (!RakApiVehicle.knownField(field) || start == null || end == null || !start.isBefore(end)

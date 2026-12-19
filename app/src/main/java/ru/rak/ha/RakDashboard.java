@@ -3,6 +3,8 @@ package ru.rak.ha;
 import android.os.SystemClock;
 import org.json.JSONObject;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** One foreground live feed. Each renewed channel is authenticated and starts with a new snapshot. */
@@ -13,16 +15,28 @@ final class RakDashboard implements AutoCloseable {
     private volatile boolean running;
     private volatile RakApiSession session;
     private final AtomicBoolean refresh=new AtomicBoolean();
+    private final AtomicBoolean providerManual=new AtomicBoolean();
+    private final long foreground;
+    private final String refreshScope;
+    private HaVehicleRefresh.Wait providerWait;
+    private HaVehicleRefresh.Status providerStatus;
     private volatile long fastUntil;
     void fastReadFor(long ms){fastUntil=SystemClock.elapsedRealtime()+Math.min(20000,Math.max(0,ms));refresh();}
     void stopFastRead(){fastUntil=0;}
     private boolean fast(){return SystemClock.elapsedRealtime()<fastUntil;}
-    RakDashboard(CloudScreen c) { this.c=c; access=new RakApiVehicle.Access(c.a,c.selected); }
+    RakDashboard(CloudScreen c) {
+        this.c=c;access=new RakApiVehicle.Access(c.a,c.selected);
+        foreground=MainActivity.haRefreshForeground.ticket();
+        refreshScope=VehicleProfiles.active(access.prefs)+"\n"+access.selected;
+        providerManual.set(c.rakProviderManual);
+    }
     void start() {
         running = true;
         new Thread(() -> { try { run(); } finally { running = false; } }, "rak-live").start();
     }
     void refresh() { refresh.set(true); }
+    void requestProviderRefresh(){providerManual.set(true);refresh();}
+    void cancelProviderRefresh(){providerManual.set(false);}
     boolean current() { return !cancelled && access.current(); }
     boolean running() { return running && !cancelled; }
     private void check() throws IOException { if(!current())throw new IOException("RAK feed cancelled"); }
@@ -31,6 +45,56 @@ final class RakDashboard implements AutoCloseable {
         java.util.ArrayList<RakSensorCatalog.Sensor> extras=RakSensorCatalog.parse(catalog);
         long received=System.currentTimeMillis();
         c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakSnapshot(cp,st,lo,extras,external,received,full);});
+    }
+    private void finishProvider(boolean allowed,String feedback){
+        c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakProviderRefreshFinished(allowed,feedback);});
+    }
+    static Map<String,HaVehicleRefresh.Sample> observations(JSONObject state,long now,boolean currentOnly){
+        Map<String,HaVehicleRefresh.Sample> readings=new HashMap<>();
+        for(String key:RakApiVehicle.STATE){
+            // Metadata alone is not vehicle telemetry and cannot finish a refresh.
+            if("connection".equals(key)||"serial_no".equals(key)||"last_update".equals(key)||"last_device_exchange_time".equals(key))continue;
+            JSONObject field=state.optJSONObject(key);if(field==null)continue;
+            long received=VehicleSafety.observedMillis(RakApiVehicle.observed(field));
+            long measured=VehicleSafety.observedMillis(RakApiVehicle.measured(field));
+            if(received<=0||currentOnly&&("unknown".equals(RakApiVehicle.value(key,field))||
+                !AutostartState.recent(received,now,AutostartState.SAMPLE_MS)||
+                (measured>0&&!AutostartState.recent(measured,now,AutostartState.SAMPLE_MS))))continue;
+            readings.put(key,new HaVehicleRefresh.Sample(received,measured));
+        }
+        return readings;
+    }
+    /** Called only after a primary snapshot was offered to the UI; no extra polling cadence. */
+    private boolean refreshProviderAfterSnapshot(RakApiSession s,JSONObject caps,JSONObject state,boolean stateAllowed)throws Exception{
+        boolean manual=providerManual.getAndSet(false);
+        boolean canRead=stateAllowed&&RakApiVehicle.permitted(caps,"vehicle.read");
+        boolean supported=canRead&&RakApiVehicle.available(caps,"vehicle_refresh_available");
+        boolean bound=current()&&MainActivity.haRefreshForeground.current(foreground);
+        if(!bound)return false;
+        long wall=System.currentTimeMillis(),mono=SystemClock.elapsedRealtime();
+        if(providerWait!=null){
+            if(manual)providerWait.joinManual();
+            boolean expired=providerWait.expired(mono);
+            boolean observed=!expired&&supported&&providerWait.observe(observations(state,wall,true));
+            if(observed||expired||!supported||providerWait.pollLimitReached()){
+                if(providerWait.manual)finishProvider(canRead,observed?null:providerStatus.noObservation());
+                providerWait=null;providerStatus=null;
+            }
+            return false;
+        }
+        boolean cold=MainActivity.haRefreshForeground.claimCold(foreground,refreshScope,supported,bound);
+        if(!manual&&!cold)return false;
+        if(!supported){if(manual)finishProvider(stateAllowed,null);return false;} // legacy HA snapshot only
+        check();if(!MainActivity.haRefreshForeground.current(foreground))return false;
+        providerStatus=s.refreshVehicle();
+        if(providerStatus.observes())providerWait=new HaVehicleRefresh.Wait(observations(state,wall,false),wall,mono,manual);
+        else{
+            if(manual)finishProvider(true,providerStatus==HaVehicleRefresh.Status.DEFERRED?
+                    "Поставщик пока ограничивает обновление · показаны последние данные":
+                    "Запрос новых данных недоступен · показаны последние данные");
+            providerStatus=null;
+        }
+        return true;
     }
     // Only the read-only dashboard can reconnect after a temporary HTTP failure.
     // Authorization, incompatible API, TLS and rate-limit failures remain blocked.
@@ -69,6 +133,7 @@ final class RakDashboard implements AutoCloseable {
                         JSONObject stateReply=stateAllowed?(RakSensorCatalog.enabled(caps)?s.stateExtended():s.state()):new JSONObject();
                         JSONObject state=stateAllowed?RakApiVehicle.fields(stateReply):new JSONObject();
                         if(stateAllowed)post(caps,state,locationAllowed?cachedLocation:new JSONObject(),stateReply,s.external(),false);
+                        if(refreshProviderAfterSnapshot(s,caps,state,stateAllowed))requests++;
                         // In the bounded command window prioritize vehicle state, not GPS.
                         // Continue checking authorization each cycle, and keep the normal request cap.
                         boolean fastRead=fast()&&stateAllowed;

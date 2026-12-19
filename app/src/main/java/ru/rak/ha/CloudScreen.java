@@ -65,7 +65,7 @@ final class CloudScreen {
  String startupStage(){return startupResolved()?"Подготовка экрана":OnlineSettings.direct(p)?ready?"Получение данных":"Подключение "+OnlineSettings.label(OnlineSettings.source(p)):"Подключение RAK HA";}
  void stopStartup(){if(startup!=null){startup.stop();startup=null;}}
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
- long burstUntil=0;boolean manualRefresh=false;final ReadRecovery.Manual manualRead=new ReadRecovery.Manual();boolean rakOptionalRecovering;int refreshRequest=-1;java.util.function.BiConsumer<Boolean,String> settingsReadResult;
+ long burstUntil=0;boolean manualRefresh=false;final ReadRecovery.Manual manualRead=new ReadRecovery.Manual();boolean rakOptionalRecovering,rakProviderManual;int refreshRequest=-1;java.util.function.BiConsumer<Boolean,String> settingsReadResult;
  static final class PendingAction {
   final String key,device,entity,baseline;final int session;final long deadline;final long started=SystemClock.elapsedRealtime();volatile long sentWall,starlineBefore;int request=-1;boolean accepted,manualGuard,rakManualSession,directManualSession;String rakBaseline="",rakStatus="";
   PendingAction(String k,String d,String e,String b,int s){key=k;device=d;entity=e;baseline=b;session=s;deadline=SystemClock.elapsedRealtime()+ACTION_WAIT_MS;}
@@ -141,10 +141,10 @@ final class CloudScreen {
 
  final Runnable retry=()->connect(), redraw=()->{queued=false;render();};
  final Runnable burstTick=new Runnable(){public void run(){if(!active||SystemClock.elapsedRealtime()>=burstUntil){burstUntil=0;queue();return;}if(ready)readStates();ui.postDelayed(this,POLL_MS);}};
- final Runnable manualTimeout=()->finishManual(false,"Не удалось обновить данные · проверьте соединение");
+ final Runnable manualTimeout=()->finishManual(false,rakProviderManual&&ready?"Новых данных пока нет · показаны последние данные":"Не удалось обновить данные · проверьте соединение");
  void startBurst(){if(a.demo()||!active)return;burstUntil=SystemClock.elapsedRealtime()+BURST_MS;ui.removeCallbacks(burstTick);if(rakLive!=null&&!OnlineSettings.direct(p))rakLive.fastReadFor(20000);else ui.post(burstTick);queue();}
  void stopBurst(){burstUntil=0;ui.removeCallbacks(burstTick);if(rakLive!=null)rakLive.stopFastRead();}
- void finishManual(boolean ok,String error){if(!manualRefresh)return;manualRefresh=false;manualRead.complete(ok);if(OnlineSettings.direct(p))refreshRequest=-1;ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);java.util.function.BiConsumer<Boolean,String> result=settingsReadResult;settingsReadResult=null;
+ void finishManual(boolean ok,String error){if(!manualRefresh)return;manualRefresh=false;manualRead.complete(ok);if(rakProviderManual&&rakLive!=null)rakLive.cancelProviderRefresh();rakProviderManual=false;if(OnlineSettings.direct(p))refreshRequest=-1;ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);java.util.function.BiConsumer<Boolean,String> result=settingsReadResult;settingsReadResult=null;
   if(result!=null)result.accept(ok,error==null?(ok?a.vehicleConnectionSummary():"Проверка прервана"):error);
   else if(attached&&!ok&&error!=null)a.notice(error);queue();}
  void checkConnection(java.util.function.BiConsumer<Boolean,String> result){
@@ -156,7 +156,15 @@ final class CloudScreen {
  }
  void manualUpdate(){if(a.demo()){DemoSession.load(this);queue();return;}if((!attached&&settingsReadResult==null)||!active||manualRefresh)return;checkRoute();manualRefresh=true;manualRead.request();
   if(!OnlineSettings.external(p))startManualFeedback();
-  if(OnlineSettings.external(p)){if(external!=null)external.manualRefresh();else{blocked=false;connect();}return;}if(OnlineSettings.direct(p)){if(ready){readStates();return;}String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){finishManual(false,restriction);return;}if(blocked&&tecelRateLimited){blocked=false;tecelRateLimited=false;}if(blocked){finishManual(false,message);return;}if(tecel==null){ui.removeCallbacks(retry);attempt=0;connect();}return;}if(rakLive!=null){rakLive.refresh();return;}if(!RakApiProfiles.configured(p)){finishManual(false,"Сначала подключите RAK HA по QR");return;}blocked=false;ui.removeCallbacks(retry);attempt=0;connect();}
+  if(OnlineSettings.external(p)){if(external!=null)external.manualRefresh();else{blocked=false;connect();}return;}if(OnlineSettings.direct(p)){if(ready){readStates();return;}String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){finishManual(false,restriction);return;}if(blocked&&tecelRateLimited){blocked=false;tecelRateLimited=false;}if(blocked){finishManual(false,message);return;}if(tecel==null){ui.removeCallbacks(retry);attempt=0;connect();}return;}
+  rakProviderManual=settingsReadResult==null;
+  if(rakLive!=null){if(rakProviderManual)rakLive.requestProviderRefresh();else rakLive.refresh();return;}
+  if(!RakApiProfiles.configured(p)){finishManual(false,"Сначала подключите RAK HA по QR");return;}blocked=false;ui.removeCallbacks(retry);attempt=0;connect();}
+ void rakProviderRefreshFinished(boolean allowed,String feedback){
+  if(!rakProviderManual)return;
+  if(!allowed){finishManual(false,"Нет разрешения на чтение автомобиля");return;}
+  finishManual(true,null);if(feedback!=null&&attached)a.notice(feedback);
+ }
  void deferExternalManual(long delay,boolean limited){
   if(!manualRefresh||!manualRead.defer(delay,limited))return;
   ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);queue();
@@ -349,7 +357,7 @@ final class CloudScreen {
    }
    last=received;ready=true;rakOptionalRecovering=false;attempt=0;message="RAK HA · показания HA";syncDisplay();serviceOdometer();checkAction();
    if(permissionsChanged)publishWidget();
-   if(full||RakApiVehicle.available(caps,"vehicle_data_available"))finishManual(RakApiVehicle.available(caps,"vehicle_data_available")||settingsReadResult!=null,null);queue();
+   if(!rakProviderManual&&(full||RakApiVehicle.available(caps,"vehicle_data_available")))finishManual(RakApiVehicle.available(caps,"vehicle_data_available")||settingsReadResult!=null,null);queue();
   }catch(Exception e){rakFailure("Некорректные данные RAK HA",true,false);}
  }
  void rakField(String key,JSONObject field)throws JSONException{

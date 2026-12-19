@@ -18,6 +18,13 @@ final class RakCarReadProbe {
         i.runOnMainSync(()->{try{check.run();}catch(Throwable e){error.set(e);}});
         if(error.get()!=null)throw new AssertionError("RAK Car UI",error.get());
     }
+    void pull(MainActivity a)throws Exception{
+        ui(()->{a.cloud.manualUpdate();require(a.cloud.manualRefresh,"manual refresh entered");a.cloud.manualUpdate();});
+        long limit=SystemClock.elapsedRealtime()+17_000;
+        AtomicBoolean finished=new AtomicBoolean();
+        while(SystemClock.elapsedRealtime()<limit){ui(()->finished.set(!a.cloud.manualRefresh));if(finished.get())return;Thread.sleep(150);}
+        throw new AssertionError("manual refresh did not settle");
+    }
     void run(boolean stale,String server)throws Exception{
         RakApiIdentity.Profile p=stale?RakApiProfiles.active(c):RakApiProfiles.pending(c);
         try(RakApiSession s=RakApiSession.connect(c,p)){
@@ -25,6 +32,7 @@ final class RakCarReadProbe {
             JSONObject caps=s.capabilities();
             require(RakApiVehicle.available(caps,"vehicle_data_available")&&RakSensorCatalog.enabled(caps),"RAK Car read grant");
             require(!RakApiVehicle.available(caps,"commands_available"),"read only");
+            require(RakApiVehicle.available(caps,"vehicle_refresh_available")=="2.0.7".equals(server),"scoped refresh only on new Gateway");
             JSONObject reply=s.stateExtended(),fields=reply.getJSONObject("fields"),battery=fields.getJSONObject("battery_voltage");
             require(battery.getDouble("value")==13.1&&"unverified".equals(battery.optString("quality"))&&!battery.has("last_known_value"),"RAK Car battery retained after 24h");
             require(Double.parseDouble(RakApiVehicle.value("battery_voltage",battery))==13.1,"RAK Car Android decode");
@@ -69,6 +77,16 @@ final class RakCarReadProbe {
             AtomicBoolean ready=new AtomicBoolean();long until=SystemClock.elapsedRealtime()+25000;
             while(SystemClock.elapsedRealtime()<until){ui(()->ready.set(a.cloud.ready&&a.cloud.attached&&a.resumed));if(ready.get())break;Thread.sleep(150);}
             require(ready.get(),"RAK Car dashboard ready");
+            if(!stale){
+                // Same dashboard handler as the gesture. Synthetic Car does not advance field clocks.
+                long outsideThrottle=SystemClock.elapsedRealtime()+12_000;
+                pull(a); // Joins the cold request if supported; legacy Gateway only reads its snapshot.
+                if("2.0.7".equals(server)){
+                    long wait=outsideThrottle-SystemClock.elapsedRealtime();if(wait>0)Thread.sleep(wait);
+                    ui(()->a.cloud.resume()); // Same foreground; a reconnect check is not a new cold request.
+                    pull(a);
+                }
+            }
             ui(()->{
                 CloudScreen cloud=a.cloud;cloud.render();require(cloud.name.isClickable(),"vehicle name selector");int dialogs=a.dialogs.size();require(cloud.name.performClick()&&a.dialogs.size()>dialogs,"vehicle picker opens from dashboard title");for(android.app.Dialog dialog:new java.util.ArrayList<>(a.dialogs))dialog.dismiss();String value=cloud.stateOf("sensor","battery_voltage");
                 require(Double.parseDouble(value)==13.1,"RAK Car live model");

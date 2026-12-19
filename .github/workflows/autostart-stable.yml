@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           car_sha="$(jq -er '.releases["5.4.6"].rak_car[] | select(.version=="2.0.5") | .revision' COMPATIBILITY.json)"
-          test "$car_sha" = '79c6c93469aed2b83c15ddd9e28e58cdc06715c4'
+          test "$car_sha" = '0dd3c27c3d7d8b17e452d773012a6a6d574a44e2'
           gh api "repos/kirik2606/RAK-Car-Integration/commits/$car_sha" --jq .sha | grep -Fx "$car_sha"
           gh api "repos/kirik2606/RAK-Car-Integration/contents/custom_components/rak_car/manifest.json?ref=$car_sha" --jq .content | base64 --decode | jq -e '.version=="2.0.5"' >/dev/null
   publish-stable:
@@ -176,6 +176,8 @@ jobs:
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.AutostartChecks
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/ReadRecovery.java tests/ReadRecoveryChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.ReadRecoveryChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/HaVehicleRefresh.java tests/HaVehicleRefreshChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.HaVehicleRefreshChecks
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/SmsProtocol.java tests/SmsProtocolChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SmsProtocolChecks
           javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/RakCommandObservation.java tests/RakCommandObservationChecks.java
@@ -424,19 +426,19 @@ jobs:
             extra_candidate: true
           - api: 29
             server: '2.0.7'
-            revision: 4bff115ac5e3d907bb2a366257d03fc374899504
+            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
             extra_candidate: true
           - api: 35
             server: '2.0.7'
-            revision: 4bff115ac5e3d907bb2a366257d03fc374899504
+            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
             extra_candidate: true
           - api: 36
             server: '2.0.7'
-            revision: 4bff115ac5e3d907bb2a366257d03fc374899504
+            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
             extra_candidate: true
           - api: '37.0'
             server: '2.0.7'
-            revision: 4bff115ac5e3d907bb2a366257d03fc374899504
+            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
             extra_candidate: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -349,7 +349,13 @@ def main():
         fixture_path = f"/api/states/{domain}.rak_car_rak_only_{key}"
         row = expect("GET", fixture_path, 200, token=admin)
         expect("POST", fixture_path, 200, token=admin, body={"state": row["state"], "attributes": {**row["attributes"], "quality": "unverified", "last_known": False, "field_observed_at": datetime.now(timezone.utc).isoformat()}})
+    before_refresh = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
     run("rak_car_fresh", server=server)
+    after_refresh = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
+    if server == "2.0.7":
+        assert after_refresh == {**before_refresh, "rak-only:telemetry_refresh": before_refresh.get("rak-only:telemetry_refresh", 0) + 2}, ("expected cold + explicit provider reads, no repeat", before_refresh, after_refresh)
+    else:
+        assert after_refresh == before_refresh, "legacy Gateway received a provider refresh"
     subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
     # Simulate a long parked car and aged connection/command fields.
     for domain, key in (("sensor", "battery_voltage"), ("sensor", "future_metric"), ("sensor", "speed"), ("sensor", "rpm"), ("binary_sensor", "connection"), ("binary_sensor", "guard")):
