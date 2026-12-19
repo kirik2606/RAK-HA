@@ -19,6 +19,19 @@ final class AutostartState {
  }
  int action(){return action(connected,phase==Phase.STARTING,active,running,
     active==null&&sessionReported&&readiness==Readiness.LEGACY?Readiness.UNKNOWN:readiness);}
+ int action(boolean explicitLegacyTecel){
+  int current=action();
+  if(current==NONE&&explicitLegacyTecel&&active==null&&phase!=Phase.STARTING
+    &&Boolean.FALSE.equals(running)&&readiness==Readiness.LEGACY)return START;
+  return current;
+ }
+ static Boolean physical(Boolean explicit,long explicitAt,String rpm,long rpmAt){
+  Boolean measured=runningFromRpm(rpm,null);
+  if(explicit==null)return measured;
+  if(measured==null||explicit.equals(measured))return explicit;
+  if(explicitAt<=0||rpmAt<=0||explicitAt==rpmAt)return null;
+  return explicitAt>rpmAt?explicit:measured;
+ }
  static int action(boolean connected,boolean starting,Boolean active,Boolean running,Readiness readiness){
   if(!connected)return NONE;
   if(Boolean.TRUE.equals(active))return STOP;

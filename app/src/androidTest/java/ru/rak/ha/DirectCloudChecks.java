@@ -53,6 +53,10 @@ final class DirectCloudChecks {
   require(projected!=null&&Boolean.TRUE.equals(projected.state.opt("remote_start"))
    &&Boolean.FALSE.equals(projected.state.opt("program_neutral"))&&projected.state.optInt("starline_timer_raw",-1)==520
    &&projected.commands.equals(star.commands));
+  DirectCloudModel.Vehicle delayed=DirectCloudModel.starline(new JSONObject().put("device_id",12).put("status",1)
+   .put("ts_activity",1797675688L).put("car_state",new JSONObject().put("r_start",false)),false);
+  DirectCloudModel.Vehicle reconciled=DirectCloudModel.reconcileStarline(projected,delayed);
+  require(Boolean.TRUE.equals(reconciled.state.opt("remote_start"))&&reconciled.commands.isEmpty());
   detail.getJSONObject("data").put("device_id","13");
   require(DirectCloudModel.starlineDetail(star,detail,1797675690000L)==null);
   require(DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"car_state\":{\"arm\":true}}"),false).commands.isEmpty());

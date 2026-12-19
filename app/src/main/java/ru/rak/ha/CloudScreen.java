@@ -476,10 +476,10 @@ final class CloudScreen {
    return auto.withSeconds(haAutostartClock.seconds(key,auto.seconds,elapsed));
   }
   Boolean ignition=fieldFresh("ignition")||a.demo()?AutostartState.flag(stateOf("binary_sensor","ignition")):null;
-  String key=a.demo()?"rpm":tecelEngineField(false);
-  boolean fresh=a.demo()||LinkStatus.observationRecent(fieldAt(selected,key),elapsed);
-  Boolean running=fresh?AutostartState.runningFromRpm("rpm".equals(key)?stateOf("sensor","rpm"):"",
-    "engine_running".equals(key)?AutostartState.flag(stateOf("binary_sensor",key)):null):null;
+  long rpmAt=fieldAt(selected,"rpm"),physicalAt=fieldAt(selected,"engine_running");
+  String rev=a.demo()||LinkStatus.observationRecent(rpmAt,elapsed)?stateOf("sensor","rpm"):"";
+  Boolean explicit=!a.demo()&&LinkStatus.observationRecent(physicalAt,elapsed)?AutostartState.flag(stateOf("binary_sensor","engine_running")):null;
+  Boolean running=AutostartState.physical(explicit,physicalAt,rev,rpmAt);
   Boolean remote=a.demo()?running:null;
   return new AutostartState(ignition,running,remote,null,AutostartState.phase(remote,false),AutostartState.Readiness.LEGACY,
     ready&&(a.demo()||sourceReady()),a.demo(),null,null);
@@ -487,8 +487,7 @@ final class CloudScreen {
  int engineCommand(){
   if(!ready)return -1;
   AutostartState state=autostartStatus();
-  if(independentTecel()&&!state.connected&&state.readiness==AutostartState.Readiness.LEGACY&&Boolean.FALSE.equals(state.running)
-    &&!state.sessionReported)return AutostartState.START;
+  if(independentTecel())return state.action(OnlineSettings.direct(p)||RakApiVehicle.explicitManualAction(rakCaps,"start"));
   return state.action();
  }
  int guardCommand(){if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))return -1;String guard=independentTecel()?displayValue("binary_sensor","guard"):stateOf("binary_sensor","guard");return "on".equals(guard)?1:"off".equals(guard)?0:-1;}
@@ -754,6 +753,7 @@ final class CloudScreen {
     timer.isEmpty()?"активен · время неизвестно":"активен · "+timer:state.phase==AutostartState.Phase.OFF?"выключен":"нет данных";
   if(state.readiness==AutostartState.Readiness.BLOCKED&&state.phase!=AutostartState.Phase.ON)remote+=" · запуск недоступен";
   if(state.readiness==AutostartState.Readiness.UNKNOWN&&state.phase==AutostartState.Phase.OFF)remote+=" · готовность неизвестна";
+  if(state.readiness==AutostartState.Readiness.LEGACY&&state.phase==AutostartState.Phase.OFF&&!a.demo())remote+=" · готовность не передаётся";
   if(state.phase!=AutostartState.Phase.ON&&state.neutral!=null)remote+=state.neutral?" · нейтраль подготовлена":" · программная нейтраль не активна";
   vehicleStateLabel(ignitionStatus,"Зажигание · "+(!state.connected&&state.ignition!=null?"последнее: ":"")+key,state.connected&&state.ignition!=null);
   vehicleStateLabel(engineStatus,"Двигатель · "+(!state.connected&&state.running!=null?"последнее: ":"")+motor,state.connected&&state.running!=null);

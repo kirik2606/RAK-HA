@@ -153,6 +153,18 @@ final class DirectCloudModel {
   if(timer instanceof Integer&&(Integer)timer>=0&&(Integer)timer<=86400)state.put("starline_timer_raw",timer);
   return new Vehicle(before.id,before.name,state,before.commands,before.starControls,activity);
  }
+ /** A delayed account response is not newer evidence than the same vehicle's detailed state. */
+ static Vehicle reconcileStarline(Vehicle prior,Vehicle incoming)throws JSONException{
+  if(prior==null||!prior.id.equals(incoming.id)||incoming.activity>prior.activity||prior.state.optLong("starline_state_at",0)<=0)return incoming;
+  JSONObject state=new JSONObject(incoming.state.toString());
+  state.put("starline_state_at",prior.state.optLong("starline_state_at"));
+  for(String key:new String[]{"ignition_switch","engine_running","remote_start","program_neutral"}){
+   Object earlier=incoming.state.opt(key),detail=prior.state.opt(key);
+   state.remove(key);
+   if(detail!=null&&(incoming.activity<prior.activity||Objects.equals(earlier,detail)))state.put(key,detail);
+  }
+  return new Vehicle(incoming.id,incoming.name,state,incoming.commands,incoming.starControls,prior.activity);
+ }
  static AutostartState autostart(Vehicle v,String provider,long now,long elapsed){
   if(v==null)return new AutostartState(null,null,null,null,AutostartState.Phase.UNKNOWN,AutostartState.Readiness.UNKNOWN,false,true,null,null);
   JSONObject s=v.state;
@@ -160,10 +172,10 @@ final class DirectCloudModel {
   long core=measuredAt(v,provider,"remote_start",now);
   boolean current=online&&AutostartState.recent(core,now,AutostartState.SAMPLE_MS);
   Boolean active=current?bool(s.opt("remote_start")):null, neutral=current?bool(s.opt("program_neutral")):null;
-  boolean physical=online&&AutostartState.recent(measuredAt(v,provider,"engine_running",now),now,AutostartState.SAMPLE_MS);
-  Boolean running=physical?bool(s.opt("engine_running")):null;
-  if(running==null&&online&&AutostartState.recent(measuredAt(v,provider,"rpm",now),now,AutostartState.SAMPLE_MS))
-   running=AutostartState.runningFromRpm(s.optString("rpm"),null);
+  long physicalAt=measuredAt(v,provider,"engine_running",now),rpmAt=measuredAt(v,provider,"rpm",now);
+  Boolean explicit=online&&AutostartState.recent(physicalAt,now,AutostartState.SAMPLE_MS)?bool(s.opt("engine_running")):null;
+  String rpm=online&&AutostartState.recent(rpmAt,now,AutostartState.SAMPLE_MS)?s.optString("rpm"):"";
+  Boolean running=AutostartState.physical(explicit,physicalAt,rpm,rpmAt);
   Boolean ignition=current?"EngineOn".equals(s.opt("ignition_switch"))?Boolean.TRUE:"EngineOff".equals(s.opt("ignition_switch"))?Boolean.FALSE:null:null;
   boolean starting=current&&"starting".equals(s.opt("remote_start_phase"));
   AutostartState.Readiness readiness=AutostartState.readiness(s.optString("remote_start_readiness"),s.has("remote_start_readiness"));

@@ -305,7 +305,7 @@ final class DirectCloudApi implements AutoCloseable {
    if(own==null||shared==null)throw new Failure("Некорректный список StarLine",false,false);
    List<String> obdCandidates=new ArrayList<>();
    for(JSONArray group:new JSONArray[]{own,shared})for(int i=0;i<group.length();i++){
-    JSONObject raw=group.optJSONObject(i);if(raw==null)continue;JSONObject commandSource=group==own?withStarlineControlCatalog(raw):raw;DirectCloudModel.Vehicle v=DirectCloudModel.starline(commandSource,group==own);if(v!=null&&!result.containsKey(v.id)){result.put(v.id,v);if(DirectCloudModel.contains(raw.optJSONArray("functions"),"obd_params"))obdCandidates.add(v.id);}
+    JSONObject raw=group.optJSONObject(i);if(raw==null)continue;JSONObject commandSource=group==own?withStarlineControlCatalog(raw):raw;DirectCloudModel.Vehicle v=DirectCloudModel.starline(commandSource,group==own);if(v!=null&&!result.containsKey(v.id)){result.put(v.id,DirectCloudModel.reconcileStarline(vehicles.get(v.id),v));if(DirectCloudModel.contains(raw.optJSONArray("functions"),"obd_params"))obdCandidates.add(v.id);}
    }
    starlineObdEligible.clear();starlineObdEligible.addAll(obdCandidates);
    updateStarlineObd(result,obdCandidates,focused);

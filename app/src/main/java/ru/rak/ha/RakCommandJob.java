@@ -43,11 +43,7 @@ final class RakCommandJob implements AutoCloseable {
             int rpm=VehicleSafety.rpm(RakApiVehicle.commandValue(engine,fields.optJSONObject(engine)));
             AutostartState autostart=RakApiVehicle.autostart(fields,System.currentTimeMillis());
     int actual=expected<2?("on".equals(guard)?1:"off".equals(guard)?0:-1):autostart.action();
-    if(expected>=2&&actual!=expected){
-     boolean legacyTecelStart=expected==AutostartState.START&&manualSession&&!autostart.sessionReported&&autostart.readiness==AutostartState.Readiness.LEGACY&&Boolean.FALSE.equals(autostart.running);
-     if(!legacyTecelStart){message="Состояние автозапуска изменилось";return;}
-     actual=expected;
-    }
+    if(expected>=2){actual=autostart.action(manualSession&&RakApiVehicle.available(caps,"tecel_session_independent")&&RakApiVehicle.explicitManualAction(caps,"start"));if(actual!=expected){message="Состояние автозапуска изменилось";return;}}
             String connection=RakApiVehicle.value("connection",fields.optJSONObject("connection"));
             // Explicit dialog action only; no inferred toggle, no widget or automatic retry.
             boolean eligible=manualSession?(RakApiVehicle.explicitManualAction(caps,action)&&(caps.has("manual_command_actions")||"off".equals(connection))&&(actual<0||actual==expected)):

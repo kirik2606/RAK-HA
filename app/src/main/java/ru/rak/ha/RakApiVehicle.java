@@ -86,6 +86,9 @@ final class RakApiVehicle {
         long stamp=VehicleSafety.observedMillis(receipt?observed(field):evidenceTime(field));
         return AutostartState.recent(stamp,now,AutostartState.SAMPLE_MS)?value(key,field):"unknown";
     }
+    static int autostartAction(JSONObject fields,JSONObject caps,long now){
+        return autostart(fields,now).action(available(caps,"tecel_session_independent")&&explicitManualAction(caps,"start"));
+    }
     static Integer quantity(JSONObject fields,String key,String expectedUnit,long now,boolean receipt,int max){
         JSONObject field=fields.optJSONObject(key);
         if(!expectedUnit.equals(unit(field)))return null;
@@ -101,7 +104,7 @@ final class RakApiVehicle {
         JSONObject sensor=fields.optJSONObject("rpm"), engine=fields.optJSONObject("engine_running");
         long rpmAt=VehicleSafety.observedMillis(evidenceTime(sensor)),engineAt=VehicleSafety.observedMillis(evidenceTime(engine));
         String rpm=freshValue(fields,"rpm",now,false);
-        if(running==null||rpmAt>engineAt&&VehicleSafety.rpm(rpm)>=0)running=AutostartState.runningFromRpm(rpm,null);
+        running=AutostartState.physical(running,engineAt,rpm,rpmAt);
         boolean online="on".equals(value("connection",fields.optJSONObject("connection")));
         Integer seconds=null,minutes=null;
         if(Boolean.TRUE.equals(active)&&online){

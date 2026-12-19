@@ -127,7 +127,10 @@ final class WidgetTecel implements TecelClient.Listener {
   if(!authorized()){finish("Команда отменена до отправки",false);return;}
   int i=WidgetCommand.index(grant.action);if(i<0){finish("Команда недоступна",false);return;}
   String key=WidgetCommand.KEYS[i];String evidence=i<2?"guard":VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"),value("engine_running"));if(WidgetCommand.target(i,VehicleSafety.commandValue(evidence,value(evidence)))){finish("По показаниям Tecel уже в нужном состоянии",true);return;}
-  if(i>=2&&(i!=AutostartState.START||!LinkStatus.observationRecent(fieldAt(evidence),SystemClock.elapsedRealtime())||!"off".equals(VehicleSafety.engineState(VehicleSafety.commandValue(evidence,value(evidence)))))){finish("Нет подтверждённого состояния автозапуска",false);return;}
+  long now=SystemClock.elapsedRealtime(),at=fieldAt("engine_running"),rpmAt=fieldAt("rpm");
+  Boolean running=AutostartState.physical(LinkStatus.observationRecent(at,now)?AutostartState.flag(value("engine_running")):null,at,
+    LinkStatus.observationRecent(rpmAt,now)?value("rpm"):"",rpmAt);
+  if(i>=2&&(i!=AutostartState.START||!Boolean.FALSE.equals(running))){finish("Нет подтверждённого состояния автозапуска",false);return;}
   if(!client.confirmedCommandAvailable(device,key)){finish("Tecel не разрешает команду",false);return;}
   synchronized(WidgetCommand.lock){
    if(ticket!=WidgetCommand.generation||!authorized()){finish("Команда отменена до отправки",false);return;}

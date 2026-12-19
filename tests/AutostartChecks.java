@@ -10,6 +10,10 @@ public final class AutostartChecks {
   check(AutostartState.action(true,false,false,false,AutostartState.Readiness.LEGACY)==AutostartState.START,"manual legacy path retains an eligible explicit button");
   check(AutostartState.action(true,true,false,false,AutostartState.Readiness.READY)==AutostartState.NONE,"transition may not result in parallel Start");
   check(AutostartState.action(false,false,true,true,AutostartState.Readiness.READY)==AutostartState.NONE,"stale active is not dispatch authority");
+  check(AutostartState.physical(false,1000,"850",1000)==null,"contradictory same-time physical evidence is unknown");
+  check(Boolean.TRUE.equals(AutostartState.physical(false,1000,"850",1010)),"newer measured RPM prevents re-start");
+  check(Boolean.FALSE.equals(AutostartState.physical(false,1010,"850",1000)),"newer explicit stop overrides old RPM");
+  check(AutostartState.physical(false,0,"850",1000)==null,"unorderable conflicting physical evidence is not permission");
   long started=1797675689000L;
   AutostartState.Counter t=new AutostartState.Counter();
   check(t.record(520,true,started,started,1000),"initial fresh session");
