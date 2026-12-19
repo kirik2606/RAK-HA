@@ -77,11 +77,25 @@ final class RakOfflineVisualProbe {
         });
         instrumentation.waitForIdleSync();
     }
-    void await(String stage,java.util.function.BooleanSupplier condition)throws Exception{
+    HoldButton heldProbeButton;
+    void await(MainActivity a,String stage,java.util.function.BooleanSupplier condition)throws Exception{
+        AtomicReference<String> previous=new AtomicReference<>("");
+        android.util.Log.w("RakOfflineVisual","Synthetic wait entered: "+stage);
         long until=SystemClock.elapsedRealtime()+12000;
         while(SystemClock.elapsedRealtime()<until){
-            AtomicBoolean pass=new AtomicBoolean();ui(stage,()->pass.set(condition.getAsBoolean()));if(pass.get())return;Thread.sleep(70);
+            AtomicBoolean pass=new AtomicBoolean();
+            ui(stage,()->{
+                pass.set(condition.getAsBoolean());
+                HoldButton b=engine(a), sent=heldProbeButton;
+                String now="shown="+b.isShown()+",focus="+b.hasWindowFocus()+",active="+a.resumed+
+                  ",attached="+b.isAttachedToWindow()+",size="+(b.getWidth()>0&&b.getHeight()>0)+",enabled="+b.isEnabled()+
+                  ",pending="+!a.cloud.waitingKey().isEmpty()+",engine="+a.cloud.engineCommand()+",dialogs="+a.dialogs.size()+
+                  ",holdSame="+(b==sent)+",holdTracking="+(sent!=null&&sent.tracking);
+                if(!previous.getAndSet(now).equals(now))android.util.Log.w("RakOfflineVisual","Synthetic wait "+stage+" "+now);
+            });
+            if(pass.get())return;Thread.sleep(70);
         }
+        android.util.Log.w("RakOfflineVisual","Synthetic wait timed out: "+stage);
         throw new AssertionError("Timed out: "+stage);
     }
     static HoldButton engine(MainActivity a){
@@ -100,8 +114,8 @@ final class RakOfflineVisualProbe {
             require(engine(a).performClick());require(clickDialog(a,"Подтвердить"));
             require("autolaunch_on".equals(a.cloud.waitingKey())&&!engine(a).isEnabled());
         });
-        await("demo-start-result",()->a.cloud.waitingKey().isEmpty()&&"Отменить запуск".contentEquals(engine(a).getText()));
-        await("demo-control-focus",()->engine(a).hasWindowFocus()&&engine(a).getWidth()>0&&engine(a).getHeight()>0);
+        await(a,"demo-start-result",()->a.cloud.waitingKey().isEmpty()&&"Отменить запуск".contentEquals(engine(a).getText()));
+        await(a,"demo-control-focus",()->engine(a).hasWindowFocus()&&engine(a).getWidth()>0&&engine(a).getHeight()>0);
         ui("demo-hold-cancel",()->{
             HoldButton b=engine(a);long down=SystemClock.uptimeMillis();float x=b.getWidth()/2f,y=b.getHeight()/2f;
             touch(b,down,android.view.MotionEvent.ACTION_DOWN,x,y);require(b.tracking);
@@ -109,10 +123,12 @@ final class RakOfflineVisualProbe {
         });
         ui("demo-hold-start",()->{
             HoldButton b=engine(a);long down=SystemClock.uptimeMillis();
+            heldProbeButton=b;
             touch(b,down,android.view.MotionEvent.ACTION_DOWN,b.getWidth()/2f,b.getHeight()/2f);require(b.tracking);
+            android.util.Log.w("RakOfflineVisual","Synthetic ACTION_DOWN hold tracked="+b.tracking+",focus="+b.hasWindowFocus()+",size="+(b.getWidth()>0&&b.getHeight()>0));
         });
-        await("demo-hold-sends-once",()->"autolaunch_off".equals(a.cloud.waitingKey())&&a.dialogs.isEmpty());
-        await("demo-stop-result",()->a.cloud.waitingKey().isEmpty()&&"Автозапуск".contentEquals(engine(a).getText()));
+        await(a,"demo-hold-sends-once",()->"autolaunch_off".equals(a.cloud.waitingKey())&&a.dialogs.isEmpty());
+        await(a,"demo-stop-result",()->a.cloud.waitingKey().isEmpty()&&"Автозапуск".contentEquals(engine(a).getText()));
     }
     void firstSmsCar(MainActivity a){
         require(click(a.dashboardPanes.controls,"Подключить мой автомобиль")&&"onboarding".equals(a.page));

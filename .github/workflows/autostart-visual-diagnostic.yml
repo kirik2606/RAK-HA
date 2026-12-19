@@ -1,0 +1,62 @@
+name: Reproduce Android 29 gesture on fresh installs (no release)
+on:
+  push:
+    branches: ['audit/autostart-v546-touch-repro']
+permissions:
+  contents: read
+jobs:
+  visual-29:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        repeat_group: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: true
+      - name: Build unchanged app sources and diagnostic test APK
+        env:
+          ZONT_CLIENT_EMAIL: dev@example.invalid
+        run: |
+          set -euo pipefail
+          if [ ! -d "$ANDROID_HOME/platforms/android-37.0" ] || [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
+          fi
+          bash tests/prepare_android_route_fixture.sh
+          python3 tests/generate_provider_config.py app/src/debug/assets/rak_provider_config.json
+          bash tests/gradle_ci.sh :app:assembleDebug :app:assembleDebugAndroidTest
+          mkdir -p "$RUNNER_TEMP/rak-build/debug"
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/rak-build/debug/"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare emulator
+        run: bash tests/prepare_android_emulator.sh 29 default
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 29
+          target: default
+          arch: x86_64
+          disable-animations: true
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash tests/check_emulator_ready.sh 29
+            bash -c 'status=0; for n in 1 2 3 4; do echo "Synthetic sequence $n"; adb uninstall ru.rak.ha.test >/dev/null 2>&1 || true; adb uninstall ru.rak.ha >/dev/null 2>&1 || true; adb logcat -c; if ! bash tests/test_visual_smoke.sh; then status=1; adb logcat -d -s RakOfflineVisual:W; fi; done; exit "$status"'
