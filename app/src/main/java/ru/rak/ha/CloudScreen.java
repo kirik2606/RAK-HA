@@ -40,7 +40,8 @@ final class CloudScreen {
  LinkStatus.InitialObservation initialTecel;String initialTecelDevice="";Runnable initialTecelRetry,initialTecelDeadline;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute; boolean routeMonitorRegistered; ConnectivityManager.NetworkCallback routeCallback;
  JSONObject rakAutostartFields=new JSONObject();final AutostartState.DisplayClock haAutostartClock=new AutostartState.DisplayClock();
- LinearLayout autostartReadout,autostartHero;TextView ignitionStatus,engineStatus,remoteStatus;
+ LinearLayout autostartReadout,autostartHero,autostartShelf;TextView ignitionStatus,engineStatus,remoteStatus;
+ AutostartLayout.Mode autostartLayout;
  final Runnable autostartTick=this::tickAutostart;
  boolean extendWasEnabled;
  void tickAutostart(){
@@ -204,26 +205,18 @@ final class CloudScreen {
   left.addView(connectionHelp,helpParams);connectionHelp.setOnClickListener(v->showConnectionRecovery());
   hero=new SwipeCard(a,delta->{metricsPage=!metricsPage;updateHeroDots();});hero.setBackground(a.panel(MainActivity.PANEL,DesignTokens.HERO));hero.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));left.addView(hero,new LinearLayout.LayoutParams(-1,-2));
   heroCar=a.vertical();hero.addView(heroCar);autostartHero=a.vertical();heroCar.addView(autostartHero);
-  diagram=new VehicleDiagram(a);diagram.reserveMetricSpace=true;carMetricHold=new MetricHold((v,x,y)->{VehicleDiagram d=(VehicleDiagram)v;int hit=d.metricAt(x,y);return hit>=0?hit:HistoryScreen.allowed(this)&&d.bodyAt(x,y)?4:-1;},i->{if(i<4)pickSlot(true,i);},i->openSlotHistory(true,i));diagram.setOnTouchListener(carMetricHold);diagram.setOnLongClickListener(v->{pickCarSlot();return true;});autostartHero.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(180)));left.addOnLayoutChangeListener((view,ll,tt,rr,bb,ol,ot,orr,ob)->{int width=rr-ll;if(width<=0||diagram==null||!attached||view!=panes.controls)return;int target=Math.max(a.dp(150),Math.min(a.dp(280),(int)(width*.68f)));int windowHeight=panes.getHeight();if(windowHeight>0)target=Math.min(target,Math.max(a.dp(110),(int)(windowHeight*.56f)));if(diagram.getLayoutParams().height!=target){diagram.getLayoutParams().height=target;diagram.requestLayout();}if(rr-ll!=orr-ol)queue();});
-  autostartReadout=a.vertical();autostartReadout.setPadding(a.dp(12),a.dp(4),a.dp(12),a.dp(8));
+  diagram=new VehicleDiagram(a);diagram.reserveMetricSpace=true;carMetricHold=new MetricHold((v,x,y)->{VehicleDiagram d=(VehicleDiagram)v;int hit=d.metricAt(x,y);return hit>=0?hit:HistoryScreen.allowed(this)&&d.bodyAt(x,y)?4:-1;},i->{if(i<4)pickSlot(true,i);},i->openSlotHistory(true,i));diagram.setOnTouchListener(carMetricHold);diagram.setOnLongClickListener(v->{pickCarSlot();return true;});autostartHero.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(180)));
+  left.addOnLayoutChangeListener((view,ll,tt,rr,bb,ol,ot,orr,ob)->{if(rr-ll!=orr-ol)queue();view.post(()->reflowAutostart(panes));});
+  panes.addOnLayoutChangeListener((view,ll,tt,rr,bb,ol,ot,orr,ob)->{if(rr-ll!=orr-ol||bb-tt!=ob-ot)view.post(()->reflowAutostart(panes));});
+  autostartReadout=a.vertical();autostartLayout=null;
   ignitionStatus=a.text("",14,MainActivity.MUTED);engineStatus=a.text("",14,MainActivity.MUTED);remoteStatus=a.text("",14,MainActivity.MUTED);
   for(TextView view:new TextView[]{ignitionStatus,engineStatus,remoteStatus}){view.setPadding(0,a.dp(3),0,a.dp(3));autostartReadout.addView(view);}
-  autostartHero.addView(autostartReadout,new LinearLayout.LayoutParams(-1,-2));
-  autostartHero.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,orr,ob)->{
-   if(!attached||view!=autostartHero||r-l<=0)return;
-   boolean wideState=r-l>=a.dp(525)&&a.getResources().getConfiguration().fontScale<=1.2f;
-   int direction=wideState?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL;
-   if(autostartHero.getOrientation()==direction)return;
-   autostartHero.setOrientation(direction);
-   autostartHero.removeView(autostartReadout);autostartHero.addView(autostartReadout,wideState?0:1,
-     new LinearLayout.LayoutParams(wideState?a.dp(200):-1,-2));
-   LinearLayout.LayoutParams d=(LinearLayout.LayoutParams)diagram.getLayoutParams();d.width=wideState?0:-1;d.weight=wideState?1:0;diagram.setLayoutParams(d);
-  });
   doorSummary=a.text("",13,MainActivity.MUTED);doorSummary.setGravity(Gravity.CENTER);heroCar.addView(doorSummary);
   heroMetrics=a.vertical();hero.addView(heroMetrics);heroLayoutKey="";heroCards.clear();heroIcons.clear();heroValues.clear();heroLabels.clear();heroAge=null;heroMetricHold=new MetricHold((v,x,y)->x>=0&&y>=0&&x<v.getWidth()&&y<v.getHeight()?(Integer)v.getTag():-1,i->pickSlot(false,i),i->openSlotHistory(false,i));
   heroDots=a.text("",12,MainActivity.ACCENT);heroDots.setGravity(Gravity.CENTER);heroDots.setPadding(0,a.dp(8),0,a.dp(8));heroDots.setMinHeight(a.dp(DesignTokens.TOUCH));left.addView(heroDots);heroDots.setOnClickListener(v->{if(hero!=null)hero.advance(1);});switchHero();
 
   actionSignature="";animatedEngine=-2;animatedGuard=-2;actions=a.vertical();left.addView(actions);
+  autostartShelf=a.vertical();autostartShelf.setVisibility(View.GONE);left.addView(autostartShelf,new LinearLayout.LayoutParams(-1,-2));
   boolean expanded=p.getBoolean("parameters_expanded",wide);Button expand=DashboardButtons.disclosure(a,expanded);LinearLayout.LayoutParams expandParams=new LinearLayout.LayoutParams(-1,-2);expandParams.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN));right.addView(expand,expandParams);serviceBanner=new ServiceBanner(this);ui.removeCallbacks(serviceTick);ui.post(serviceTick);data=a.vertical();dashboardLayout="";dashboardRows.clear();right.addView(data);right.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(attached&&v==panes.sensors&&r-l!=or-ol)queue();});
   data.setVisibility(expanded?View.VISIBLE:View.GONE);expand.setOnClickListener(v->{boolean open=data.getVisibility()!=View.VISIBLE;data.setVisibility(open?View.VISIBLE:View.GONE);DashboardButtons.setExpanded(a,expand,open);p.edit().putBoolean("parameters_expanded",open).apply();render();if(open)MotionUi.reveal(data,a.dp(8));else MotionUi.reset(data);MotionUi.state(expand);});panes.post(()->panes.arrange());startStartup();render();if(!active&&a.resumed)resume();else if(active&&rakLive==null&&!blocked)connect();
  }
@@ -232,7 +225,7 @@ final class CloudScreen {
  }
  void switchHero(){if(hero!=null)hero.setPage(metricsPage?1:0);updateHeroDots();}
  void updateHeroDots(){if(heroDots==null)return;heroDots.setText(metricsPage?"•  ━  Датчики":"━  •  Автомобиль");heroDots.setContentDescription((metricsPage?"Датчики":"Автомобиль")+" · следующая карточка, свайп в любую сторону");}
- void detach(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();closeService();cancelMetricHolds();heroLayoutKey="";heroCards.clear();heroIcons.clear();heroValues.clear();heroLabels.clear();heroAge=null;stopStartup();displayedMetrics.clear();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);ui.removeCallbacks(autostartTick);autostartHero=null;autostartReadout=null;ignitionStatus=null;engineStatus=null;remoteStatus=null;queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
+ void detach(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();closeService();cancelMetricHolds();heroLayoutKey="";heroCards.clear();heroIcons.clear();heroValues.clear();heroLabels.clear();heroAge=null;stopStartup();displayedMetrics.clear();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);ui.removeCallbacks(autostartTick);autostartHero=null;autostartReadout=null;autostartShelf=null;autostartLayout=null;ignitionStatus=null;engineStatus=null;remoteStatus=null;queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
  void resume(){
   if(!LegalScreen.accepted(p))return;
   if(attached){ui.removeCallbacks(serviceTick);ui.post(serviceTick);}
@@ -780,6 +773,39 @@ final class CloudScreen {
   if(!android.text.TextUtils.equals(view.getText(),text))view.setText(text);
   view.setTextColor(live?MainActivity.TEXT:MainActivity.MUTED);
  }
+ /** Run after measurement, not from inside the hero's layout traversal. */
+ void reflowAutostart(FoldPanes panes){
+  if(!attached||a.dashboardPanes!=panes||autostartHero==null||autostartShelf==null||diagram==null||autostartHero.getWidth()<=0)return;
+  float density=a.getResources().getDisplayMetrics().density;
+  AutostartLayout.Mode mode=AutostartLayout.mode(Math.round(autostartHero.getWidth()/density),a.getResources().getConfiguration().fontScale);
+  int height=a.dp(AutostartLayout.height(mode,Math.round(panes.controls.getWidth()/density),Math.round(panes.getHeight()/density)));
+  boolean changed=mode!=autostartLayout,side=mode==AutostartLayout.Mode.SIDE,row=mode==AutostartLayout.Mode.ROW;
+  if(changed){
+   autostartLayout=mode;
+   if(autostartReadout.getParent() instanceof ViewGroup)((ViewGroup)autostartReadout.getParent()).removeView(autostartReadout);
+   autostartHero.setOrientation(side?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+   autostartReadout.setOrientation(row?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+   autostartReadout.setPadding(a.dp(row?2:12),a.dp(row?1:4),a.dp(row?2:12),a.dp(row?3:8));
+   for(TextView view:new TextView[]{ignitionStatus,engineStatus,remoteStatus}){
+    view.setTextSize(row?13:14);view.setGravity(row?Gravity.CENTER:Gravity.START);view.setIncludeFontPadding(!row);
+    view.setPadding(a.dp(row?2:0),a.dp(row?2:3),a.dp(row?2:0),a.dp(row?2:3));
+    view.setLayoutParams(row?new LinearLayout.LayoutParams(0,-2,1):new LinearLayout.LayoutParams(-1,-2));
+   }
+   autostartShelf.setVisibility(mode==AutostartLayout.Mode.SHELF?View.VISIBLE:View.GONE);
+   if(mode==AutostartLayout.Mode.SHELF)autostartShelf.addView(autostartReadout,new LinearLayout.LayoutParams(-1,-2));
+   else autostartHero.addView(autostartReadout,side?0:1,new LinearLayout.LayoutParams(side?a.dp(200):-1,-2));
+  }
+  LinearLayout.LayoutParams d=(LinearLayout.LayoutParams)diagram.getLayoutParams();
+  if(changed||d.height!=height){d.width=side?0:-1;d.weight=side?1:0;d.height=height;diagram.setLayoutParams(d);}
+  if(changed)renderAutostart(autostartStatus());
+ }
+ void autostartLabel(TextView view,String title,String full,String compact,boolean live){
+  String accessible=title+" · "+full;
+  boolean row=autostartLayout==AutostartLayout.Mode.ROW;
+  vehicleStateLabel(view,row?title+"\n"+compact:accessible,live);
+  CharSequence description=row?accessible:null;
+  if(!android.text.TextUtils.equals(view.getContentDescription(),description))view.setContentDescription(description);
+ }
  void renderAutostart(AutostartState state){
   ui.removeCallbacks(autostartTick);
   if(autostartReadout==null)return;
@@ -793,9 +819,15 @@ final class CloudScreen {
   if(state.readiness==AutostartState.Readiness.UNKNOWN&&state.phase==AutostartState.Phase.OFF)remote+=" · готовность неизвестна";
   if(state.readiness==AutostartState.Readiness.LEGACY&&state.phase==AutostartState.Phase.OFF&&!a.demo())remote+=" · готовность не передаётся";
   if(state.phase!=AutostartState.Phase.ON&&state.neutral!=null)remote+=state.neutral?" · нейтраль подготовлена":" · программная нейтраль не активна";
-  vehicleStateLabel(ignitionStatus,"Зажигание · "+(!state.connected&&state.ignition!=null?"последнее: ":"")+key,state.connected&&state.ignition!=null);
-  vehicleStateLabel(engineStatus,"Двигатель · "+(!state.connected&&state.running!=null?"последнее: ":"")+motor,state.connected&&state.running!=null);
-  vehicleStateLabel(remoteStatus,"Автозапуск · "+(!state.connected&&state.phase!=AutostartState.Phase.UNKNOWN?"последнее: ":"")+remote,state.connected&&state.phase!=AutostartState.Phase.UNKNOWN);
+  String remoteShort=state.phase==AutostartState.Phase.STARTING?"Запускается":state.phase==AutostartState.Phase.ON?
+      (timer.isEmpty()?"Активен · —":timer):state.phase==AutostartState.Phase.OFF?
+      (state.readiness==AutostartState.Readiness.BLOCKED?"Недоступен":"Выключен"):"Нет данных";
+  autostartLabel(ignitionStatus,"Зажигание",(!state.connected&&state.ignition!=null?"последнее: ":"")+key,
+      !state.connected&&state.ignition!=null?"Последнее · "+key:state.ignition==null?"Нет данных":state.ignition?"Вкл.":"Выкл.",state.connected&&state.ignition!=null);
+  autostartLabel(engineStatus,"Двигатель",(!state.connected&&state.running!=null?"последнее: ":"")+motor,
+      !state.connected&&state.running!=null?"Последнее · "+motor:state.running==null?"Нет данных":state.running?"Работает":"Заглушён",state.connected&&state.running!=null);
+  autostartLabel(remoteStatus,"Автозапуск",(!state.connected&&state.phase!=AutostartState.Phase.UNKNOWN?"последнее: ":"")+remote,
+      !state.connected&&state.phase!=AutostartState.Phase.UNKNOWN?"Последнее · "+remoteShort:remoteShort,state.connected&&state.phase!=AutostartState.Phase.UNKNOWN);
   if(attached&&active&&a.resumed&&(state.connected||state.seconds!=null))ui.postDelayed(autostartTick,state.seconds!=null?1000:3000);
  }
  Button draftFinish;

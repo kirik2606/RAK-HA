@@ -2,6 +2,10 @@ package ru.rak.ha;
 public final class AutostartChecks {
  static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
  public static void main(String[] args){
+  check(AutostartLayout.mode(360,1f)==AutostartLayout.Mode.ROW,"ordinary phone uses one compact status row");
+  check(AutostartLayout.mode(285,1.5f)==AutostartLayout.Mode.SHELF&&AutostartLayout.mode(370,1.5f)==AutostartLayout.Mode.SHELF,"large-text details cannot push down primary controls");
+  check(AutostartLayout.mode(620,1.1f)==AutostartLayout.Mode.SIDE,"expanded layout remains beside the car");
+  check(AutostartLayout.height(AutostartLayout.Mode.ROW,375,635)<AutostartLayout.height(AutostartLayout.Mode.SHELF,375,635),"ordinary phone retains space for the two controls");
   check(AutostartState.action(true,false,null,null,AutostartState.Readiness.LEGACY)==AutostartState.NONE,"unknown session may not issue Stop");
   check(AutostartState.action(true,false,true,true,AutostartState.Readiness.BLOCKED)==AutostartState.STOP,"readiness is irrelevant to confirmed Stop");
   check(AutostartState.action(true,false,false,true,AutostartState.Readiness.READY)==AutostartState.NONE,"running manual engine is not an autostart session");

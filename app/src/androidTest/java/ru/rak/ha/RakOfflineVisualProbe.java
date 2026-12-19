@@ -92,7 +92,44 @@ final class RakOfflineVisualProbe {
         android.view.MotionEvent e=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
         try{button.dispatchTouchEvent(e);}finally{e.recycle();}
     }
+    void nativeTouch(long down,int action,int x,int y){
+        android.view.MotionEvent e=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
+        e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        try{require(instrumentation.getUiAutomation().injectInputEvent(e,true));}finally{e.recycle();}
+    }
+    /** A measured but clipped tile is not a touch target. Scroll the actual pane as a user would. */
+    int[] visibleEngine(MainActivity a)throws Exception{
+        int[] target=new int[2];
+        for(int pass=0;pass<=4;pass++){
+            AtomicBoolean usable=new AtomicBoolean();int[] scroll=new int[3];final int attempt=pass;
+            ui("visible-primary-control",()->{
+                HoldButton b=engine(a);android.graphics.Rect visible=new android.graphics.Rect();int[] at=new int[2];
+                require(b.hasWindowFocus()&&b.isEnabled());
+                b.getLocationOnScreen(at);boolean onScreen=b.getLocalVisibleRect(visible)&&!visible.isEmpty();
+                android.util.Log.i("RakOfflineVisual","Synthetic action viewport: layout="+a.cloud.autostartLayout+
+                    ", attempt="+attempt+", tileY="+at[1]+", visible="+(onScreen?visible.height():0));
+                if(onScreen&&visible.width()>=a.dp(32)&&visible.height()>=a.dp(32)){
+                    target[0]=at[0]+visible.centerX();target[1]=at[1]+visible.centerY();usable.set(true);return;
+                }
+                View pane=b;
+                while(!(pane instanceof android.widget.ScrollView)&&pane.getParent() instanceof View)pane=(View)pane.getParent();
+                require(pane instanceof android.widget.ScrollView&&pane.getLocalVisibleRect(visible));pane.getLocationOnScreen(at);
+                scroll[0]=at[0]+visible.left+visible.width()*(attempt%2==0?1:4)/5;
+                scroll[1]=at[1]+visible.top+visible.height()*7/8;scroll[2]=visible.height()*2/3;
+            });
+            if(usable.get())return target;
+            require(pass<4&&scroll[2]>0);
+            long start=SystemClock.uptimeMillis();
+            nativeTouch(start,android.view.MotionEvent.ACTION_DOWN,scroll[0],scroll[1]);
+            for(int step=1;step<=5;step++){Thread.sleep(55);nativeTouch(start,android.view.MotionEvent.ACTION_MOVE,scroll[0],scroll[1]-scroll[2]*step/5);}
+            nativeTouch(start,android.view.MotionEvent.ACTION_UP,scroll[0],scroll[1]-scroll[2]);
+            Thread.sleep(450);
+        }
+        throw new AssertionError("Primary control cannot be reached by scrolling");
+    }
     void demoActions(MainActivity a)throws Exception{
+        await("demo-initial-control-focus",()->engine(a).hasWindowFocus()&&engine(a).getWidth()>0&&engine(a).getHeight()>0);
+        visibleEngine(a);
         ui("demo-tap-confirm-cancel",()->{
             require(engine(a).isEnabled()&&"Автозапуск".contentEquals(engine(a).getText()));
             require(engine(a).performClick());require(clickDialog(a,"Отмена"));
@@ -107,11 +144,12 @@ final class RakOfflineVisualProbe {
             touch(b,down,android.view.MotionEvent.ACTION_DOWN,x,y);require(b.tracking);
             touch(b,down,android.view.MotionEvent.ACTION_CANCEL,x,y);require(!b.tracking&&a.cloud.waitingKey().isEmpty());
         });
-        ui("demo-hold-start",()->{
-            HoldButton b=engine(a);long down=SystemClock.uptimeMillis();
-            touch(b,down,android.view.MotionEvent.ACTION_DOWN,b.getWidth()/2f,b.getHeight()/2f);require(b.tracking);
-        });
-        await("demo-hold-sends-once",()->"autolaunch_off".equals(a.cloud.waitingKey())&&a.dialogs.isEmpty());
+        int[] target=visibleEngine(a);long down=SystemClock.uptimeMillis();
+        nativeTouch(down,android.view.MotionEvent.ACTION_DOWN,target[0],target[1]);
+        try{
+            ui("demo-hold-start",()->require(engine(a).tracking));
+            await("demo-hold-sends-once",()->"autolaunch_off".equals(a.cloud.waitingKey())&&a.dialogs.isEmpty());
+        }finally{nativeTouch(down,android.view.MotionEvent.ACTION_UP,target[0],target[1]);}
         await("demo-stop-result",()->a.cloud.waitingKey().isEmpty()&&"Автозапуск".contentEquals(engine(a).getText()));
     }
     void firstSmsCar(MainActivity a){
@@ -177,6 +215,13 @@ final class RakOfflineVisualProbe {
                 if("light".equals(theme))require(palette.light);if("dark".equals(theme))require(!palette.light&&!palette.amoled);if("amoled".equals(theme))require(palette.amoled&&palette.bg==0xff000000);
                 a.cloud.render();
                 require("cloud".equals(a.page)&&a.cloud.diagram!=null&&a.cloud.actions!=null);
+                require(a.cloud.autostartLayout!=null);
+                if(a.cloud.autostartLayout==AutostartLayout.Mode.SHELF){
+                    require(a.dashboardPanes.controls.indexOfChild(a.cloud.autostartShelf)>a.dashboardPanes.controls.indexOfChild(a.cloud.actions));
+                    require(a.cloud.remoteStatus.getText().toString().startsWith("Автозапуск"));
+                }else if(a.cloud.autostartLayout==AutostartLayout.Mode.ROW){
+                    require(a.cloud.remoteStatus.getContentDescription().toString().startsWith("Автозапуск"));
+                }
                 require(a.serviceButton!=null&&a.serviceButton.getVisibility()==View.VISIBLE);
                 require(a.scenarioButton!=null&&a.scenarioButton.getVisibility()==View.GONE);
                 require(a.cloud.connectionHelp.getVisibility()==View.GONE);

@@ -172,7 +172,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rak-tests"
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
-          javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/AutostartState.java tests/AutostartChecks.java
+          javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{AutostartState,AutostartLayout}.java tests/AutostartChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.AutostartChecks
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/ReadRecovery.java tests/ReadRecoveryChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.ReadRecoveryChecks
