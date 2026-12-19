@@ -82,6 +82,7 @@ final class RakOfflineVisualProbe {
         while(SystemClock.elapsedRealtime()<until){
             AtomicBoolean pass=new AtomicBoolean();ui(stage,()->pass.set(condition.getAsBoolean()));if(pass.get())return;Thread.sleep(70);
         }
+        android.util.Log.w("RakOfflineVisual","Synthetic wait timed out: "+stage);
         throw new AssertionError("Timed out: "+stage);
     }
     static HoldButton engine(MainActivity a){
@@ -92,7 +93,42 @@ final class RakOfflineVisualProbe {
         android.view.MotionEvent e=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
         try{button.dispatchTouchEvent(e);}finally{e.recycle();}
     }
+    void nativeTouch(long down,int action,int x,int y){
+        android.view.MotionEvent e=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
+        e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        try{require(instrumentation.getUiAutomation().injectInputEvent(e,true));}finally{e.recycle();}
+    }
+    int[] visible(MainActivity a,String checkpoint)throws Exception{
+        int[] target=new int[2];
+        for(int pass=0;pass<3;pass++){
+            AtomicBoolean usable=new AtomicBoolean();int[] scroll=new int[3];final int sample=pass;
+            ui("physical-visible-target",()->{
+                HoldButton b=engine(a);android.graphics.Rect visible=new android.graphics.Rect();
+                int[] location=new int[2];b.getLocationOnScreen(location);
+                boolean local=b.getLocalVisibleRect(visible)&&!visible.isEmpty();int minimum=a.dp(32);
+                boolean focused=b.hasWindowFocus()&&b.isEnabled();
+                boolean large=local&&visible.width()>=minimum&&visible.height()>=minimum;
+                android.util.Log.w("RakOfflineVisual","Physical "+checkpoint+" "+sample+" focus="+b.hasWindowFocus()+" enabled="+b.isEnabled()+" local="+local+" measured="+b.getWidth()+"x"+b.getHeight()+" visible="+visible.width()+"x"+visible.height()+" tileY="+location[1]+" viewport="+a.getWindow().getDecorView().getHeight());
+                if(focused&&large){target[0]=location[0]+visible.centerX();target[1]=location[1]+visible.centerY();usable.set(true);return;}
+                require(focused);
+                View parent=b;
+                while(!(parent instanceof android.widget.ScrollView)&&parent.getParent() instanceof View)parent=(View)parent.getParent();
+                require(parent instanceof android.widget.ScrollView&&parent.getLocalVisibleRect(visible));parent.getLocationOnScreen(location);
+                scroll[0]=location[0]+visible.centerX();scroll[1]=location[1]+visible.top+visible.height()*4/5;scroll[2]=visible.height()/2;
+            });
+            if(usable.get())return target;
+            require(pass<2&&scroll[2]>0);
+            long start=SystemClock.uptimeMillis();
+            nativeTouch(start,android.view.MotionEvent.ACTION_DOWN,scroll[0],scroll[1]);
+            for(int step=1;step<=5;step++){Thread.sleep(55);nativeTouch(start,android.view.MotionEvent.ACTION_MOVE,scroll[0],scroll[1]-scroll[2]*step/5);}
+            nativeTouch(start,android.view.MotionEvent.ACTION_UP,scroll[0],scroll[1]-scroll[2]);
+            Thread.sleep(500);
+        }
+        throw new AssertionError("Tile not reachable by normal scroll");
+    }
     void demoActions(MainActivity a)throws Exception{
+        await("demo-initial-control-focus",()->engine(a).hasWindowFocus()&&engine(a).getWidth()>0&&engine(a).getHeight()>0);
+        visible(a,"initial");
         ui("demo-tap-confirm-cancel",()->{
             require(engine(a).isEnabled()&&"Автозапуск".contentEquals(engine(a).getText()));
             require(engine(a).performClick());require(clickDialog(a,"Отмена"));
@@ -107,11 +143,14 @@ final class RakOfflineVisualProbe {
             touch(b,down,android.view.MotionEvent.ACTION_DOWN,x,y);require(b.tracking);
             touch(b,down,android.view.MotionEvent.ACTION_CANCEL,x,y);require(!b.tracking&&a.cloud.waitingKey().isEmpty());
         });
-        ui("demo-hold-start",()->{
-            HoldButton b=engine(a);long down=SystemClock.uptimeMillis();
-            touch(b,down,android.view.MotionEvent.ACTION_DOWN,b.getWidth()/2f,b.getHeight()/2f);require(b.tracking);
-        });
-        await("demo-hold-sends-once",()->"autolaunch_off".equals(a.cloud.waitingKey())&&a.dialogs.isEmpty());
+        int[] point=visible(a,"after-start");
+        long down=SystemClock.uptimeMillis();
+        nativeTouch(down,android.view.MotionEvent.ACTION_DOWN,point[0],point[1]);
+        android.util.Log.w("RakOfflineVisual","Native ACTION_DOWN sent");
+        try{
+            ui("demo-native-hold-tracking",()->{HoldButton b=engine(a);android.util.Log.w("RakOfflineVisual","Native tracking="+b.tracking+",focus="+b.hasWindowFocus()+",attached="+b.isAttachedToWindow());require(b.tracking);});
+            await("demo-hold-sends-once",()->"autolaunch_off".equals(a.cloud.waitingKey())&&a.dialogs.isEmpty());
+        }finally{nativeTouch(down,android.view.MotionEvent.ACTION_UP,point[0],point[1]);}
         await("demo-stop-result",()->a.cloud.waitingKey().isEmpty()&&"Автозапуск".contentEquals(engine(a).getText()));
     }
     void firstSmsCar(MainActivity a){
