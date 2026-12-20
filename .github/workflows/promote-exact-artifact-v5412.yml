@@ -1,0 +1,128 @@
+name: Promote exact tested Android 5.4.12 APK
+on:
+  push:
+    branches: ['promotion/5.4.12-exact-artifact']
+permissions:
+  contents: read
+concurrency:
+  group: rak-5.4.12-exact-artifact-promotion
+  cancel-in-progress: false
+env:
+  CANDIDATE_SHA: '1f02494a341f7587a424ebe2fce0d6d70537cc6c'
+  CANDIDATE_RUN: '50650738935'
+  CANDIDATE_ARTIFACT: '17376555664'
+  CANDIDATE_ARCHIVE_DIGEST: 'sha256:a285eda81e3f4c436af8ec4f51d757618b245a7c59c34c77aeab2c28d5b10e38'
+  CANDIDATE_APK_SHA256: 'e722cae42209e34a3ce9bbadfff62129e1f5afa46b26af5348054caa60fa147e'
+jobs:
+  publish-stable:
+    # Orchestration only. The checkout, tested artifact and stable tag all stay
+    # on the original verified Android candidate commit.
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/promotion/5.4.12-exact-artifact' && github.event_name != 'pull_request' && github.event_name == 'push'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ env.CANDIDATE_SHA }}
+      - name: Verify the exact successful workflow run and immutable unsigned APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch='feature/telemetry-ux-v5412'
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git rev-parse HEAD^{tree})" = 8cb83a3cf119fce90ca729fd0b7f81e81bcf5598
+          test "$CANDIDATE_RUN" != "$GITHUB_RUN_ID"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)" = "$CANDIDATE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/5.4.12" --jq .object.sha)" = "$CANDIDATE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v5.4.11
+          checked="$CANDIDATE_RUN"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$checked" |
+            jq -e --argjson run "$checked" --arg branch "$branch" --arg sha "$CANDIDATE_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .id==$run and .workflow_id==461546887 and .head_branch==$branch and .head_sha==$sha and .event=="push"
+              and .head_repository.full_name==$repo and .repository.full_name==$repo
+              and .status=="completed" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$checked/jobs?filter=latest&per_page=100" |
+            jq -e --argjson expect '["release-needed","history-secrets","dependency-review","safety-and-lint","visual-smoke (29)","visual-smoke (35)","visual-smoke (36)","visual-smoke (37.0)","signed-upgrade (29, 5.4.11)","signed-upgrade (37.0, 5.4.11)","android-api-v2 (API 29, Integration 2.0.7)","android-api-v2 (API 29, Integration 2.0.8)","android-api-v2 (API 35, Integration 2.0.7)","android-api-v2 (API 35, Integration 2.0.8)","android-api-v2 (API 36, Integration 2.0.7)","android-api-v2 (API 36, Integration 2.0.8)","android-api-v2 (API 37.0, Integration 2.0.7)","android-api-v2 (API 37.0, Integration 2.0.8)","android-api-v2 (API 29, Integration 2.0.9)","android-api-v2 (API 35, Integration 2.0.9)","android-api-v2 (API 36, Integration 2.0.9)","android-api-v2 (API 37.0, Integration 2.0.9)","android-api-v2 (API 29, Integration 2.0.10)","android-api-v2 (API 35, Integration 2.0.10)","android-api-v2 (API 36, Integration 2.0.10)","android-api-v2 (API 37.0, Integration 2.0.10)"]' '
+              (.jobs | map(select(.conclusion=="success" and .status=="completed")) | map(.name) | sort) == ($expect|sort)' >/dev/null
+          artifact="$CANDIDATE_ARTIFACT"
+          digest="$CANDIDATE_ARCHIVE_DIGEST"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$checked/artifacts?per_page=100" |
+            jq -e --arg name "rak-release-unsigned-$checked" --arg sha "$CANDIDATE_SHA" --arg branch "$branch"                    --argjson run "$checked" --argjson id "$artifact" --arg digest "$digest" '
+              [.artifacts[] | select(.name==$name)] |
+              length==1 and (.[0] | .id==$id and .digest==$digest and .expired==false and .workflow_run.id==$run
+               and .workflow_run.head_sha==$sha and .workflow_run.head_branch==$branch)' >/dev/null
+          archive="$RUNNER_TEMP/rak-approved-release.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$archive"
+          printf '%s  %s\n' "${digest#sha256:}" "$archive" | sha256sum --check
+          out="$RUNNER_TEMP/rak-build/release"
+          mkdir -p "$out"
+          python3 - "$archive" "$out" <<'PY'
+          import pathlib, sys, zipfile
+          expected={"candidate.apk","source-sha","SHA256SUMS","RAK-HA-v5.4.12-licenses.md","RAK-HA-v5.4.12-sbom.json"}
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.namelist()) == len(expected) and set(z.namelist()) == expected
+              assert z.testzip() is None
+              for name in expected:
+                  pathlib.Path(sys.argv[2],name).write_bytes(z.read(name))
+          PY
+          printf 'Promoting exact CI run %s, immutable artifact %s, digest %s\n' "$checked" "$artifact" "$digest"
+      - name: Verify the exact tested unsigned APK and notices
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rak-build/release"
+          sha256sum --check SHA256SUMS
+          printf '%s  %s\n' "$CANDIDATE_APK_SHA256" candidate.apk | sha256sum --check
+          test "$(cat source-sha)" = "$CANDIDATE_SHA"
+          cp RAK-HA-v5.4.12-licenses.md RAK-HA-v5.4.12-sbom.json "$GITHUB_WORKSPACE/"
+          if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          fi
+      - name: Sign release APK with permanent key
+        env:
+          SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ks="$(mktemp "$RUNNER_TEMP/rak.XXXXXX.p12")"
+          trap 'rm -f "$ks"' EXIT
+          export SIGNING_PW="${SIGNING_SECRET%%:*}"
+          printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
+          unset SIGNING_SECRET
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.12.apk "$RUNNER_TEMP/rak-aligned.apk"
+          unset SIGNING_PW
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.12.apk | tee "$RUNNER_TEMP/rak-cert.txt"
+          grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
+      - name: Verify and publish the exact stable APK once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Release branch must point at the exact owner-approved, earlier-tested candidate.
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/5.4.12" --jq .object.sha)" = "$CANDIDATE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feature/telemetry-ux-v5412" --jq .object.sha)" = "$CANDIDATE_SHA"
+          test "$(gh api repos/kirik2606/RAK-HA/commits/v5.4.11 --jq .sha)" = '780959d73dc4ebc02c388bcfd78584b3543fd1a6'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v5.4.11
+          server_version="$(jq -er '.releases["5.4.12"].stable_integration.version' COMPATIBILITY.json)"
+          server_sha="$(jq -er '.releases["5.4.12"].stable_integration.revision' COMPATIBILITY.json)"
+          test "$server_version" = 2.0.10
+          test "$(gh api "repos/kirik2606/RAK-HA-Integration/commits/v$server_version" --jq .sha)" = "$server_sha"
+          gh api "repos/kirik2606/RAK-HA-Integration/releases/tags/v$server_version" | jq -e --arg asset "rak_ha-$server_version.zip" '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == $asset and .digest=="sha256:529a4b418db17765dff03726b7b40da8ccde48c728adbb389a5efd7e25d6f549")' >/dev/null
+          car_sha="$(jq -er '.releases["5.4.12"].rak_car[] | select(.version=="2.0.7") | .revision' COMPATIBILITY.json)"
+          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.7 --jq .sha)" = "$car_sha"
+          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.7 | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_car.zip" and .digest=="sha256:0b4f60e4600a28e430c532a65a1a58f80a16b3a2083ce2a4a7e9a0546878f868")' >/dev/null
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging RAK-HA-v5.4.12.apk | grep -F "package: name='ru.rak.ha' versionCode='152' versionName='5.4.12'"
+          sha256sum RAK-HA-v5.4.12.apk RAK-HA-v5.4.12-licenses.md RAK-HA-v5.4.12-sbom.json > RAK-HA-v5.4.12-SHA256SUMS
+          sha256sum --check RAK-HA-v5.4.12-SHA256SUMS
+          if git ls-remote --exit-code --tags origin refs/tags/v5.4.12 >/dev/null; then
+            echo "Release tag already exists; refusing reuse"; exit 1
+          else
+            test "$?" -eq 2
+          fi
+          gh release create v5.4.12 RAK-HA-v5.4.12.apk RAK-HA-v5.4.12-licenses.md RAK-HA-v5.4.12-sbom.json RAK-HA-v5.4.12-SHA256SUMS --title 'RAK HA v5.4.12' --notes-file docs/RELEASE_5.4.12.md --target "$CANDIDATE_SHA" --latest=true
