@@ -35,24 +35,30 @@ final class HaVehicleLink {
     }
 
     private String scope="",manualScope="";
-    private long opened=-1,manualStarted=-1,seenCore,barrier;
-    private boolean nativeSeen;
-    private Snapshot current;
+    // The latest presentation proof does not stand in for per-sensor data.
+    // The high-water mark persists separately so old late packets cannot
+    // restore an expired or explicitly disconnected status.
+    private long opened=-1,manualStarted=-1,shownCoreAt,seenCore,barrier;
+    private boolean nativeSeen,scopedSnapshot;
 
-    boolean matches(String key){return current!=null&&key!=null&&!key.isEmpty()&&scope.equals(key);}
-    void clear(){scope="";opened=-1;seenCore=barrier=0;nativeSeen=false;current=null;finishManual();}
-    /** Renewal of HA transport does not renew the opening window or erase a same-vehicle replay barrier. */
-    void detach(){current=null;}
+    boolean matches(String key){return scopedSnapshot&&key!=null&&!key.isEmpty()&&scope.equals(key);}
+    void clear(){scope="";opened=-1;shownCoreAt=seenCore=barrier=0;nativeSeen=scopedSnapshot=false;finishManual();}
+    /** Hide the badge until the new transport is authenticated to this same vehicle scope. */
+    void detach(){scopedSnapshot=false;}
     void accept(String key,Snapshot sample,long elapsed){
         if(key==null||key.isEmpty()||sample==null)return;
         if(!scope.equals(key)){
-            scope=key;opened=elapsed;seenCore=barrier=0;nativeSeen=false;
+            scope=key;opened=elapsed;shownCoreAt=seenCore=barrier=0;nativeSeen=false;
             if(!manualScope.equals(key))finishManual();
         }
-        current=sample;
+        scopedSnapshot=true;
         nativeSeen|=sample.nativeSource;
         seenCore=Math.max(seenCore,sample.coreAt);
         barrier=Math.max(barrier,sample.offlineAt);
+        if(shownCoreAt<=barrier)shownCoreAt=0;
+        // An empty/older same-scope read does not delete a still-current proof
+        // or move its timestamp backwards. A new stronger proof replaces it.
+        if(sample.coreAt>barrier&&sample.coreAt==seenCore)shownCoreAt=Math.max(shownCoreAt,sample.coreAt);
     }
     void beginManual(String key,long elapsed){
         if(key==null||key.isEmpty())return;
@@ -66,13 +72,13 @@ final class HaVehicleLink {
 
     View view(String key,boolean haConnected,boolean permitted,long wall,long elapsed){
         if(!haConnected||!permitted||!matches(key))return View.HIDDEN;
-        if(current.coreAt>barrier&&currentStamp(current.coreAt,wall))return new View(Phase.LIVE,current.coreAt);
+        if(shownCoreAt>barrier&&currentStamp(shownCoreAt,wall))return new View(Phase.LIVE,shownCoreAt);
         if(within(opened,elapsed,OPEN_GRACE_MS)||(manualScope.equals(key)&&within(manualStarted,elapsed,MANUAL_GRACE_MS)))
             return View.CHECKING;
         if(!nativeSeen)return View.UNCONFIRMED;
         // A lingering or late arrival from before a completed loss of evidence
         // cannot clear the alert even if its own TTL has not elapsed.
-        barrier=Math.max(barrier,seenCore);
+        barrier=Math.max(barrier,seenCore);shownCoreAt=0;
         return View.OFFLINE;
     }
 }

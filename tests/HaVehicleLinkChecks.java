@@ -34,6 +34,15 @@ final class HaVehicleLinkChecks {
         a.accept(A,samples(true,first,0),E+30_000);
         phase(a,A,true,true,first,E+30_000,HaVehicleLink.Phase.LIVE,"one native dynamic observation restores status");
         require(a.view(A,true,true,first,E+30_000).at==first,"time is vehicle evidence, not receipt of HA poll");
+        a.accept(A,samples(true,0,0),E+31_000);
+        phase(a,A,true,true,first+1000,E+31_000,HaVehicleLink.Phase.LIVE,
+            "empty same-scope read cannot delete a still-current prior vehicle observation");
+        a.accept(A,samples(true,first-1000,0),E+32_000);
+        require(a.view(A,true,true,first+2000,E+32_000).at==first,"older read must not move shown vehicle observation backwards");
+        a.detach();
+        phase(a,A,true,true,first+3000,E+33_000,HaVehicleLink.Phase.HIDDEN,"route handoff hides the unauthenticated vehicle badge");
+        a.accept(A,samples(true,first-2000,0),E+33_001);
+        require(a.view(A,true,true,first+3001,E+33_001).at==first,"exact same-profile handoff can retain newer unexpired proof");
         phase(a,A,true,true,first+AutostartState.SAMPLE_MS,E+150_000,HaVehicleLink.Phase.LIVE,"inclusive source window");
         phase(a,A,true,true,first+AutostartState.SAMPLE_MS+1,E+150_001,HaVehicleLink.Phase.OFFLINE,"expires without any later poll");
         a.accept(A,samples(true,first,0),E+151_000);

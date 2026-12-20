@@ -343,6 +343,17 @@ final class RakOfflineVisualProbe {
             require(cloud.status.getText().toString().contains("HA подключён")&&cloud.status.getText().toString().contains("локально"));
             require(cloud.status.getText().toString().contains("данные авто")&&cloud.vehicleLinkStatus.getVisibility()==View.GONE);
             require(cloud.autostartStatus().running==null&&cloud.autostartStatus().ignition==null&&cloud.engineCommand()==AutostartState.NONE);
+            long proof=cloud.haVehicleView(System.currentTimeMillis(),SystemClock.elapsedRealtime()).at;
+            org.json.JSONObject missing=new org.json.JSONObject().put("last_update",metadata);
+            cloud.rakSnapshot(caps,missing,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
+            cloud.render();
+            require(cloud.haVehicleView(System.currentTimeMillis(),SystemClock.elapsedRealtime()).at==proof);
+            require(cloud.status.getText().toString().contains("данные авто")&&cloud.vehicleLinkStatus.getVisibility()==View.GONE);
+            org.json.JSONObject older=new org.json.JSONObject().put("battery_voltage",new org.json.JSONObject(voltage.toString())
+                .put("ha_observed_at",java.time.Instant.parse(now).minusSeconds(10).toString()));
+            cloud.rakSnapshot(caps,older,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
+            require(cloud.haVehicleView(System.currentTimeMillis(),SystemClock.elapsedRealtime()).at==proof);
+            require(!cloud.doorSummary.getText().toString().contains("Всё закрыто")); // no sensor snapshot is retained
             cloud.rakOptionalInterrupted(); // already accepted primary survives the optional 503 recovery
             cloud.render();
             require(cloud.vehicleLinkStatus.getVisibility()==View.GONE&&cloud.status.getText().toString().contains("данные авто"));

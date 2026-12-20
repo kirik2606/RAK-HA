@@ -19,11 +19,14 @@ absence of a current sample as «Нет связи с авто» after a bounded
   For other native providers, a current explicit connection-off observation
   may invalidate earlier core readings, never a newer observation. A recent
   connection-on flag alone cannot establish that the vehicle reported data.
-- After missing/expired trusted evidence or explicit loss, a bounded
-  opening/manual wait is allowed. Late or identical observations before the
-  loss boundary cannot clear «Нет связи с авто». The same foreground route
-  renewal does not rearm the initial wait. Profile and access changes clear
-  old scoped evidence.
+- Empty and older reads within the same authorized scope do not delete the
+  previous still-current vehicle observation or move its timestamp backward.
+  Individual sensor and control snapshots are never retained by this logic.
+  After expired trusted evidence or newer explicit loss, a bounded opening or
+  manual wait is allowed; observations before the loss boundary cannot clear
+  «Нет связи с авто». Route renewal hides the badge until the same scope is
+  revalidated and does not rearm the initial wait. A new profile/binding or
+  access loss clears old scoped proof.
 - Older HA bindings without a proven vehicle observation clock use
   «Связь с авто не подтверждена». No-permission and no-HA-connection states
   keep their own messages. An accepted primary sample survives the existing
