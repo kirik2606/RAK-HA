@@ -85,7 +85,7 @@ final class RakOfflineVisualProbe {
         throw new AssertionError("Timed out: "+stage);
     }
     static HoldButton engine(MainActivity a){
-        android.widget.LinearLayout row=(android.widget.LinearLayout)a.cloud.actions.getChildAt(0);
+        android.widget.LinearLayout row=a.cloud.primaryActionRow;
         return (HoldButton)row.getChildAt(0);
     }
     static void touch(HoldButton button,long down,int action,float x,float y){
@@ -323,14 +323,22 @@ final class RakOfflineVisualProbe {
             require(textView(a.getWindow().getDecorView(),"Получаем данные авто…")!=null);
             require(!cloud.status.getText().toString().contains("данные авто"));
             require(!cloud.doorSummary.getText().toString().contains("Всё закрыто"));
-            require(textView(a.getWindow().getDecorView(),"Нет связи с авто")==null);
             long advanced=SystemClock.elapsedRealtime()+HaVehicleLink.OPEN_GRACE_MS+1000;
-            cloud.renderHaVehicleLink(cloud.haVehicleView(System.currentTimeMillis(),advanced));
-            require("Нет связи с авто".contentEquals(cloud.vehicleLinkStatus.getText())&&
-                "Нет связи с авто".contentEquals(cloud.vehicleLinkStatus.getContentDescription()));
-            require(cloud.vehicleLinkStatus.getVisibility()==View.VISIBLE);
-            cloud.renderHaVehicleLink(cloud.haVehicleView(System.currentTimeMillis(),advanced+1000));
-            require("Нет связи с авто".contentEquals(cloud.vehicleLinkStatus.getText()));
+            HaVehicleLink.View quiet=cloud.haVehicleView(System.currentTimeMillis(),advanced);
+            require(quiet.phase==HaVehicleLink.Phase.QUIET&&quiet.at==java.time.Instant.parse(old).toEpochMilli());
+            cloud.renderHaVehicleLink(quiet);
+            require(cloud.vehicleLinkStatus.getVisibility()==View.GONE);
+            // An authenticated door event on a quiet/sleeping Tecel profile must stand on its own.
+            state.put("connection",new org.json.JSONObject().put("value",false)
+                    .put("quality","unverified").put("ha_observed_at",now));
+            state.put("driver_door",new org.json.JSONObject().put("value",true)
+                    .put("quality","unverified").put("ha_observed_at",now));
+            cloud.rakSnapshot(caps,state,new org.json.JSONObject(),true,System.currentTimeMillis(),true);
+            cloud.render();
+            require(cloud.diagram.isOpen(0)&&cloud.diagram.color(0)==VehicleDiagram.SYMBOL_WARN
+                    &&cloud.diagram.doorOld[1]&&!cloud.diagram.isOpen(1));
+            require(cloud.doorSummary.getText().toString().contains("Открыто: водительская")
+                    &&!cloud.doorSummary.getText().toString().contains("Всё закрыто"));
             require(cloud.engineCommand()==AutostartState.NONE&&cloud.guardCommand()==existingGuard
                 &&cloud.usableCommand(existingGuard)==existingGuardEnabled);
             // Same bound vehicle: a genuinely observed, current voltage is enough

@@ -22,13 +22,13 @@ final class HaVehicleLinkChecks {
         phase(a,A,true,true,W,E,HaVehicleLink.Phase.CHECKING,"native empty cold opening");
         a.accept(A,samples(true,0,0),E+HaVehicleLink.OPEN_GRACE_MS-100);
         phase(a,A,true,true,W+HaVehicleLink.OPEN_GRACE_MS,E+HaVehicleLink.OPEN_GRACE_MS,
-            HaVehicleLink.Phase.OFFLINE,"duplicate empty read cannot reset grace");
+            HaVehicleLink.Phase.EMPTY,"empty native source is not confirmed offline");
         a.beginManual(A,E+15_000);
         phase(a,A,true,true,W+15_000,E+15_000,HaVehicleLink.Phase.CHECKING,"new user pull shows bounded wait");
         a.accept(A,samples(true,0,0),E+16_000);
         a.beginManual(A,E+17_000); // duplicate feedback cannot extend that pull
         phase(a,A,true,true,W+15_000+HaVehicleLink.MANUAL_GRACE_MS,E+15_000+HaVehicleLink.MANUAL_GRACE_MS,
-            HaVehicleLink.Phase.OFFLINE,"accepted/duplicate read is not a new sample and cannot prolong wait");
+            HaVehicleLink.Phase.EMPTY,"accepted/duplicate read is not a new sample and cannot prolong wait");
         a.finishManual();
         long first=W+30_000;
         a.accept(A,samples(true,first,0),E+30_000);
@@ -44,9 +44,11 @@ final class HaVehicleLinkChecks {
         a.accept(A,samples(true,first-2000,0),E+33_001);
         require(a.view(A,true,true,first+3001,E+33_001).at==first,"exact same-profile handoff can retain newer unexpired proof");
         phase(a,A,true,true,first+AutostartState.SAMPLE_MS,E+150_000,HaVehicleLink.Phase.LIVE,"inclusive source window");
-        phase(a,A,true,true,first+AutostartState.SAMPLE_MS+1,E+150_001,HaVehicleLink.Phase.OFFLINE,"expires without any later poll");
+        phase(a,A,true,true,first+AutostartState.SAMPLE_MS+1,E+150_001,HaVehicleLink.Phase.QUIET,"quiet data expires without any later poll; not an outage");
+        require(a.view(A,true,true,first+121_000,E+151_000).at==first,
+             "last data time must be the original observation, not an HA poll");
         a.accept(A,samples(true,first,0),E+151_000);
-        phase(a,A,true,true,first+121_000,E+151_000,HaVehicleLink.Phase.OFFLINE,"cached identical replay does not restore service");
+        phase(a,A,true,true,first+121_000,E+151_000,HaVehicleLink.Phase.QUIET,"cached identical replay does not make old data current");
         long restored=first+121_000;
         a.accept(A,samples(true,restored,0),E+151_000);
         phase(a,A,true,true,restored,E+151_000,HaVehicleLink.Phase.LIVE,"a newer scoped sample restores service");
@@ -61,6 +63,8 @@ final class HaVehicleLinkChecks {
         phase(a,A,true,true,off+2000,E+154_000,HaVehicleLink.Phase.OFFLINE,"route renewal cannot rearm cold or clear exact offline barrier");
         a.accept(A,samples(true,off+3000,0),E+155_000);
         phase(a,A,true,true,off+3000,E+155_000,HaVehicleLink.Phase.LIVE,"newest vehicle data supersedes cached offline");
+        phase(a,A,true,true,off+3000+AutostartState.SAMPLE_MS+1,E+275_001,
+            HaVehicleLink.Phase.QUIET,"an expired explicit outage cannot stay a definite offline");
         a.clear();
         phase(a,A,true,false,off+3000,E+155_000,HaVehicleLink.Phase.HIDDEN,"revocation clears vehicle readout");
         a.accept(A,samples(true,off+3000,0),E+155_000);

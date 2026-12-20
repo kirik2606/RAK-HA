@@ -67,6 +67,39 @@ final class HaVehicleLinkProbe {
             require(HaVehicleLinkSnapshot.currentField(doors,"driver_door",NOW)==NOW-2000&&
                 HaVehicleLinkSnapshot.currentField(doors,"front_pass_door",NOW)==0,
                 "doors read per-field existing source freshness; an old one must not become currently all closed");
+            JSONObject partial=new JSONObject(doors.toString()).put("driver_door",current(true)).put("last_update",current(time(NOW)));
+            HaVehicleLink.Snapshot partialSnapshot=read(tecel,partial);
+            require(partialSnapshot.latestAt==NOW-2000&&partialSnapshot.coreAt==0,
+                    "the real door delta is display evidence, not core or refresh authority");
+            partial.put("driver_door",current(JSONObject.NULL).put("quality","unknown"));
+            require(read(tecel,partial).latestAt==NOW-120_001,"explicit unknown cannot borrow a new source clock");
+            partial.put("front_pass_door",current(true).put("ha_observed_at",JSONObject.NULL));
+            require(read(tecel,partial).latestAt==0,"missing receipt and HA metadata cannot attest vehicle state");
+
+            org.json.JSONArray parking=new org.json.JSONArray()
+                    .put(new JSONObject().put("id","search_on").put("available",true))
+                    .put(new JSONObject().put("id","search_off").put("available",true))
+                    .put(new JSONObject().put("id","autolaunch_extend").put("available",true));
+            JSONObject parked=new JSONObject().put("tecel_session_independent",true).put("vehicle_data_available",true)
+                    .put("commands_available",true).put("additional_action_catalog_version",1).put("additional_actions",parking)
+                    .put("permissions",new org.json.JSONArray().put("vehicle.read").put("command.search_on")
+                            .put("command.search_off").put("command.autolaunch_extend").put("command.start"));
+            require(RakApiVehicle.haParkingWithoutVehicleSession(parked,"search_on")
+                    &&RakApiVehicle.haParkingWithoutVehicleSession(parked,"search_off")
+                    &&!RakApiVehicle.haParkingWithoutVehicleSession(parked,"autolaunch_extend")
+                    &&!RakApiVehicle.haParkingWithoutVehicleSession(parked,"autolaunch_on"),
+                    "only standalone parking commands can ignore this Tecel session indicator");
+            require(!RakApiVehicle.haParkingWithoutVehicleSession(new JSONObject(parked.toString())
+                    .put("tecel_session_independent",false),"search_on")
+                    &&!RakApiVehicle.haParkingWithoutVehicleSession(new JSONObject(parked.toString())
+                    .put("vehicle_data_available",false),"search_on")
+                    &&!RakApiVehicle.haParkingWithoutVehicleSession(new JSONObject(parked.toString())
+                    .put("permissions",new org.json.JSONArray().put("vehicle.read")),"search_on")
+                    &&!RakApiVehicle.haParkingWithoutVehicleSession(new JSONObject(parked.toString())
+                    .put("additional_actions",new org.json.JSONArray().put(new JSONObject()
+                            .put("id","search_on").put("available",false))),"search_on"),
+                    "no exemption for another adapter, revoked access, missing permission or explicit denial");
+
             JSONObject caps=new JSONObject().put("tecel_session_independent",true).put("vehicle_data_available",true)
                 .put("commands_available",true).put("permissions",new org.json.JSONArray().put("vehicle.read").put("command.start"))
                 .put("manual_command_actions",new org.json.JSONArray().put("start"));
