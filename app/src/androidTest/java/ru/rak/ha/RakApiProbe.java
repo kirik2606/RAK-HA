@@ -241,7 +241,9 @@ public final class RakApiProbe extends Instrumentation {
             String mode = args.getString("mode");
             localOrigin=args.getString("local_origin");alternateOrigin=args.getString("alternate_origin");unavailableOrigin=args.getString("unavailable_origin");
             require("1".equals(args.getString("isolated")));
-            if ("offline_visual".equals(mode)) {
+            if ("mechanics_evidence".equals(mode)) {
+                new RakMechanicsEvidenceProbe(this,context).run(args.getString("topic"));
+            } else if ("offline_visual".equals(mode)) {
                 new RakOfflineVisualProbe(this,context).run(args.getString("theme_mode","system"));
             } else if ("bind_widget_fixture".equals(mode)) {
                 result.putInt("widget_id",RakPresentationProbe.bindWidgetFixture(context));
