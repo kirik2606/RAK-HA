@@ -160,10 +160,10 @@ final class RakSensorChecks {
         require(StartupCover.canClose(120,true,true,false));
         require(!StartupCover.canClose(5999,false,false,true));
         require(StartupCover.canClose(6000,false,false,true));
-        require(RakApiVehicle.STATE.length==44&&RakApiVehicle.LOCATION.length==7);
-        HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==51);
+        require(RakApiVehicle.STATE.length==45&&RakApiVehicle.LOCATION.length==7);
+        HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==52);
         require(fields.contains("fuel_percent")&&fields.contains("remote_start"));
-        require(fields.containsAll(Arrays.asList("remote_start_session","program_neutral","remote_start_until",
+        require(fields.containsAll(Arrays.asList("remote_start_session","remote_start_phase","program_neutral","remote_start_until",
                 "remote_start_remaining_seconds","remote_start_remaining_minutes","remote_start_readiness","remote_start_reason")));
         for(String key:fields){
             require(RakApiVehicle.field(RakApiVehicle.id(key)).equals(key));
