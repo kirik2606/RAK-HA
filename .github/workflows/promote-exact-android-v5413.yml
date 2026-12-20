@@ -1,0 +1,452 @@
+name: Promote exact tested Android 5.4.13 APK
+on:
+  push:
+    branches: ['promotion/5.4.13-exact-artifact']
+permissions:
+  contents: read
+concurrency:
+  group: rak-5.4.13-exact-artifact-promotion
+  cancel-in-progress: false
+env:
+  CANDIDATE_SHA: '5511ade330bf9f40a7973617f2f8c1d5f8b0d77e'
+  CANDIDATE_TREE: 'd9436344319ef6b4babab870ea1d6900ba1a513e'
+  BASE_SHA: '1f02494a341f7587a424ebe2fce0d6d70537cc6c'
+  CANDIDATE_BRANCH: 'feature/verified-android-inset-v5413'
+  CANDIDATE_RUN: '50671515650'
+  CANDIDATE_ATTEMPT: '1'
+  CANDIDATE_WORKFLOW: '461651391'
+  CANDIDATE_ARTIFACT: '17383983424'
+  CANDIDATE_ARCHIVE_DIGEST: 'sha256:c4e4ca67563525b81af99ce2ff9093d852991e4ac95add626d5c3de59415db2e'
+  CANDIDATE_APK_SHA256: '638f19551694634b6fd5b8dbf94cc2f580543a06aec9e92cb68a6a5967d144a2'
+jobs:
+  publish-stable:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/promotion/5.4.13-exact-artifact' && github.event_name == 'push'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ env.CANDIDATE_SHA }}
+      - name: Guard exact approved run, successful jobs and immutable archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          test "$GITHUB_RUN_ID" != "$CANDIDATE_RUN"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$CANDIDATE_BRANCH" --jq .object.sha)" = "$CANDIDATE_SHA"
+          d="$RUNNER_TEMP/rak-approved-evidence"
+          mkdir -p "$d"
+          cat > "$d/verify.py" <<'PYGUARD'
+          #!/usr/bin/env python3
+          """Offline verification of externally pinned RAK Android 5.4.13 inputs.
+
+          Read-only. Requires trusted GitHub API snapshots fetched by separate orchestrator
+          with fail-on-error; recheck all mutable refs/release metadata just before signing
+          or publishing. Never discover/derive pins from the evidence you are validating.
+          """
+          import argparse
+          import datetime as dt
+          import hashlib
+          import io
+          import json
+          from pathlib import Path
+          import re
+          import sys
+          import zipfile
+
+          REPO = "kirik2606/RAK-HA"
+          BRANCH = "feature/verified-android-inset-v5413"
+          WORKFLOW_PATH = ".github/workflows/ui-ux-stable-v5413.yml"
+          BASE_TAG = "v5.4.12"
+          BASE_SHA = "1f02494a341f7587a424ebe2fce0d6d70537cc6c"
+          BASE_APK = "sha256:cc770309579cfa523a8ce2bfb0dbcdcfc751a1a68c55c42dfdba5714df0d9f53"
+          CERT = "0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef"
+          APK = "RAK-HA-v5.4.13.apk"
+          LICENSES = "RAK-HA-v5.4.13-licenses.md"
+          SBOM = "RAK-HA-v5.4.13-sbom.json"
+          CHECKSUMS = "RAK-HA-v5.4.13-SHA256SUMS"
+          PUBLIC = {APK, LICENSES, SBOM, CHECKSUMS}
+          ARCHIVE = {"candidate.apk", "source-sha", "SHA256SUMS", LICENSES, SBOM}
+          SERVER_PINS = {
+              "gateway": ("v2.0.10", "35c5570d0d4d4f38040db6538c6e0763ef31ad26",
+                          "rak_ha-2.0.10.zip",
+                          "sha256:529a4b418db17765dff03726b7b40da8ccde48c728adbb389a5efd7e25d6f549"),
+              "car": ("v2.0.7", "410d41a2618b6f725a0e8c7732fc108dc8cadfb1", "rak_car.zip",
+                      "sha256:0b4f60e4600a28e430c532a65a1a58f80a16b3a2083ce2a4a7e9a0546878f868"),
+          }
+          REQUIRED_NATIVE = {"native-fold (29)", "native-fold (35)", "native-fold (36)",
+                             "native-fold (37.0)", "native-rail (35)", "native-rail (36)",
+                             "native-rail (37.0)", "native-mechanics"}
+          EXPECTED_WORKFLOW = 461651391
+          EXPECTED_RUN = 50671515650
+          EXPECTED_SOURCE = "5511ade330bf9f40a7973617f2f8c1d5f8b0d77e"
+          APIS = ("29", "35", "36", "37.0")
+          COMPAT = ("2.0.7", "2.0.8", "2.0.9", "2.0.10")
+          EXPECTED_JOBS = {"release-needed", "history-secrets", "dependency-review", "safety-and-lint",
+                           "signed-upgrade (29, 5.4.12)", "signed-upgrade (37.0, 5.4.12)"} | REQUIRED_NATIVE | {
+              f"visual-smoke ({api})" for api in APIS
+          } | {f"android-api-v2 (API {api}, Integration {gw})" for api in APIS for gw in COMPAT}
+          assert len(EXPECTED_JOBS) == 34
+
+
+          def require(ok, message):
+              if not ok:
+                  raise ValueError(message)
+
+          def readjson(path):
+              return json.loads(path.read_bytes(), object_pairs_hook=no_duplicate_keys)
+
+          def no_duplicate_keys(pairs):
+              out = {}
+              for key, value in pairs:
+                  require(key not in out, "duplicate JSON key: " + key)
+                  out[key] = value
+              return out
+
+          def sha(data):
+              return hashlib.sha256(data).hexdigest()
+
+          def time(value):
+              out = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+              require(out.tzinfo is not None, "timezone missing")
+              return out
+
+          def digest(value, digits, prefix=""):
+              require(isinstance(value, str) and re.fullmatch(prefix + f"[0-9a-f]{{{digits}}}", value),
+                      f"invalid {digits}-character digest")
+              return value
+
+          def numeric(value):
+              require(type(value) is int and value > 0, "ID / attempt must be positive JSON integer")
+              return value
+
+          def assert_release(r, tag, asset_name, asset_digest, exact_names=None):
+              require(r["tag_name"] == tag and r["prerelease"] is False and r["draft"] is False,
+                      f"unexpected release status: {tag}")
+              assets = r["assets"]
+              names = [entry["name"] for entry in assets]
+              require(len(names) == len(set(names)), f"duplicate assets: {tag}")
+              if exact_names is not None:
+                  require(set(names) == exact_names, f"unexpected asset set: {tag}")
+              selected = [entry for entry in assets if entry["name"] == asset_name]
+              require(len(selected) == 1 and selected[0]["digest"] == asset_digest and
+                      selected[0]["state"] == "uploaded", f"unexpected asset digest/state: {asset_name}")
+
+          def assert_run(r, p):
+              expected = {"id": p["run_id"], "workflow_id": p["workflow_id"], "path": WORKFLOW_PATH,
+                          "run_attempt": p["attempt"], "head_branch": BRANCH, "head_sha": p["candidate_sha"],
+                          "event": "push", "status": "completed", "conclusion": "success"}
+              require(all(r[k] == v for k, v in expected.items()), "workflow run/attempt identity or status differs")
+              for k in ("head_repository", "repository"):
+                  require(r[k]["full_name"] == REPO, "foreign repository: " + k)
+
+          def parse_sums(data, expected):
+              out = {}
+              for line in data.decode("ascii").splitlines():
+                  m = re.fullmatch(r"([0-9a-f]{64}) [ *]([A-Za-z0-9._-]+)", line)
+                  require(m is not None, "malformed checksum row")
+                  hexd, name = m.groups()
+                  require(name not in out and name in expected, "checksum name is duplicate or not canonical")
+                  out[name] = hexd
+              require(set(out) == expected, "checksum set not canonical")
+              return out
+
+          def verify(p, folder):
+              j = lambda name: readjson(folder / (name + ".json"))
+              for name in ("workflow_id", "run_id", "attempt", "artifact_id"): numeric(p[name])
+              digest(p["candidate_sha"], 40)
+              require(p["workflow_id"] == EXPECTED_WORKFLOW and p["run_id"] == EXPECTED_RUN
+                      and p["candidate_sha"] == EXPECTED_SOURCE, "not the separately approved exact final candidate")
+              require(p["jobs"] == dict.fromkeys(EXPECTED_JOBS,"success"),
+                      "final candidate requires all 34 exactly named gates with no skips")
+              digest(p["archive_digest"], 64, "sha256:")
+              digest(p["unsigned_apk_sha256"], 64)
+              require(type(p["jobs"]) is dict and p["jobs"], "required exact job name→conclusion map missing")
+              require(all(isinstance(k, str) and k.strip() == k and k for k in p["jobs"]),
+                      "invalid job name")
+              require(all(v in ("success", "skipped") for v in p["jobs"].values()), "invalid conclusion")
+              require({k for k, v in p["jobs"].items() if v == "skipped"} <= {"publish-stable"},
+                      "a validation gate may not be skipped")
+              require(all(p["jobs"].get(k) == "success" for k in
+                          ("release-needed", "history-secrets", "dependency-review", "safety-and-lint")),
+                      "mandatory baseline gate missing")
+              require(all(p["jobs"].get(f"visual-smoke ({api})") == "success" for api in ("29", "35", "36", "37.0")), "visual smoke matrix incomplete")
+              require(all(p["jobs"].get(f"signed-upgrade ({api}, 5.4.12)") == "success" for api in ("29", "37.0")), "signed upgrade matrix incomplete")
+              require(all(p["jobs"].get(f"android-api-v2 (API {api}, Integration {gw})") == "success"
+                          for api in ("29", "35", "36", "37.0") for gw in ("2.0.7", "2.0.8", "2.0.9", "2.0.10")),
+                      "HA integration matrix incomplete")
+              native_names = p.get("native_jobs", sorted(REQUIRED_NATIVE))
+              require(isinstance(native_names, list) and len(native_names) >= len(REQUIRED_NATIVE)
+                      and len(native_names) == len(set(native_names)) and
+                      all(isinstance(k, str) and k.startswith("native-") and p["jobs"].get(k) == "success"
+                          for k in native_names), "externally reviewed native job set missing")
+              workflow = j("workflow")
+              require(workflow["id"] == p["workflow_id"] and workflow["path"] == WORKFLOW_PATH,
+                      "numeric workflow ID and path do not match")
+              latest = j("run")
+              attempt = j("attempt")
+              assert_run(latest, p)
+              assert_run(attempt, p)
+              jobs = j("jobs")
+              require(jobs["total_count"] == len(jobs["jobs"]) == len(p["jobs"]), "truncated or unexpected jobs")
+              actual = {}
+              for job in jobs["jobs"]:
+                  require(job["name"] not in actual and job["run_id"] == p["run_id"] and
+                          job.get("run_attempt", p["attempt"]) == p["attempt"] and
+                          job.get("head_sha", p["candidate_sha"]) == p["candidate_sha"] and
+                          job["status"] == "completed", "duplicate or unexpected job provenance")
+                  actual[job["name"]] = job["conclusion"]
+              require(actual == p["jobs"], "exact CI outcomes differ")
+              artifacts = j("artifacts")
+              require(artifacts["total_count"] == len(artifacts["artifacts"]), "truncated artifact listing")
+              name = f"rak-release-unsigned-{p['run_id']}"
+              selected = [a for a in artifacts["artifacts"] if a["name"] == name]
+              require(len(selected) == 1, "canonical artifact name missing or ambiguous")
+              artifact = selected[0]
+              embedded = artifact["workflow_run"]
+              require(artifact["id"] == p["artifact_id"] and artifact["digest"] == p["archive_digest"] and
+                      artifact["expired"] is False and embedded["id"] == p["run_id"] and
+                      embedded["head_branch"] == BRANCH and embedded["head_sha"] == p["candidate_sha"],
+                      "artifact identity/provenance mismatch")
+              require(time(attempt["run_started_at"]) <= time(artifact["created_at"]) <=
+                      time(attempt["updated_at"]), "artifact is outside pinned attempt time window")
+
+              require(j("feature-ref")["object"]["sha"] == p["candidate_sha"], "feature head changed")
+              require(j("baseline-commit")["sha"] == BASE_SHA, "previous stable tag target changed")
+              assert_release(j("android-latest"), BASE_TAG, "RAK-HA-v5.4.12.apk", BASE_APK, {
+                  "RAK-HA-v5.4.12.apk", "RAK-HA-v5.4.12-licenses.md", "RAK-HA-v5.4.12-sbom.json",
+                  "RAK-HA-v5.4.12-SHA256SUMS"})
+              for key, (tag, commit, asset, expected) in SERVER_PINS.items():
+                  require(j(f"{key}-commit")["sha"] == commit, f"{key} stable tag target changed")
+                  assert_release(j(f"{key}-latest"), tag, asset, expected)
+              for endpoint in ("new-release-status", "new-tag-status"):
+                  marker = j(endpoint)
+                  require(marker == {"status": 404}, "new tag or release exists, or lookup failed ambiguously")
+
+              raw = (folder / "candidate.zip").read_bytes()
+              require("sha256:" + sha(raw) == p["archive_digest"], "downloaded archive digest differs")
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  names = z.namelist()
+                  require(len(names) == len(ARCHIVE) and set(names) == ARCHIVE, "archive file set not canonical")
+                  require(z.testzip() is None, "archive CRC check failed")
+                  require(z.read("source-sha").decode("ascii").rstrip("\n") == p["candidate_sha"],
+                          "archive source SHA mismatch")
+                  unsigned_apk = z.read("candidate.apk")
+                  require(sha(unsigned_apk) == p["unsigned_apk_sha256"], "unsigned APK is not the pinned APK")
+                  sums = parse_sums(z.read("SHA256SUMS"), {"candidate.apk", "source-sha", LICENSES, SBOM})
+                  require(all(sha(z.read(k)) == v for k, v in sums.items()), "archive manifest digest mismatch")
+              return sums
+
+          def verify_signed(folder, unsigned_sums):
+              """Optional offline output check, after a trusted runner runs aapt/apksigner.
+              No publication. Report stdout must come from the local output APK itself.
+              """
+              require({f.name for f in folder.iterdir()} == PUBLIC | {"aapt.txt", "apksigner.txt"} and
+                      all(f.is_file() and not f.is_symlink() for f in folder.iterdir()),
+                      "unexpected signed output set")
+              package = (folder / "aapt.txt").read_text()
+              require(len(re.findall(r"^package: name='ru\.rak\.ha' versionCode='153' versionName='5\.4\.13'(?: |$)",
+                                     package, flags=re.MULTILINE)) == 1, "signed package/version mismatch")
+              signature = (folder / "apksigner.txt").read_text()
+              require(re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest:\s*([0-9a-f]{64})\s*$",
+                                 signature, flags=re.MULTILINE) == [CERT], "signed certificate does not match")
+              manifest = parse_sums((folder / CHECKSUMS).read_bytes(), {APK, LICENSES, SBOM})
+              for name, hexd in manifest.items():
+                  require(sha((folder / name).read_bytes()) == hexd, "signed output manifest mismatch: " + name)
+              require(all(manifest[k] == unsigned_sums[k] for k in (LICENSES, SBOM)),
+                      "signed output changed vetted licenses or SBOM")
+
+          def main():
+              parser = argparse.ArgumentParser(description=__doc__)
+              parser.add_argument("pins", type=Path)
+              parser.add_argument("evidence", type=Path)
+              parser.add_argument("--signed-output", type=Path)
+              args = parser.parse_args()
+              try:
+                  vetted = verify(readjson(args.pins), args.evidence)
+                  if args.signed_output:
+                      verify_signed(args.signed_output, vetted)
+              except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
+                  sys.exit(f"REFUSE: {exc}")
+              print("PASS: pinned offline promotion evidence (no release action)")
+
+          if __name__ == "__main__":
+              main()
+
+          PYGUARD
+          cat > "$d/sample.sh" <<'SHGUARD'
+          set -euo pipefail
+          umask 077
+          r=kirik2606/RAK-HA
+          d="$RUNNER_TEMP/rak-approved-evidence"
+          mkdir -p "$d"
+          cd "$d"
+          fetch(){ gh api "$2" > "$1.json"; }
+          absent(){
+            local body code
+            body="$(mktemp "$d/missing.XXXXXX")"
+            code="$(curl --silent --show-error --max-time 25 -H 'Accept: application/vnd.github+json'     -H "Authorization: Bearer $GH_TOKEN" -w '%{http_code}' "https://api.github.com/$2" -o "$body")"
+            test "$code" = 404
+            jq -e '.message == "Not Found"' "$body" >/dev/null
+            printf '%s\n' '{"status":404}' > "$1.json"
+            rm -f "$body"
+          }
+
+          fetch run "repos/$r/actions/runs/$CANDIDATE_RUN"
+          fetch attempt "repos/$r/actions/runs/$CANDIDATE_RUN/attempts/$CANDIDATE_ATTEMPT"
+          fetch jobs "repos/$r/actions/runs/$CANDIDATE_RUN/attempts/$CANDIDATE_ATTEMPT/jobs?per_page=100"
+          fetch artifacts "repos/$r/actions/runs/$CANDIDATE_RUN/artifacts?per_page=100"
+          fetch workflow "repos/$r/actions/workflows/$CANDIDATE_WORKFLOW"
+          fetch feature-ref "repos/$r/git/ref/heads/$CANDIDATE_BRANCH"
+          fetch baseline-commit "repos/$r/commits/v5.4.12"
+          fetch android-latest "repos/$r/releases/latest"
+          absent new-release-status "repos/$r/releases/tags/v5.4.13"
+          absent new-tag-status "repos/$r/git/ref/tags/v5.4.13"
+          fetch gateway-commit repos/kirik2606/RAK-HA-Integration/commits/v2.0.10
+          fetch gateway-latest repos/kirik2606/RAK-HA-Integration/releases/latest
+          fetch car-commit repos/kirik2606/RAK-Car-Integration/commits/v2.0.7
+          fetch car-latest repos/kirik2606/RAK-Car-Integration/releases/latest
+          SHGUARD
+          cat > "$d/pins.json" <<'PINS'
+          {
+            "archive_digest": "sha256:c4e4ca67563525b81af99ce2ff9093d852991e4ac95add626d5c3de59415db2e",
+            "artifact_id": 17383983424,
+            "attempt": 1,
+            "candidate_sha": "5511ade330bf9f40a7973617f2f8c1d5f8b0d77e",
+            "jobs": {
+              "android-api-v2 (API 29, Integration 2.0.10)": "success",
+              "android-api-v2 (API 29, Integration 2.0.7)": "success",
+              "android-api-v2 (API 29, Integration 2.0.8)": "success",
+              "android-api-v2 (API 29, Integration 2.0.9)": "success",
+              "android-api-v2 (API 35, Integration 2.0.10)": "success",
+              "android-api-v2 (API 35, Integration 2.0.7)": "success",
+              "android-api-v2 (API 35, Integration 2.0.8)": "success",
+              "android-api-v2 (API 35, Integration 2.0.9)": "success",
+              "android-api-v2 (API 36, Integration 2.0.10)": "success",
+              "android-api-v2 (API 36, Integration 2.0.7)": "success",
+              "android-api-v2 (API 36, Integration 2.0.8)": "success",
+              "android-api-v2 (API 36, Integration 2.0.9)": "success",
+              "android-api-v2 (API 37.0, Integration 2.0.10)": "success",
+              "android-api-v2 (API 37.0, Integration 2.0.7)": "success",
+              "android-api-v2 (API 37.0, Integration 2.0.8)": "success",
+              "android-api-v2 (API 37.0, Integration 2.0.9)": "success",
+              "dependency-review": "success",
+              "history-secrets": "success",
+              "native-fold (29)": "success",
+              "native-fold (35)": "success",
+              "native-fold (36)": "success",
+              "native-fold (37.0)": "success",
+              "native-mechanics": "success",
+              "native-rail (35)": "success",
+              "native-rail (36)": "success",
+              "native-rail (37.0)": "success",
+              "release-needed": "success",
+              "safety-and-lint": "success",
+              "signed-upgrade (29, 5.4.12)": "success",
+              "signed-upgrade (37.0, 5.4.12)": "success",
+              "visual-smoke (29)": "success",
+              "visual-smoke (35)": "success",
+              "visual-smoke (36)": "success",
+              "visual-smoke (37.0)": "success"
+            },
+            "native_jobs": [
+              "native-fold (29)",
+              "native-fold (35)",
+              "native-fold (36)",
+              "native-fold (37.0)",
+              "native-mechanics",
+              "native-rail (35)",
+              "native-rail (36)",
+              "native-rail (37.0)"
+            ],
+            "run_id": 50671515650,
+            "unsigned_apk_sha256": "638f19551694634b6fd5b8dbf94cc2f580543a06aec9e92cb68a6a5967d144a2",
+            "workflow_id": 461651391
+          }
+          PINS
+          bash "$d/sample.sh"
+          jq -e --arg sha "$CANDIDATE_SHA" --argjson run "$CANDIDATE_RUN" --argjson workflow "$CANDIDATE_WORKFLOW" '
+            .id==$run and .workflow_id==$workflow and .head_sha==$sha and .status=="completed" and .conclusion=="success"
+          ' "$d/run.json" >/dev/null
+          jq -e --arg name "rak-release-unsigned-$CANDIDATE_RUN" --argjson id "$CANDIDATE_ARTIFACT" --arg digest "$CANDIDATE_ARCHIVE_DIGEST" '
+            [.artifacts[] | select(.name==$name and .id==$id and .digest==$digest and .expired==false)] | length==1
+          ' "$d/artifacts.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ARTIFACT/zip" > "$d/candidate.zip"
+          python3 -B "$d/verify.py" "$d/pins.json" "$d"
+      - name: Verify unsigned APK provenance before signing
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/rak-approved-evidence"
+          out="$RUNNER_TEMP/rak-build/release"
+          mkdir -p "$out"
+          python3 - "$d/candidate.zip" "$out" <<'EXTRACT'
+          from pathlib import Path
+          import sys, zipfile
+          expected={"candidate.apk","source-sha","SHA256SUMS","RAK-HA-v5.4.13-licenses.md","RAK-HA-v5.4.13-sbom.json"}
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.namelist()) == len(expected) and set(z.namelist()) == expected and z.testzip() is None
+              for name in expected:
+                  Path(sys.argv[2],name).write_bytes(z.read(name))
+          EXTRACT
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rak-build/release"
+          sha256sum --check SHA256SUMS
+          printf '%s  %s\n' "$CANDIDATE_APK_SHA256" candidate.apk | sha256sum --check
+          test "$(cat source-sha)" = "$CANDIDATE_SHA"
+          cp RAK-HA-v5.4.13-licenses.md RAK-HA-v5.4.13-sbom.json "$GITHUB_WORKSPACE/"
+          if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          fi
+
+          badging="$RUNNER_TEMP/rak-approved-unsigned-badging.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$RUNNER_TEMP/rak-build/release/candidate.apk" > "$badging"
+          grep -Eq "^package: name='ru\.rak\.ha' versionCode='153' versionName='5\.4\.13'( |$)" "$badging"
+      - name: Sign release APK with permanent key
+        env:
+          SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ks="$(mktemp "$RUNNER_TEMP/rak.XXXXXX.p12")"
+          trap 'rm -f "$ks"' EXIT
+          export SIGNING_PW="${SIGNING_SECRET%%:*}"
+          printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
+          unset SIGNING_SECRET
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.13.apk "$RUNNER_TEMP/rak-aligned.apk"
+          unset SIGNING_PW
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.13.apk | tee "$RUNNER_TEMP/rak-cert.txt"
+          grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
+      - name: Recheck exact provenance and publish stable once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/rak-approved-evidence"
+          out="$RUNNER_TEMP/rak-v5.4.13-verified"
+          mkdir -p "$out"
+          cp RAK-HA-v5.4.13{.apk,-licenses.md,-sbom.json} "$out/"
+          (
+            cd "$out"
+            "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging RAK-HA-v5.4.13.apk > aapt.txt
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.13.apk > apksigner.txt
+            sha256sum RAK-HA-v5.4.13.apk RAK-HA-v5.4.13-licenses.md RAK-HA-v5.4.13-sbom.json > RAK-HA-v5.4.13-SHA256SUMS
+          )
+          bash "$d/sample.sh"
+          python3 -B "$d/verify.py" "$d/pins.json" "$d" --signed-output "$out"
+          if git ls-remote --exit-code --tags origin refs/tags/v5.4.13 >/dev/null; then
+            echo 'Release tag already exists; refusing reuse' >&2
+            exit 1
+          else
+            test "$?" -eq 2
+          fi
+          gh release create v5.4.13 "$out/RAK-HA-v5.4.13.apk" "$out/RAK-HA-v5.4.13-licenses.md" "$out/RAK-HA-v5.4.13-sbom.json" "$out/RAK-HA-v5.4.13-SHA256SUMS" --repo "$GITHUB_REPOSITORY" --title 'RAK HA v5.4.13' --notes-file docs/RELEASE_5.4.13.md --target "$CANDIDATE_SHA" --latest=true
