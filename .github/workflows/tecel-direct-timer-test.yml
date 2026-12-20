@@ -23,6 +23,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/rak-timer"
-          javac -d "$RUNNER_TEMP/rak-timer" app/src/main/java/ru/rak/ha/{VehicleSafety,AutostartState,AutostartLayout}.java tests/{TecelDirectTimerChecks,AutostartChecks}.java
+          javac -d "$RUNNER_TEMP/rak-timer" app/src/main/java/ru/rak/ha/{VehicleSafety,AutostartState,AutostartLayout,HaVehicleRefresh,HaVehicleLink}.java tests/{TecelDirectTimerChecks,AutostartChecks,TecelRecoveryChecks}.java
           java -cp "$RUNNER_TEMP/rak-timer" ru.rak.ha.AutostartChecks
           java -cp "$RUNNER_TEMP/rak-timer" ru.rak.ha.TecelDirectTimerChecks
+      - name: Cold HA read retry
+        if: always()
+        run: java -cp "$RUNNER_TEMP/rak-timer" ru.rak.ha.TecelRecoveryChecks refresh
+      - name: HA Start presentation freshness
+        if: always()
+        run: java -cp "$RUNNER_TEMP/rak-timer" ru.rak.ha.TecelRecoveryChecks start
