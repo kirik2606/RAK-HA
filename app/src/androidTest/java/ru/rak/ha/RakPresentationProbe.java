@@ -487,7 +487,7 @@ final class RakPresentationProbe {
                             require(c.pendingAction!=null&&WidgetCommand.appCommand.get(),"command waiting lock");
                             require(!a.getSharedPreferences("command_feedback",0).contains("profile"),"no persistent command feedback");
                             require(!c.usableCommand(2)&&!c.usableCommand(0),"both command groups locked");
-                            LinearLayout buttons=(LinearLayout)c.actions.getChildAt(0);
+                            LinearLayout buttons=c.primaryActionRow;
                             require(buttons.getChildCount()==2&&!buttons.getChildAt(0).isEnabled()&&!buttons.getChildAt(1).isEnabled(),"both actual buttons disabled");
                             job.baseline=baseline;job.mayHaveExecuted=true;job.status=changes?"sent":"unknown";
                             c.rakCommandFinished(job,RakApiVehicle.result(new JSONObject().put("status",job.status)));c.render();

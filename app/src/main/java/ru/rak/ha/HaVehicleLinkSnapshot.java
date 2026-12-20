@@ -5,6 +5,7 @@ import org.json.JSONObject;
 /** Extract only provider-scoped HA evidence already on the dashboard wire. */
 final class HaVehicleLinkSnapshot {
     private static final String[] CORE={"ignition","engine_running","rpm","speed","battery_voltage"};
+    private static final String[] DOORS={"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk"};
     private static final String[] NATIVE_ROWS={"engine_running","fuel_percent","remote_start_session","remote_start_phase"};
 
     private HaVehicleLinkSnapshot(){}
@@ -28,29 +29,42 @@ final class HaVehicleLinkSnapshot {
     }
 
     static long currentField(JSONObject fields,String key,long now){
+        long at=observedField(fields,key,now);
+        return HaVehicleLink.currentStamp(at,now)?at:0;
+    }
+
+    /** Preserve the original timestamp for display, even when it is old. */
+    private static long observedField(JSONObject fields,String key,long now){
         JSONObject row=fields==null?null:fields.optJSONObject(key);
         if(row==null||row.optBoolean("last_known",false))return 0;
         String value=RakApiVehicle.value(key,row);
         if("unknown".equals(value))return 0;
         if(("rpm".equals(key)||"speed".equals(key)||"battery_voltage".equals(key))&&VehicleSafety.rpm(value)<0)return 0;
         long receipt=VehicleSafety.observedMillis(RakApiVehicle.observed(row));
-        if(!HaVehicleLink.currentStamp(receipt,now))return 0;
+        if(receipt<=0||receipt>now)return 0;
         Object in=row.opt("vehicle_measured_at");
         if(in==null||in==JSONObject.NULL)return receipt;
         if(!(in instanceof String))return 0;
         long measured=VehicleSafety.observedMillis(RakApiVehicle.measured(row));
-        return measured<=receipt&&HaVehicleLink.currentStamp(measured,now)?measured:0;
+        return measured>0&&measured<=receipt?measured:0;
     }
 
     static HaVehicleLink.Snapshot read(JSONObject caps,JSONObject fields,long now){
         if(!nativeSource(caps,fields)||fields==null)return new HaVehicleLink.Snapshot(false,0,0);
-        long coreAt=0;
-        for(String key:CORE)coreAt=Math.max(coreAt,currentField(fields,key,now));
+        long coreAt=0,latestAt=0;
+        for(String key:CORE){
+            long at=observedField(fields,key,now);
+            latestAt=Math.max(latestAt,at);
+            if(HaVehicleLink.currentStamp(at,now))coreAt=Math.max(coreAt,at);
+        }
+        // A newly reported door is real data for that door, not a way to
+        // change refresh admission (coreAt), infer engine state or grant a command.
+        for(String key:DOORS)latestAt=Math.max(latestAt,observedField(fields,key,now));
         // A sleeping Tecel session can be closed while its scoped vehicle
         // observations are current. Connection=on is never proof by itself.
         boolean independent=caps!=null&&RakApiVehicle.available(caps,"tecel_session_independent");
         long offlineAt=!independent&&"off".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection")))?
             currentField(fields,"connection",now):0;
-        return new HaVehicleLink.Snapshot(true,coreAt,offlineAt);
+        return new HaVehicleLink.Snapshot(true,coreAt,latestAt,offlineAt);
     }
 }
