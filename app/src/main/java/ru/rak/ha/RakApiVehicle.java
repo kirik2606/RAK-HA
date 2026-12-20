@@ -287,6 +287,12 @@ final class RakApiVehicle {
         JSONObject found=null;for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&key.equals(row.opt("id"))){if(found!=null)return false;found=row;}}
         return found!=null&&found.opt("available") instanceof Boolean&&(!requireAvailable||available(caps,"commands_available")&&Boolean.TRUE.equals(found.opt("available")));
     }
+    /** Only explicit parking-search commands on the bound, session-independent Tecel adapter. */
+    static boolean haParkingWithoutVehicleSession(JSONObject caps,String key){
+        return caps!=null&&("search_on".equals(key)||"search_off".equals(key))
+            &&available(caps,"tecel_session_independent")&&available(caps,"vehicle_data_available")
+            &&additionalCatalog(caps,key,true);
+    }
     static String action(String key) {
         if(extraAction(key))return key;
         switch (key) {

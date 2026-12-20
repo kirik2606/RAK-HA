@@ -1625,7 +1625,59 @@
         "version": "2.0.10",
         "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
       },
-      "backward_compatibility": "Existing HTTPS v2 capabilities and commands unchanged; additional audited Gateway/Car pairing only."
+      "backward_compatibility": "Existing HTTPS v2 capabilities and commands unchanged; additional audited Gateway/Car pairing only.",
+      "apk_revision": "1f02494a341f7587a424ebe2fce0d6d70537cc6c"
+    },
+    "5.4.13": {
+      "version_code": 153,
+      "channel": "stable",
+      "previous_apk": "5.4.12",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        },
+        {
+          "version": "2.0.10",
+          "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        },
+        {
+          "version": "2.0.7",
+          "revision": "410d41a2618b6f725a0e8c7732fc108dc8cadfb1",
+          "verification": "Pinned paired Car source for the Gateway 2.0.10 end-to-end protocol matrix."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.10",
+        "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+      },
+      "backward_compatibility": "Android presentation, form recovery, and eligibility display for explicit Tecel parking actions only. Same HTTPS v2 capabilities and server pins; existing authorization, Start/Stop safety checks and command transport are unchanged."
     }
   }
 }
