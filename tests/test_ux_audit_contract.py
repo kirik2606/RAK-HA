@@ -36,6 +36,13 @@ class AndroidUxAuditContract(unittest.TestCase):
         self.assertIn("append(ss.isEmpty()&&ready)", cloud)
         self.assertIn("AppPalette.statusSurface(MainActivity.PANEL,MainActivity.ACCENT,12)", cloud)
 
+    def test_state_only_ha_cycle_has_one_complete_ui_projection(self):
+        dashboard = source("RakDashboard")
+        self.assertIn("if(stateAllowed)post(caps,state,locationAllowed?cachedLocation:new JSONObject(),"
+                      "stateReply,s.external(),!locationAllowed);", dashboard)
+        self.assertIn("if(!stateAllowed||locationAllowed)post(caps,state,location,stateReply,s.external(),true);",
+                      dashboard)
+
     def test_stale_widget_tap_during_read_explains_and_never_retries(self):
         widget = source("WidgetActionActivity")
         self.assertIn("if(reading()){readBusy();return;}", widget)

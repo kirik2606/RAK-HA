@@ -138,7 +138,7 @@ final class RakDashboard implements AutoCloseable {
                         boolean locationAllowed=RakApiVehicle.available(caps,"location_available");
                         JSONObject stateReply=stateAllowed?(RakSensorCatalog.enabled(caps)?s.stateExtended():s.state()):new JSONObject();
                         JSONObject state=stateAllowed?RakApiVehicle.fields(stateReply):new JSONObject();
-                        if(stateAllowed)post(caps,state,locationAllowed?cachedLocation:new JSONObject(),stateReply,s.external(),false);
+                        if(stateAllowed)post(caps,state,locationAllowed?cachedLocation:new JSONObject(),stateReply,s.external(),!locationAllowed);
                         if(refreshProviderAfterSnapshot(s,caps,state,stateAllowed))requests++;
                         // In the bounded command window prioritize vehicle state, not GPS.
                         // Continue checking authorization each cycle, and keep the normal request cap.
@@ -168,7 +168,8 @@ final class RakDashboard implements AutoCloseable {
                                 JSONObject diagnostic=RakTelemetrySummary.of(caps,state,location,stateReply);
                                 String signature=diagnostic.toString();if(!signature.equals(lastDiagnostic)){s.telemetryDiagnostic(diagnostic);lastDiagnostic=signature;}
                             }catch(org.json.JSONException|IllegalArgumentException ignored){lastDiagnostic="";}
-                            post(caps,state,location,stateReply,s.external(),true);
+                            // With no location permission the primary snapshot was already complete.
+                            if(!stateAllowed||locationAllowed)post(caps,state,location,stateReply,s.external(),true);
                         }
                         if(!locationAllowed)cachedLocation=new JSONObject();
                         for(int n=0;n<(fast()?6:20)&&current()&&!refresh.get();n++)Thread.sleep(250);

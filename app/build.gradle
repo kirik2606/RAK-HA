@@ -4,7 +4,7 @@ android {
  testBuildType upgradeTest ? 'release' : 'debug'
  namespace 'ru.rak.ha'
  compileSdk 37
- defaultConfig { applicationId 'ru.rak.ha'; minSdk 29; targetSdk 37; versionCode 151; versionName '5.4.11'; testInstrumentationRunner (upgradeTest ? 'ru.rak.ha.RakUpgradeProbe' : 'ru.rak.ha.RakApiProbe') }
+ defaultConfig { applicationId 'ru.rak.ha'; minSdk 29; targetSdk 37; versionCode 152; versionName '5.4.12'; testInstrumentationRunner (upgradeTest ? 'ru.rak.ha.RakUpgradeProbe' : 'ru.rak.ha.RakApiProbe') }
  buildTypes { release { minifyEnabled false } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }

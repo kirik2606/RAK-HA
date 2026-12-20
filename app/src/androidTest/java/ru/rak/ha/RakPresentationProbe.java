@@ -156,6 +156,26 @@ final class RakPresentationProbe {
         require(CloudScreen.oldSpeed(c.obj("last_updated","2020-01-01T00:00:00Z"),System.currentTimeMillis()),"old speed is not fresh");
         require(VehicleProfiles.remove(p,id)&&original.equals(VehicleProfiles.active(p)),"restore fixture profile");require(!p.contains(customPref)&&!p.contains(precision),"calculated sensor and precision removed with profile");VehicleProfiles.clearProfileCaches(a,id);
     }
+    private static void pandoraSpeedClock(MainActivity a)throws Exception {
+        SharedPreferences p=a.prefs;String profile=java.util.UUID.randomUUID().toString();
+        require(VehicleProfiles.swap(p,profile,"Synthetic Pandora speed","pandora"),"isolated Pandora profile");
+        try {
+            CloudScreen c=new CloudScreen(a);c.selected="123";
+            String key=c.tecelId("sensor","123","speed");long now=System.currentTimeMillis()/1000;
+            PandoraStreamState stream=new PandoraStreamState(c.obj("type","alarm","id",123));
+            stream.seed(c.obj("speed",0,"state_utc",now-180),null);
+            c.externalSnapshot(stream.vehicle());
+            require(CloudScreen.oldSpeed(c.displayState(key),now*1000),"old speed sample is stale");
+            stream.seed(c.obj("cabin_temp",20,"state_utc",now),null);
+            c.externalSnapshot(stream.vehicle());
+            require(CloudScreen.oldSpeed(c.displayState(key),now*1000),"other fields do not refresh speed");
+            stream.seed(c.obj("speed",0,"state_utc",now),null);
+            c.externalSnapshot(stream.vehicle());
+            require(java.time.Instant.ofEpochSecond(now).toString().equals(c.displayState(key).getString("last_updated")),
+                    "equal speed with its own new measurement retains the new timestamp");
+        } finally {VehicleProfiles.remove(p,profile);VehicleProfiles.clearProfileCaches(a,profile);}
+    }
+
     private static Check newVehicleChoices(MainActivity a)throws Exception {
         SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p),before=VehicleProfiles.token(p),cipher=p.getString("rak_pair_cipher","");
         int count=VehicleProfiles.ids(p).size();
@@ -597,7 +617,7 @@ final class RakPresentationProbe {
                 SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);
                 require(cache.getString("cmd_autolaunch_on","").isEmpty(),"widget command cleared on downgrade");
                 require(cache.getString("speed","").isEmpty(),"widget telemetry cleared on downgrade");
-                if(!restricted){lastKnownDirect(a);finishProfileChecks.set(newVehicleChoices(a));}
+                if(!restricted){lastKnownDirect(a);pandoraSpeedClock(a);finishProfileChecks.set(newVehicleChoices(a));}
             });
             if(!restricted){
                 long waitUntil=SystemClock.elapsedRealtime()+15000;
