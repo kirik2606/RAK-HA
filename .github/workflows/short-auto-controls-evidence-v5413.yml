@@ -1,0 +1,92 @@
+name: Short Auto controls comparison on exact 5.4.12 and 5.4.13 builds (no publication)
+on:
+  push:
+    branches: ['audit/short-auto-controls-v5413']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare-controls:
+    if: github.repository == 'kirik2606/RAK-HA'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        bundle: [stable, rail, combined]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Fetch and verify exact already-built APK without changing it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ matrix.bundle }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 19ed691419cb66af4f3fea4ebe6dfb940697a7ff
+          git diff --exit-code HEAD^ HEAD -- app/src/main app/build.gradle build.gradle
+          out="$RUNNER_TEMP/rak-short-control"
+          mkdir -p "$out"
+          case "$BUNDLE" in
+            stable)
+              test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v5.4.12" --jq .object.sha)" = 1f02494a341f7587a424ebe2fce0d6d70537cc6c
+              curl -fLsS --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/v5.4.12/RAK-HA-v5.4.12.apk" -o "$out/app.apk"
+              printf '%s  %s\n' cc770309579cfa523a8ce2bfb0dbcdcfc751a1a68c55c42dfdba5714df0d9f53 "$out/app.apk" | sha256sum --check
+              exit 0 ;;
+            rail)
+              artifact=17379489437
+              run=50661755530
+              source=73e45afc541c03d4be33986f4ef6a0676543a0e4
+              digest=0e5bae4eeafa75ed3ee3c55d466e45de6954c1c7a3b510dbfae7b0a898124569 ;;
+            combined)
+              artifact=17381273054
+              run=50664306758
+              source=19ed691419cb66af4f3fea4ebe6dfb940697a7ff
+              digest=643f8b7e0f6e20246e57f91992e927437cc429c55301c405af5c87e7c42af545 ;;
+            *) exit 2 ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" |
+            jq -e --arg sha "$source" --arg digest "sha256:$digest" --argjson run "$run" '.workflow_run.id==$run and .workflow_run.head_sha==$sha and .digest==$digest and .expired==false'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$out/fixture.zip"
+          printf '%s  %s\n' "$digest" "$out/fixture.zip" | sha256sum --check
+          unzip -p "$out/fixture.zip" app-debug.apk > "$out/app.apk"
+          unzip -p "$out/fixture.zip" SHA256SUMS > "$out/SHA256SUMS"
+          actual="$(sha256sum "$out/app.apk" | cut -d' ' -f1)"
+          grep -Fx "$actual  app-debug.apk" "$out/SHA256SUMS"
+          if unzip -Z1 "$out/fixture.zip" | grep -Fxq source-sha; then
+            test "$(unzip -p "$out/fixture.zip" source-sha)" = "$source"
+          fi
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: bash tests/prepare_android_emulator.sh 36 google_apis
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash tests/check_emulator_ready.sh 36
+            adb shell svc wifi disable
+            adb shell svc data disable
+            adb install --no-incremental "$RUNNER_TEMP/rak-short-control/app.apk"
+            python3 -B tests/audit_short_auto_controls.py "$RUNNER_TEMP/rak-short-evidence" "${{ matrix.bundle }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: synthetic-short-auto-controls-${{ matrix.bundle }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-short-evidence/
+          if-no-files-found: warn
+          retention-days: 5
