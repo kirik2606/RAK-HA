@@ -12,7 +12,30 @@ import org.json.JSONObject;
 final class RakCarReadProbe {
     final Instrumentation i; final Context c;
     static boolean modern(String server){return "2.0.7".equals(server)||"2.0.8".equals(server);}
-    void nativePhase(String provider,String stage)throws Exception{
+    // No credentials, connection metadata or payload contents: bounded lab evidence only.
+    private static String nativePhaseAge(JSONObject sample,long now,boolean measured){
+        long at=VehicleSafety.observedMillis(measured?RakApiVehicle.measured(sample):RakApiVehicle.observed(sample));
+        return at<=0?"missing":Long.toString(now-at);
+    }
+    private static String nativeQuality(JSONObject row){
+        String q=row==null?"missing":row.optString("quality","");
+        return java.util.Arrays.asList("valid","unverified","unknown","unavailable","missing").contains(q)?q:"other";
+    }
+    private static void nativePhaseEvidence(android.os.Bundle report,JSONObject fields,JSONObject caps,AutostartState view,long now){
+        JSONObject phase=fields.optJSONObject("remote_start_phase"),session=fields.optJSONObject("remote_start_session"),
+            engine=fields.optJSONObject("engine_running"),rpm=fields.optJSONObject("rpm");
+        String raw=RakApiVehicle.value("remote_start_phase",phase);
+        if(!java.util.Arrays.asList("on","off","starting","unknown").contains(raw))raw="other";
+        report.putString("native_lab_evidence","phase="+raw+"/"+nativeQuality(phase)+"/"+nativePhaseAge(phase,now,false)+"/"+nativePhaseAge(phase,now,true)
+            +" session="+RakApiVehicle.value("remote_start_session",session)+"/"+nativeQuality(session)+"/"+nativePhaseAge(session,now,false)+"/"+nativePhaseAge(session,now,true)
+            +" engine="+RakApiVehicle.value("engine_running",engine)+"/"+nativeQuality(engine)+"/"+nativePhaseAge(engine,now,false)+"/"+nativePhaseAge(engine,now,true)
+            +" rpm_age="+nativePhaseAge(rpm,now,false)+"/"+nativePhaseAge(rpm,now,true)
+            +" view="+view.phase+"/"+view.readiness+"/"+view.running+"/"+view.action(true)
+            +" independent="+RakApiVehicle.available(caps,"tecel_session_independent")
+            +" source_data="+RakApiVehicle.available(caps,"vehicle_data_available")
+            +" start_permitted="+RakApiVehicle.permittedCommand(caps,"start"));
+    }
+    void nativePhase(String provider,String stage,android.os.Bundle report)throws Exception{
         boolean tecel="prizrak".equals(provider);
         require(tecel||"zont".equals(provider),"explicit native provider");
         RakApiIdentity.Profile p="off".equals(stage)?RakApiProfiles.pending(c):RakApiProfiles.active(c);
@@ -25,15 +48,21 @@ final class RakCarReadProbe {
             long now=System.currentTimeMillis();
             require(RakApiVehicle.reportsAutostartPhase(fields),"typed provider phase received from live HA Gateway");
             AutostartState view=RakApiVehicle.autostart(fields,caps,now);
+            nativePhaseEvidence(report,fields,caps,view,now);
             boolean validStage="off".equals(stage)||"blocked".equals(stage)||"starting".equals(stage)||"on".equals(stage);
             if(validStage){
                 JSONObject phase=fields.getJSONObject("remote_start_phase"),canonical=fields.getJSONObject("remote_start_session");
                 require(!RakApiVehicle.observed(phase).isEmpty()
                     &&RakApiVehicle.observed(phase).equals(RakApiVehicle.observed(canonical)),"same scoped receipt from the gateway");
+                long receipt=VehicleSafety.observedMillis(RakApiVehicle.observed(phase));
+                require(receipt<=now&&now-receipt<=AutostartState.SAMPLE_MS,"fresh receipt on the emulator's clock");
                 require(view.connected,"usable authenticated data even for a sleeping Tecel device");
             }
             switch(stage){
-                case "off":require(view.phase==AutostartState.Phase.OFF&&view.action(true)==AutostartState.START,"known off permits decision, not a read-only command");
+                case "off":
+                    require(view.phase==AutostartState.Phase.OFF,"native OFF phase pairs with the observed canonical Boolean");
+                    require(Boolean.FALSE.equals(view.running),"independently observed engine is stopped");
+                    require(view.action(true)==AutostartState.START,"known off permits decision, not a read-only command");
                     break;
                 case "blocked":require(view.phase==AutostartState.Phase.OFF&&view.readiness==AutostartState.Readiness.BLOCKED
                     &&view.action(true)==AutostartState.NONE,"provider explicitly blocked Start");
@@ -49,7 +78,7 @@ final class RakCarReadProbe {
                     else require(view.minutes==null&&view.seconds!=null&&view.seconds>=480&&view.seconds<=520
                         &&RakApiVehicle.autostartExtend(fields,caps,now),"ZONT exact absolute deadline allowed for eligibility");
                     break;
-                case "stale":case "conflict":require(view.phase==AutostartState.Phase.UNKNOWN&&view.action(true)==AutostartState.NONE
+                case "stale":case "conflict":case "future":require(view.phase==AutostartState.Phase.UNKNOWN&&view.action(true)==AutostartState.NONE
                     &&view.seconds==null&&view.minutes==null,"no state/control authority from stale or disagreeing sample");
                     break;
                 default:throw new AssertionError("Unknown fixture stage");

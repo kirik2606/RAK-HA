@@ -44,6 +44,10 @@ def run(mode, **args):
         if line.startswith("INSTRUMENTATION_RESULT: ") and "=" in line:
             key, value = line[len("INSTRUMENTATION_RESULT: "):].split("=", 1)
             fields[key] = value
+    if mode == "native_phase_state":
+        evidence = fields.get("native_lab_evidence", "unavailable")
+        assert len(evidence) < 400 and all(c.isascii() and (c.isalnum() or c in " _=/-") for c in evidence)
+        print(f"Native phase lab {args['provider']}/{args['phase_stage']}: {evidence}", flush=True)
     assert response.returncode == 0 and fields.get("probe") == "PASS", (
         "Android probe failed: " + mode + " " + fields.get("probe", "no result"))
     assert "INSTRUMENTATION_CODE: -1" in response.stdout
@@ -189,8 +193,20 @@ def exercise_native_phase(admin, counts, provider):
     assert submit(admin, phone, {"permissions": ["vehicle_read"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
 
     def snapshot(stage, requested):
+        # A newly read provider sample is already a few seconds old when both clocks
+        # and transports see it. Use both actual lab clocks, not host-now (which can
+        # still be future-dated in the emulator). Keep a narrow bounded setup clock skew.
+        guest_raw = subprocess.check_output(["adb", "shell", "date", "+%s"], text=True, timeout=15).strip()
+        guest_now = datetime.fromtimestamp(int(guest_raw), tz=timezone.utc)
         now = datetime.now(timezone.utc)
-        stamp = (now - timedelta(seconds=130 if stage == "stale" else 0)).isoformat()
+        skew = (now - guest_now).total_seconds()
+        assert abs(skew) <= 15, f"Disposable HA/Android clock skew {skew:.1f}s"
+        print(f"Native lab {provider}/{stage} host minus emulator ~{skew:.1f}s", flush=True)
+        if stage == "future":
+            sample_at = max(now, guest_now) + timedelta(seconds=30)
+        else:
+            sample_at = min(now, guest_now) - timedelta(seconds=130 if stage == "stale" else 3)
+        stamp = sample_at.isoformat()
         if tecel is not None:
             raw = {"off": "EnabledNormalStop", "starting": "EnabledStarting", "on": "EnabledStarted"}[requested]
             assert tecel.observe(raw, now, now, time.monotonic()), "Exact Car rejected a current native Tecel sample"
@@ -240,6 +256,7 @@ def exercise_native_phase(admin, counts, provider):
     snapshot("on", "on")
     snapshot("conflict", "on")
     snapshot("stale", "on")
+    snapshot("future", "on")
     assert_press_counts(counts, "native_phase_" + provider)
 
 
