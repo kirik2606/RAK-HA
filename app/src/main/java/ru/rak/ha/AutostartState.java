@@ -77,6 +77,37 @@ final class AutostartState {
  AutostartState withSeconds(Integer projected){
   return new AutostartState(ignition,running,active,neutral,phase,readiness,connected,sessionReported,projected,minutes);
  }
+ /** Explicit Tecel phase, scoped by the caller to one authenticated subscription and vehicle. */
+ static final class TecelObservation {
+  private Phase phase=Phase.UNKNOWN;
+  private boolean reported;
+  private long received,exchange;
+  void observe(Object raw,long elapsed,long deviceExchange,long wall){
+   reported=true;
+   if(elapsed<=0||elapsed<received)return;
+   // Ignore ordered old snapshots; an unstamped repeat cannot prolong a live state.
+   if(deviceExchange>0&&(!recent(deviceExchange,wall,SAMPLE_MS)||deviceExchange<exchange))return;
+   Phase next=tecelPhase(raw);
+   if(received>0&&next==phase&&deviceExchange<=exchange)return;
+   phase=next;received=elapsed;
+   if(deviceExchange>0)exchange=deviceExchange;
+  }
+  static Phase tecelPhase(Object raw){
+   if("EnabledNormalStop".equals(raw))return Phase.OFF;
+   if("EnabledStarting".equals(raw))return Phase.STARTING;
+   if("EnabledStarted".equals(raw))return Phase.ON;
+   return Phase.UNKNOWN;
+  }
+  AutostartState state(Boolean ignition,Boolean running,boolean connected,long elapsed){
+   Phase live=connected&&received>0&&elapsed>=received&&elapsed-received<SAMPLE_MS?phase:Phase.UNKNOWN;
+   Boolean active=live==Phase.ON?Boolean.TRUE:live==Phase.OFF?Boolean.FALSE:null;
+   Readiness readiness=reported&&live==Phase.UNKNOWN?Readiness.UNKNOWN:Readiness.LEGACY;
+   return new AutostartState(ignition,running,active,null,live,readiness,connected,reported,null,null);
+  }
+  boolean confirms(Phase target,long attempted,long elapsed){
+   return received>attempted&&elapsed>=received&&elapsed-received<SAMPLE_MS&&phase==target;
+  }
+ }
  /** A received HA sample can corroborate once; a clock change or reread alone cannot restart it. */
  static final class DisplayClock {
   String sample="";

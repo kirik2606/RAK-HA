@@ -17,8 +17,10 @@ legacy_workflow = (root / ".github/workflows/build.yml").read_text()
 is_telemetry_review = version == "5.4.5-rc.1"
 review_workflow = (root / ".github/workflows/telemetry-review.yml").read_text() if is_telemetry_review else ""
 is_telemetry_stable = version == "5.4.5"
-is_autostart_stable = version == "5.4.6"
-autostart_stable_workflow = (root / ".github/workflows/autostart-stable.yml").read_text() if is_autostart_stable else ""
+is_tecel_autostart_stable = version == "5.4.7"
+is_autostart_stable = version in {"5.4.6", "5.4.7"}
+autostart_workflow_name = "tecel-autostart-stable.yml" if is_tecel_autostart_stable else "autostart-stable.yml"
+autostart_stable_workflow = (root / ".github/workflows" / autostart_workflow_name).read_text() if is_autostart_stable else ""
 telemetry_stable_workflow = (root / ".github/workflows/telemetry-stable.yml").read_text() if is_telemetry_stable else ""
 workflow = legacy_workflow + review_workflow + telemetry_stable_workflow + autostart_stable_workflow
 if is_telemetry_review:
@@ -417,10 +419,15 @@ elif is_autostart_stable:
     assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix, "Autostart CI matrix differs from COMPATIBILITY.json"
     assert {row["version"] for row in current["integration"]} == {"2.0.6", "2.0.7"}
     assert {row["version"] for row in current["rak_car"]} == {"2.0.4", "2.0.5"}
-    assert "previous: ['5.4.5', '5.4.6-rc.1']" in autostart_stable_workflow
+    if is_tecel_autostart_stable:
+        assert "previous: ['5.4.6']" in autostart_stable_workflow
+        assert "git/ref/heads/feature/verified-tecel-autostart-v547" in autostart_stable_workflow
+        assert "git/ref/heads/rc/5.4.7" in autostart_stable_workflow
+    else:
+        assert "previous: ['5.4.5', '5.4.6-rc.1']" in autostart_stable_workflow
+        assert "git/ref/heads/feature/verified-autostart-v546" in autostart_stable_workflow
     assert "tests/ci_upgrade_plan.py stage" in autostart_stable_workflow
-    assert "refs/heads/rc/5.4.6' && github.event_name" in autostart_stable_workflow
-    assert "git/ref/heads/feature/verified-autostart-v546" in autostart_stable_workflow
+    assert f"refs/heads/rc/{version}' && github.event_name" in autostart_stable_workflow
 else:
     assert candidate_matrix == []
     assert "Integration 2.0.5 Stable" in workflow

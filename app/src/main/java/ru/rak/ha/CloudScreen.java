@@ -37,6 +37,7 @@ final class CloudScreen {
  final LinkedHashMap<String,JSONObject> devices=new LinkedHashMap<>(), entities=new LinkedHashMap<>(), states=new LinkedHashMap<>();
  final HashMap<Integer,String> requests=new HashMap<>();
  RakDashboard rakLive; RakCommandJob rakCommand; JSONObject rakCaps=new JSONObject(); TecelClient tecel;ExternalCloudSession external;final TecelClient.AuthCache tecelAuth=TecelClient.SHARED_AUTH;final HashMap<String,JSONObject> tecelRaw=new HashMap<>();final HashMap<String,Long> tecelSeen=new HashMap<>();final HashMap<String,HashMap<String,Long>> tecelFields=new HashMap<>();String freshnessSignature="";long tecelClock;int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,tecelRateLimited;
+ final HashMap<String,AutostartState.TecelObservation> tecelAutostart=new HashMap<>();
  LinkStatus.InitialObservation initialTecel;String initialTecelDevice="";Runnable initialTecelRetry,initialTecelDeadline;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute; boolean routeMonitorRegistered; ConnectivityManager.NetworkCallback routeCallback;
  JSONObject rakAutostartFields=new JSONObject();final AutostartState.DisplayClock haAutostartClock=new AutostartState.DisplayClock();
@@ -48,7 +49,7 @@ final class CloudScreen {
   if(!attached||!active||!a.resumed)return;
   boolean before=extendWasEnabled;
   renderAutostart(autostartStatus());
-  if(before!=extendWasEnabled)queue();
+  if(before!=extendWasEnabled||!a.demo()&&OnlineSettings.direct(p)&&independentTecel()&&animatedEngine!=engineCommand())queue();
  }
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature="";int animatedEngine=-2,animatedGuard=-2; 
  static final long RESUME_COVER_IDLE_MS=30000;
@@ -109,6 +110,15 @@ final class CloudScreen {
  void clearAction(){PendingAction old=pendingAction;pendingAction=null;if(old!=null){finishWaitingVisual(old.key);if(rakCommand==null)WidgetCommand.appCommand.set(false);stopBurst();}if(old!=null&&old.session==gen&&old.request>=0&&"command".equals(requests.get(old.request)))requests.remove(old.request);ui.removeCallbacks(actionTimeout);queue();}
  void endAction(boolean success,String title,String detail){if(pendingAction==null)return;long remaining=pendingAction.deadline-SystemClock.elapsedRealtime();clearAction();if(success&&independentTecel()&&rakLive!=null&&remaining>0)rakLive.fastReadFor(remaining);if(active&&a.resumed&&!a.gate.locked)a.banner(title,detail,success);}
  void checkAction(){PendingAction action=pendingAction;if(action!=null&&SystemClock.elapsedRealtime()>=action.deadline){actionTimeout.run();return;}if(action==null||ExtraVehicleActions.known(action.key)||action.session!=gen||!action.device.equals(selected)||!ready||!action.directManualSession&&!action.rakManualSession&&!"on".equals(stateOf("binary_sensor","connection")))return;
+  if(action.directManualSession&&action.key.startsWith("autolaunch_")){
+   AutostartState.TecelObservation observation=tecelAutostart.get(action.device);
+   if(observation!=null){
+    AutostartState.Phase target="autolaunch_on".equals(action.key)?AutostartState.Phase.ON:AutostartState.Phase.OFF;
+    if(action.accepted&&sourceReady()&&observation.confirms(target,action.started,SystemClock.elapsedRealtime()))
+     endAction(true,"Состояние изменилось",(target==AutostartState.Phase.ON?"Автозапуск активен":"Автозапуск выключен")+" · по показаниям Tecel");
+    return; // once Tecel reports a session, engine evidence alone cannot confirm it
+   }
+  }
   String entity=(!OnlineSettings.direct(p)||independentTecel())&&action.key.startsWith("autolaunch_")?confirmationEntity(action.key):action.entity;
   String evidence=action.key.startsWith("guard_")?"guard":entity.endsWith("_remote_start")?"remote_start":entity.endsWith("_engine_running")?"engine_running":"rpm";
   if(OnlineSettings.direct(p)&&!fieldFresh(evidence))return;
@@ -310,7 +320,7 @@ final class CloudScreen {
   if(activeNetwork()!=null)connect();
  }
  void close(){pause();}
- void disconnect(String m){rakOptionalRecovering=false;rakAutostartFields=new JSONObject();haAutostartClock.clear();ui.removeCallbacks(autostartTick);clearInitialTecel();closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}if(external!=null){external.close();external=null;}ready=false;requests.clear();message=m;queue();}
+ void disconnect(String m){rakOptionalRecovering=false;rakAutostartFields=new JSONObject();haAutostartClock.clear();ui.removeCallbacks(autostartTick);clearInitialTecel();closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;tecelAutostart.clear();refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}if(external!=null){external.close();external=null;}ready=false;requests.clear();message=m;queue();}
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));if((type&InputType.TYPE_MASK_VARIATION)==InputType.TYPE_TEXT_VARIATION_PASSWORD){SecretField entry=SecretField.themed(a,hint,false);entry.input.setText(value);a.root.addView(entry);return entry.input;}EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  final RakPairingScreen pairing=new RakPairingScreen(this);
  final RakScenarioScreen scenarios=new RakScenarioScreen(this);
@@ -464,6 +474,7 @@ final class CloudScreen {
      Object raw=TecelModel.raw(full,m[1]);fields.put(m[0],now);
      tecelState("binary_sensor",device,m[0],TecelModel.binary(m[0],raw instanceof String?(String)raw:""),"",stamp);
     }
+    observeTecelAutostart(device,patch,now,System.currentTimeMillis());
     updateTecelExtras(device,full,patch,fields,now);
     if(device.equals(selected)){last=System.currentTimeMillis();serviceOdometer();syncDisplay();checkAction();if(!directStartupPending()||patch.has("connection_state"))finishManual(true,null);}queue();
    }catch(Exception e){failed("Неподдерживаемые данные Tecel");}}
@@ -510,13 +521,25 @@ final class CloudScreen {
   String rev=a.demo()||LinkStatus.observationRecent(rpmAt,elapsed)?stateOf("sensor","rpm"):"";
   Boolean explicit=!a.demo()&&LinkStatus.observationRecent(physicalAt,elapsed)?AutostartState.flag(stateOf("binary_sensor","engine_running")):null;
   Boolean running=AutostartState.physical(explicit,physicalAt,rev,rpmAt);
-  Boolean remote=a.demo()?running:null;
-  return new AutostartState(ignition,running,remote,null,AutostartState.phase(remote,false),AutostartState.Readiness.LEGACY,
-    ready&&(a.demo()||sourceReady()),a.demo(),null,null);
+  if(!a.demo())return tecelAutostartState(ignition,running,ready&&sourceReady(),elapsed);
+  return new AutostartState(ignition,running,running,null,AutostartState.phase(running,false),AutostartState.Readiness.LEGACY,
+    ready,true,null,null);
+ }
+ void observeTecelAutostart(String device,JSONObject patch,long elapsed,long wall){
+  if(!patch.has("autolaunch"))return;
+  long exchange=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));
+  tecelAutostart.computeIfAbsent(device,k->new AutostartState.TecelObservation())
+    .observe(TecelModel.raw(patch,"autolaunch"),elapsed,exchange,wall);
+ }
+ AutostartState tecelAutostartState(Boolean ignition,Boolean running,boolean connected,long elapsed){
+  AutostartState.TecelObservation observation=tecelAutostart.get(selected);
+  return observation==null?new AutostartState(ignition,running,null,null,AutostartState.Phase.UNKNOWN,
+    AutostartState.Readiness.LEGACY,connected,false,null,null):observation.state(ignition,running,connected,elapsed);
  }
  int engineCommand(){
   if(!ready)return -1;
   AutostartState state=autostartStatus();
+  if(!state.connected&&OnlineSettings.direct(p)&&independentTecel())return AutostartState.NONE;
   if(independentTecel())return state.action(OnlineSettings.direct(p)||RakApiVehicle.explicitManualAction(rakCaps,"start"));
   return state.action();
  }
@@ -734,11 +757,16 @@ final class CloudScreen {
    if(uid.endsWith("_"+key)||id.endsWith("_"+key)){JSONObject s=states.get(id);if(s==null)continue;if(found!=null)return "";found=s.optString("state","");}}
   return found==null?"":found;
  }
- void publishWidget(){if(VehicleProfiles.drafting(p)||a.demo()||!ready||selected.isEmpty()||last<=0)return;if(OnlineSettings.external(p)){if(external!=null)external.publishWidget();return;}String[] values=new String[VehicleWidgets.KEYS.length];Map<String,String> ids=new HashMap<>();for(int i=0;i<values.length;i++){String key=VehicleWidgets.KEYS[i],domain=i==8||i>=10?"sensor":"binary_sensor";if("sensor".equals(domain)){String entity=exactSensor(key);JSONObject s=states.get(entity);values[i]=OnlineSettings.direct(p)?stateOf(domain,key):s==null?"":s.optString("state","");if(!entity.isEmpty())ids.put(key,entity);continue;}values[i]=stateOf(domain,key);String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null){found="";break;}found=id;}}if(found!=null&&!found.isEmpty())ids.put(key,found);}SharedPreferences.Editor widgetCommands=a.getSharedPreferences(VehicleWidgets.CACHE,0).edit();for(String metric:new String[]{"battery_voltage","rpm","speed","temperature"})widgetCommands.putString("unit_"+metric,sensorUnit(metric));for(String key:KEYS){String id=command(key);widgetCommands.putString("cmd_"+key,id==null?"":OnlineSettings.direct(p)?id:"v1");}widgetCommands.putBoolean("tecel_session_independent",independentTecel()).putInt("autostart_action",engineCommand()).putLong("autostart_checked",last).apply();boolean direct=OnlineSettings.direct(p);String engine=null,remote=null;
+ void publishWidget(){if(VehicleProfiles.drafting(p)||a.demo()||!ready||selected.isEmpty()||last<=0)return;if(OnlineSettings.external(p)){if(external!=null)external.publishWidget();return;}String[] values=new String[VehicleWidgets.KEYS.length];Map<String,String> ids=new HashMap<>();for(int i=0;i<values.length;i++){String key=VehicleWidgets.KEYS[i],domain=i==8||i>=10?"sensor":"binary_sensor";if("sensor".equals(domain)){String entity=exactSensor(key);JSONObject s=states.get(entity);values[i]=OnlineSettings.direct(p)?stateOf(domain,key):s==null?"":s.optString("state","");if(!entity.isEmpty())ids.put(key,entity);continue;}values[i]=stateOf(domain,key);String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null){found="";break;}found=id;}}if(found!=null&&!found.isEmpty())ids.put(key,found);}SharedPreferences.Editor widgetCommands=a.getSharedPreferences(VehicleWidgets.CACHE,0).edit();for(String metric:new String[]{"battery_voltage","rpm","speed","temperature"})widgetCommands.putString("unit_"+metric,sensorUnit(metric));for(String key:KEYS){String id=command(key);widgetCommands.putString("cmd_"+key,id==null?"":OnlineSettings.direct(p)?id:"v1");}widgetCommands.putBoolean("tecel_session_independent",independentTecel()).putInt("autostart_action",widgetEngineCommand()).putLong("autostart_checked",last).apply();boolean direct=OnlineSettings.direct(p);String engine=null,remote=null;
  if(direct){if(independentTecel())engine=VehicleSafety.engineState(tecelEngineValue());}
  else{String control=haEngineField();remote="remote_start".equals(control)?stateOf("binary_sensor","remote_start"):"";
   Boolean physical=autostartStatus().running;engine=physical==null?"unknown":physical?"on":"off";}
  VehicleWidgets.publish(a,selected,values,metricStale(),last,ids,direct?criticalTimes():null,engine,remote);}
+ int widgetEngineCommand(){
+  int action=engineCommand();
+  // This direct widget execution path still accepts only Start. Do not display a dead Stop.
+  return action==AutostartState.STOP&&OnlineSettings.direct(p)&&independentTecel()?AutostartState.NONE:action;
+ }
  // Each field has its own display quality. The connection is the only global mute.
  boolean diagramFieldOld(String domain,String key,String value){
   if(metricStale()||!valid(value))return true;if(a.demo())return false;

@@ -193,6 +193,36 @@ final class RakOfflineVisualProbe {
         View shell=a.bannerHost.getChildAt(0);
         require(shell.getTop()>=a.bannerHost.getPaddingTop()&&shell.getBottom()<=a.bannerHost.getHeight()-a.bannerHost.getPaddingBottom());
     }
+    void tecelAutostartReadout(MainActivity a){
+        CloudScreen fixture=new CloudScreen(a);
+        fixture.selected="synthetic-tecel-selected";
+        long wall=System.currentTimeMillis(),elapsed=2000;
+        try{
+            fixture.observeTecelAutostart("synthetic-tecel-other",new org.json.JSONObject().put("autolaunch","EnabledStarted"),elapsed,wall);
+            fixture.observeTecelAutostart(fixture.selected,new org.json.JSONObject().put("rpm",1200),elapsed,wall);
+            AutostartState unknown=fixture.tecelAutostartState(true,true,true,elapsed);
+            require(unknown.phase==AutostartState.Phase.UNKNOWN&&unknown.action(true)==AutostartState.NONE);
+            fixture.observeTecelAutostart(fixture.selected,new org.json.JSONObject().put("autolaunch","EnabledNormalStop"),elapsed+1000,wall+1000);
+            AutostartState off=fixture.tecelAutostartState(false,false,true,elapsed+1000);
+            require(off.phase==AutostartState.Phase.OFF&&off.action(true)==AutostartState.START);
+            fixture.observeTecelAutostart(fixture.selected,new org.json.JSONObject().put("autolaunch","EnabledStarting"),elapsed+2000,wall+2000);
+            AutostartState starting=fixture.tecelAutostartState(true,false,true,elapsed+2000);
+            require(starting.phase==AutostartState.Phase.STARTING&&starting.action(true)==AutostartState.NONE);
+            a.cloud.renderAutostart(starting);
+            require(a.cloud.remoteStatus.getText().toString().toLowerCase(java.util.Locale.ROOT).contains("запускается"));
+            fixture.observeTecelAutostart(fixture.selected,new org.json.JSONObject().put("autolaunch","EnabledStarted"),elapsed+3000,wall+3000);
+            AutostartState started=fixture.tecelAutostartState(true,true,true,elapsed+3000);
+            require(started.phase==AutostartState.Phase.ON&&started.action(true)==AutostartState.STOP&&started.seconds==null&&started.minutes==null);
+            a.cloud.renderAutostart(started);
+            require(a.cloud.remoteStatus.getText().toString().toLowerCase(java.util.Locale.ROOT).contains("активен"));
+            require(a.cloud.engineStatus.getText().toString().toLowerCase(java.util.Locale.ROOT).contains("работает"));
+            fixture.observeTecelAutostart(fixture.selected,new org.json.JSONObject().put("autolaunch",org.json.JSONObject.NULL),elapsed+4000,wall+4000);
+            require(fixture.tecelAutostartState(false,false,true,elapsed+4000).action(true)==AutostartState.NONE);
+            fixture.disconnect("Synthetic disconnect");
+            require(fixture.tecelAutostartState(null,null,true,elapsed+4000).phase==AutostartState.Phase.UNKNOWN);
+        }catch(org.json.JSONException failure){throw new AssertionError(failure);}
+        finally{a.cloud.renderAutostart(a.cloud.autostartStatus());}
+    }
     void run(String theme)throws Exception{
         require(!RakApiProfiles.configured(SecureStorage.prefs(context))&&!OnlineSettings.saved(SecureStorage.prefs(context)));
         require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit());
@@ -247,6 +277,7 @@ final class RakOfflineVisualProbe {
             });
             instrumentation.waitForIdleSync();
             demoActions(a);
+            ui("direct-tecel-autostart-state",()->tecelAutostartReadout(a));
             ui("additional-button-editor",()->{
                 DemoSession.engine(false);DemoSession.load(a.cloud);a.cloud.render();
                 View editor=described(a.getWindow().getDecorView(),"Настройка кнопок управления");
