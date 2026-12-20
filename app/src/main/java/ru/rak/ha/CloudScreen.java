@@ -926,7 +926,7 @@ final class CloudScreen {
   boolean noData=!a.demo()&&!direct&&(ready&&!RakApiVehicle.available(rakCaps,"vehicle_data_available")
       ||"Нет доступа к данным автомобиля".equals(message));
   if(noData)link="Нет доступа к данным автомобиля";
-  boolean lanMissing=!a.demo()&&!direct&&!ready&&RakLanPermission.missing(a);
+  boolean lanMissing=!noData&&!a.demo()&&!direct&&!ready&&RakLanPermission.missing(a);
   connectionIssue=!a.resumed||a.demo()?"":noData?"Попросите администратора Home Assistant выдать этому телефону доступ к данным автомобиля.":lanMissing
       ?"Разрешите RAK HA доступ к локальной сети в настройках подключения."
       :dotColor==LinkStatus.OFFLINE?ready?link:(message.isEmpty()?link:message):"";
