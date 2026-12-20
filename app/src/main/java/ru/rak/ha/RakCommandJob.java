@@ -41,7 +41,7 @@ final class RakCommandJob implements AutoCloseable {
             String guard=RakApiVehicle.value("guard",fields.optJSONObject("guard"));
             String engine=RakApiVehicle.engineField(caps,fields);
             int rpm=VehicleSafety.rpm(RakApiVehicle.commandValue(engine,fields.optJSONObject(engine)));
-            AutostartState autostart=RakApiVehicle.autostart(fields,System.currentTimeMillis());
+            AutostartState autostart=RakApiVehicle.autostart(fields,caps,System.currentTimeMillis());
     int actual=expected<2?("on".equals(guard)?1:"off".equals(guard)?0:-1):autostart.action();
     if(expected>=2){actual=autostart.action(manualSession&&RakApiVehicle.available(caps,"tecel_session_independent")&&RakApiVehicle.explicitManualAction(caps,"start"));if(actual!=expected){message="Состояние автозапуска изменилось";return;}}
             String connection=RakApiVehicle.value("connection",fields.optJSONObject("connection"));
@@ -56,7 +56,7 @@ final class RakCommandJob implements AutoCloseable {
             if(!valid())return;
             RakApiSession.Offer offer=s.prepareConfirmedCommand(action,true);
             if(!valid())return;
-            if("autolaunch_extend".equals(key)&&!RakApiVehicle.autostartExtend(RakApiVehicle.fields(s.state()),System.currentTimeMillis())){
+            if("autolaunch_extend".equals(key)&&!RakApiVehicle.autostartExtend(RakApiVehicle.fields(s.state()),caps,System.currentTimeMillis())){
                 message="Нет подтверждённого времени для продления";return;
             }
             if(!valid())return;

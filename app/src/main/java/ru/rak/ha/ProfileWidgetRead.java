@@ -100,7 +100,7 @@ public final class ProfileWidgetRead extends Worker {
   DataSnapshot out=new DataSnapshot();
   for(String k:VehicleWidgets.KEYS){JSONObject field=fields.optJSONObject(k);out.values.put(k,RakApiVehicle.value(k,field));out.units.put(k,RakApiVehicle.unit(field));}
   for(String key:WidgetCommand.KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key)))out.commands.add(key);
-  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");AutostartState auto=RakApiVehicle.autostart(fields,System.currentTimeMillis());out.autostartAction=auto.action(out.sessionIndependent&&RakApiVehicle.explicitManualAction(caps,"start"));out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
+  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");AutostartState auto=RakApiVehicle.autostart(fields,caps,System.currentTimeMillis());out.autostartAction=auto.action(out.sessionIndependent&&RakApiVehicle.explicitManualAction(caps,"start"));out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
  }
  static DataSnapshot directSnapshot(DirectCloudModel.Vehicle v,String source){
   DataSnapshot out=new DataSnapshot();long now=System.currentTimeMillis();

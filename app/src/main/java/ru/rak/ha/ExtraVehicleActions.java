@@ -35,7 +35,7 @@ final class ExtraVehicleActions {
   if(!supported(c,key)||!c.attached||!c.ready||!c.active||!c.a.resumed||!"cloud".equals(c.a.page)||c.a.gate==null||c.a.gate.locked||VehicleProfiles.drafting(c.p)||!LegalScreen.accepted(c.p)||!c.waitingKey().isEmpty())return false;
   if(!"on".equals(c.stateOf("binary_sensor","connection")))return false;
   if(c.a.demo())return !"autolaunch_extend".equals(key)||c.engineCommand()==3;
-  if(!OnlineSettings.direct(c.p))return c.rakLive!=null&&c.rakCommand==null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&RakApiVehicle.additionalCatalog(c.rakCaps,key,true)&&(!"autolaunch_extend".equals(key)||RakApiVehicle.autostartExtend(c.rakAutostartFields,System.currentTimeMillis()));
+  if(!OnlineSettings.direct(c.p))return c.rakLive!=null&&c.rakCommand==null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&RakApiVehicle.additionalCatalog(c.rakCaps,key,true)&&(!"autolaunch_extend".equals(key)||RakApiVehicle.autostartExtend(c.rakAutostartFields,c.rakCaps,System.currentTimeMillis()));
   if("tecel".equals(OnlineSettings.source(c.p)))return c.tecel!=null&&!WidgetCommand.busy(c.a)&&!WidgetCommand.appCommand.get()&&c.tecel.confirmedCommandAvailable(c.selected,key)&&!"autolaunch_extend".equals(key);
   if(c.external==null||c.external.busy||WidgetCommand.busy(c.a)||WidgetCommand.appCommand.get()||!c.tecelFresh()||DirectCloudApi.cooldown(c.external.provider)>0)return false;
   if("starline".equals(c.external.provider)&&!DirectCloudModel.starlineFresh(c.external.latest.activity,System.currentTimeMillis()))return false;

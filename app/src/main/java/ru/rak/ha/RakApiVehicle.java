@@ -11,13 +11,14 @@ import java.util.Set;
 
 /** Only logical v1 fields cross the wire. Presentation IDs are local, not HA entity IDs. */
 final class RakApiVehicle {
+    static final String REMOTE_PHASE="remote_start_phase";
     static final String[] STATE = {"speed","rpm","battery_voltage","fuel_level","fuel_percent","temperature","outside_temperature",
             "engine_temperature","odometer","gsm_level","ignition","engine_running","remote_start","connection","guard","alarm","driver_door",
             "front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake",
             "serial_no","last_update","last_device_exchange_time","sim_vendor","sim_balance",
             "driver_seat_heating","front_pass_seat_heating","rear_left_seat_heating","rear_right_seat_heating",
             "front_window_heating","rear_window_heating","mirror_heating","wheel_heating",
-            "remote_start_session","remote_start_readiness","remote_start_reason","program_neutral",
+            "remote_start_session",REMOTE_PHASE,"remote_start_readiness","remote_start_reason","program_neutral",
             "remote_start_until","remote_start_remaining_seconds","remote_start_remaining_minutes"};
     static final String[] LOCATION = {"latitude","longitude","gps","gnss_speed","altitude","satellites","azimuth"};
     private static final Set<String> BINARY = new HashSet<>(Arrays.asList("ignition","engine_running","remote_start","remote_start_session","program_neutral","connection","guard","alarm",
@@ -25,7 +26,7 @@ final class RakApiVehicle {
     private static final Set<String> TEXT = new HashSet<>(Arrays.asList("serial_no","sim_vendor",
             "driver_seat_heating","front_pass_seat_heating","rear_left_seat_heating","rear_right_seat_heating",
             "front_window_heating","rear_window_heating","mirror_heating","wheel_heating",
-            "last_update","last_device_exchange_time","remote_start_readiness","remote_start_reason","remote_start_until"));
+            "last_update","last_device_exchange_time",REMOTE_PHASE,"remote_start_readiness","remote_start_reason","remote_start_until"));
     static boolean textField(String key){return TEXT.contains(key);}
     static boolean timeField(String key){return "last_update".equals(key)||"last_device_exchange_time".equals(key)||"remote_start_until".equals(key);}
     static boolean knownField(String key){return Arrays.asList(STATE).contains(key)||Arrays.asList(LOCATION).contains(key);}
@@ -87,7 +88,7 @@ final class RakApiVehicle {
         return AutostartState.recent(stamp,now,AutostartState.SAMPLE_MS)?value(key,field):"unknown";
     }
     static int autostartAction(JSONObject fields,JSONObject caps,long now){
-        return autostart(fields,now).action(available(caps,"tecel_session_independent")&&explicitManualAction(caps,"start"));
+        return autostart(fields,caps,now).action(available(caps,"tecel_session_independent")&&explicitManualAction(caps,"start"));
     }
     static Integer quantity(JSONObject fields,String key,String expectedUnit,long now,boolean receipt,int max){
         JSONObject field=fields.optJSONObject(key);
@@ -95,7 +96,43 @@ final class RakApiVehicle {
         try{int n=Integer.parseInt(freshValue(fields,key,now,receipt));return n>0&&n<=max?n:null;}
         catch(NumberFormatException invalid){return null;}
     }
-    static AutostartState autostart(JSONObject fields,long now){
+    // New native provider phase and canonical Boolean must be one current authenticated sample.
+    // The field is strictly additive; legacy gateways and other providers omit it.
+    static boolean reportsAutostartPhase(JSONObject fields){return fields.has(REMOTE_PHASE);}
+    private static boolean currentSample(JSONObject field,long now){
+        long at=VehicleSafety.observedMillis(observed(field));
+        if(at<=0||at>now||now-at>AutostartState.SAMPLE_MS)return false;
+        Object measurement=field.opt("vehicle_measured_at");
+        if(measurement!=null&&measurement!=JSONObject.NULL){
+            if(!(measurement instanceof String))return false;
+            long measuredAt=VehicleSafety.observedMillis(measured(field));
+            return measuredAt>0&&measuredAt<=now&&now-measuredAt<=AutostartState.SAMPLE_MS;
+        }
+        return true;
+    }
+    private static boolean clearedPhaseRow(JSONObject row){
+        return row!=null&&"unavailable".equals(row.opt("quality"))&&row.opt("value")==JSONObject.NULL
+            &&row.opt("ha_observed_at")==JSONObject.NULL&&row.opt("vehicle_measured_at")==JSONObject.NULL;
+    }
+    private static AutostartState.Phase pairedRemotePhase(JSONObject fields,long now){
+        JSONObject phase=fields.optJSONObject(REMOTE_PHASE),session=fields.optJSONObject("remote_start_session");
+        if(!currentSample(phase,now)||!currentSample(session,now)||!observed(phase).equals(observed(session)))
+            return AutostartState.Phase.UNKNOWN;
+        String raw=value(REMOTE_PHASE,phase),active=value("remote_start_session",session);
+        if("off".equals(raw)&&"off".equals(active))return AutostartState.Phase.OFF;
+        if("on".equals(raw)&&"on".equals(active))return AutostartState.Phase.ON;
+        if("starting".equals(raw)&&session.opt("value")==JSONObject.NULL&&"unknown".equals(session.opt("quality")))
+            return AutostartState.Phase.STARTING;
+        return AutostartState.Phase.UNKNOWN;
+    }
+    static boolean phaseMatchesCommand(JSONObject fields,String key,long now){
+        if(!reportsAutostartPhase(fields)||!key.startsWith("autolaunch_"))return true;
+        AutostartState.Phase phase=pairedRemotePhase(fields,now);
+        return "autolaunch_on".equals(key)&&phase==AutostartState.Phase.ON
+            ||"autolaunch_off".equals(key)&&phase==AutostartState.Phase.OFF;
+    }
+    static AutostartState autostart(JSONObject fields,long now){return autostart(fields,null,now);}
+    static AutostartState autostart(JSONObject fields,JSONObject caps,long now){
         String remote=remoteSessionField(fields), read="remote_start_readiness";
         Boolean active=AutostartState.flag(freshValue(fields,remote,now,false));
         Boolean ignition=AutostartState.flag(freshValue(fields,"ignition",now,false));
@@ -105,26 +142,56 @@ final class RakApiVehicle {
         long rpmAt=VehicleSafety.observedMillis(evidenceTime(sensor)),engineAt=VehicleSafety.observedMillis(evidenceTime(engine));
         String rpm=freshValue(fields,"rpm",now,false);
         running=AutostartState.physical(running,engineAt,rpm,rpmAt);
-        boolean online="on".equals(value("connection",fields.optJSONObject("connection")));
+        boolean typed=reportsAutostartPhase(fields);
+        boolean independent=typed&&caps!=null&&available(caps,"tecel_session_independent");
+        // Tecel's sleeping vehicle session is not a disconnected authenticated HA gateway.
+        boolean online="on".equals(value("connection",fields.optJSONObject("connection")))
+            ||independent&&available(caps,"vehicle_data_available");
+        AutostartState.Phase phase=typed?pairedRemotePhase(fields,now):AutostartState.phase(active,false);
+        if(typed)active=phase==AutostartState.Phase.ON?Boolean.TRUE:phase==AutostartState.Phase.OFF?Boolean.FALSE:null;
         Integer seconds=null,minutes=null;
         if(Boolean.TRUE.equals(active)&&online){
-            int amount=AutostartState.exactDeadlineSeconds(VehicleSafety.observedMillis(freshValue(fields,"remote_start_until",now,true)),now);
-            if(amount>=0)seconds=amount;
-            if(seconds==null){
-                String key="remote_start_remaining_seconds";
-                Integer n=quantity(fields,key,"s",now,true,86400);
-                long at=VehicleSafety.observedMillis(observed(fields.optJSONObject(key)));
-                if(n!=null&&at>0){int left=n-(int)(Math.max(0,now-at)/1000);if(left>0)seconds=left;}
+            if(independent){
+                if(currentSample(fields.optJSONObject("remote_start_remaining_minutes"),now))
+                    minutes=quantity(fields,"remote_start_remaining_minutes","min",now,false,1440);
+            }else if(!typed||caps!=null){
+                int amount=typed&&!currentSample(fields.optJSONObject("remote_start_until"),now)?-1:
+                    AutostartState.exactDeadlineSeconds(VehicleSafety.observedMillis(freshValue(fields,"remote_start_until",now,true)),now);
+                if(amount>=0)seconds=amount;
+                if(seconds==null&&!typed){
+                    String key="remote_start_remaining_seconds";
+                    Integer n=quantity(fields,key,"s",now,true,86400);
+                    long at=VehicleSafety.observedMillis(observed(fields.optJSONObject(key)));
+                    if(n!=null&&at>0){int left=n-(int)(Math.max(0,now-at)/1000);if(left>0)seconds=left;}
+                }
+                if(seconds==null&&!typed)minutes=quantity(fields,"remote_start_remaining_minutes","min",now,false,1440);
             }
-            if(seconds==null)minutes=quantity(fields,"remote_start_remaining_minutes","min",now,false,1440);
         }
-        return new AutostartState(ignition,running,active,neutral,AutostartState.phase(active,false),
-          AutostartState.readiness(freshValue(fields,read,now,false),fields.has(read)),online,fields.has(remote),seconds,minutes);
+        String reportedReadiness=freshValue(fields,read,now,false);
+        boolean scopedBlock=typed&&currentSample(fields.optJSONObject(read),now)&&"blocked".equals(reportedReadiness);
+        // A cleared pair is not OFF. Only the exact native adapter's freshly checked
+        // explicit Start capability can preserve the ordinary sleeping-car path.
+        boolean manualStart=independent&&available(caps,"vehicle_data_available")&&Boolean.FALSE.equals(running)
+            &&phase==AutostartState.Phase.UNKNOWN&&clearedPhaseRow(fields.optJSONObject(REMOTE_PHASE))
+            &&clearedPhaseRow(fields.optJSONObject("remote_start_session"))
+            &&caps.has("manual_command_actions")&&explicitManualAction(caps,"start");
+        AutostartState.Readiness readiness;
+        if(scopedBlock)readiness=AutostartState.Readiness.BLOCKED;
+        else if(manualStart)readiness=AutostartState.Readiness.LEGACY;
+        else if(typed&&phase==AutostartState.Phase.UNKNOWN)readiness=AutostartState.Readiness.UNKNOWN;
+        else if(typed&&caps!=null&&!independent)
+            readiness=AutostartState.Readiness.LEGACY; // ZONT does not claim Ready.
+        else readiness=AutostartState.readiness(reportedReadiness,fields.has(read));
+        return new AutostartState(ignition,running,active,neutral,phase,readiness,online,typed||fields.has(remote),seconds,minutes);
     }
-    static boolean autostartExtend(JSONObject fields,long now){
-        AutostartState live=autostart(fields,now);
+    static boolean autostartExtend(JSONObject fields,long now){return autostartExtend(fields,null,now);}
+    static boolean autostartExtend(JSONObject fields,JSONObject caps,long now){
+        boolean typed=reportsAutostartPhase(fields);
+        if(typed&&(caps==null||available(caps,"tecel_session_independent")))return false; // Tecel minutes are display-only
+        AutostartState live=autostart(fields,caps,now);
         String until="remote_start_until",min="remote_start_remaining_minutes";
         int dedicated=AutostartState.exactDeadlineSeconds(VehicleSafety.observedMillis(freshValue(fields,until,now,true)),now);
+        if(typed&&(dedicated<=0||live.seconds==null))return false;
         if(dedicated<=0&&live.seconds!=null&&live.seconds<=AutostartState.STARLINE_REUSE_MARGIN_SECONDS)return false;
         long coarseAt=VehicleSafety.observedMillis(evidenceTime(fields.optJSONObject(min)));
         return AutostartState.canExtend(live.connected,Boolean.TRUE.equals(live.active),live.seconds,dedicated>0,live.minutes,

@@ -1383,12 +1383,12 @@
       "previous_apk": "5.4.6",
       "integration": [
         {
-          "version": "2.0.6",
-          "revision": "7e7388155f94da68c67b70fbb248db6fce2c14dd"
-        },
-        {
           "version": "2.0.7",
           "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
         }
       ],
       "android_api": [
@@ -1399,21 +1399,21 @@
       ],
       "rak_car": [
         {
-          "version": "2.0.4",
-          "revision": "2cad7fb356f37207adc1ff42f54e6cdf6b0aa59b",
-          "verification": "Published previous source supported by old gateway."
-        },
-        {
           "version": "2.0.5",
           "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
-          "verification": "Exact candidate source; provider behavior covered by synthetic observations."
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
         }
       ],
       "stable_integration": {
-        "version": "2.0.7",
-        "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        "version": "2.0.8",
+        "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
       },
-      "backward_compatibility": "Android-only direct Tecel status fix. No HA JSON API v2, provider transport, or widget command expansion. Signed upgrade from 5.4.6."
+      "backward_compatibility": "Optional JSON API v2 phase for exact native Tecel/ZONT, with stable 2.0.7 legacy behavior. Signed upgrade from 5.4.6."
     }
   }
 }

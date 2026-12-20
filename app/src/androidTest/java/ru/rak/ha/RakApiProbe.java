@@ -284,6 +284,8 @@ public final class RakApiProbe extends Instrumentation {
                     require(refused);
                     session.finish();
                 }
+            } else if ("native_phase_state".equals(mode)) {
+                new RakCarReadProbe(this,context).nativePhase(args.getString("provider",""),args.getString("phase_stage",""));
             } else if ("rak_car_fresh".equals(mode)||"rak_car_stale".equals(mode)) {
                 new RakCarReadProbe(this,context).run("rak_car_stale".equals(mode),args.getString("server",""));
             } else if ("reject_old_qr".equals(mode)) {

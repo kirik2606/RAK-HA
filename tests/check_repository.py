@@ -394,7 +394,7 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == ("2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
+    assert current["stable_integration"]["version"] == ("2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
@@ -417,13 +417,17 @@ elif is_telemetry_stable:
     assert "test_signed_upgrade.sh" in telemetry_stable_workflow and "signed-upgrade, visual-smoke" in telemetry_stable_workflow
 elif is_autostart_stable:
     assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix, "Autostart CI matrix differs from COMPATIBILITY.json"
-    assert {row["version"] for row in current["integration"]} == {"2.0.6", "2.0.7"}
-    assert {row["version"] for row in current["rak_car"]} == {"2.0.4", "2.0.5"}
     if is_tecel_autostart_stable:
+        assert {row["version"] for row in current["integration"]} == {"2.0.7", "2.0.8"}
+        assert {row["version"] for row in current["rak_car"]} == {"2.0.5", "2.0.6"}
+        assert "tests/stage_native_phase_fixture.py" in autostart_stable_workflow
+        assert "matrix.car_revision" in autostart_stable_workflow
         assert "previous: ['5.4.6']" in autostart_stable_workflow
         assert "git/ref/heads/feature/verified-tecel-autostart-v547" in autostart_stable_workflow
         assert "git/ref/heads/rc/5.4.7" in autostart_stable_workflow
     else:
+        assert {row["version"] for row in current["integration"]} == {"2.0.6", "2.0.7"}
+        assert {row["version"] for row in current["rak_car"]} == {"2.0.4", "2.0.5"}
         assert "previous: ['5.4.5', '5.4.6-rc.1']" in autostart_stable_workflow
         assert "git/ref/heads/feature/verified-autostart-v546" in autostart_stable_workflow
     assert "tests/ci_upgrade_plan.py stage" in autostart_stable_workflow

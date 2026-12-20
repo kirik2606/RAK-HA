@@ -32,7 +32,105 @@ final class DirectCloudChecks {
   require("captcha".equals(DirectCloudApi.starLoginResponse(new JSONObject("{\"state\":0,\"desc\":{\"captchaSid\":\"fixture\",\"captchaImg\":\"http://id.starline.ru/apiV3/captcha/fixture\"}}")).type));
   try{DirectCloudApi.starLoginResponse(new JSONObject("{\"state\":0,\"desc\":{\"captchaSid\":\"fixture\",\"captchaImg\":\"https://example.invalid/apiV3/captcha/fixture\"}}"));throw new AssertionError("foreign CAPTCHA accepted");}catch(DirectCloudApi.Failure expected){}
  }
+ static JSONObject haSample(Object value,String unit,String quality,long at)throws Exception{
+  return new JSONObject().put("value",value).put("unit",unit==null?JSONObject.NULL:unit).put("quality",quality)
+    .put("ha_observed_at",java.time.Instant.ofEpochMilli(at).toString()).put("vehicle_measured_at",JSONObject.NULL);
+ }
+ static void haTecelPhaseChecks()throws Exception{
+  long now=1797760000000L;
+  JSONObject nativeCaps=new JSONObject().put("vehicle_data_available",true).put("tecel_session_independent",true);
+  JSONObject observedOff=haSample(false,null,"unverified",now-1000);
+  JSONObject observedOn=haSample(true,null,"unverified",now-1000);
+  JSONObject transition=haSample(JSONObject.NULL,null,"unknown",now-1000);
+  JSONObject fields=new JSONObject().put("connection",observedOff).put("engine_running",observedOff)
+    .put("remote_start_session",observedOff).put("remote_start_phase",haSample("off",null,"unverified",now-1000));
+  AutostartState stopped=RakApiVehicle.autostart(fields,nativeCaps,now);
+  require(stopped.connected&&stopped.phase==AutostartState.Phase.OFF&&stopped.action(true)==AutostartState.START);
+  require(RakApiVehicle.autostart(fields,nativeCaps,now).active==Boolean.FALSE);
+  fields.put("remote_start_readiness",haSample("blocked",null,"unverified",now-1000));
+  require(RakApiVehicle.autostart(fields,nativeCaps,now).action(true)==AutostartState.NONE);
+  fields.put("remote_start_readiness",haSample("ready",null,"unverified",now-1000));
+  fields.put("remote_start_phase",haSample("starting",null,"unverified",now-1000)).put("remote_start_session",transition);
+  fields.put("remote_start_remaining_minutes",haSample(19,"min","unverified",now-2000));
+  AutostartState pending=RakApiVehicle.autostart(fields,nativeCaps,now);
+  require(pending.phase==AutostartState.Phase.STARTING&&pending.active==null&&pending.minutes==null&&pending.action(true)==AutostartState.NONE);
+  require(!RakApiVehicle.phaseMatchesCommand(fields,"autolaunch_on",now));
+  fields.put("remote_start_phase",haSample("on",null,"unverified",now-1000)).put("remote_start_session",observedOn);
+  fields.put("remote_start_remaining_seconds",haSample(520,"s","unverified",now-1000));
+  fields.put("remote_start_until",haSample(java.time.Instant.ofEpochMilli(now+520000).toString(),null,"unverified",now-1000));
+  AutostartState active=RakApiVehicle.autostart(fields,nativeCaps,now);
+  require(active.phase==AutostartState.Phase.ON&&Boolean.TRUE.equals(active.active)&&active.action(true)==AutostartState.STOP);
+  require(active.seconds==null&&Integer.valueOf(19).equals(active.minutes)&&!RakApiVehicle.autostartExtend(fields,now));
+  require(RakApiVehicle.phaseMatchesCommand(fields,"autolaunch_on",now)&&!RakApiVehicle.phaseMatchesCommand(fields,"autolaunch_off",now));
+  fields.put("remote_start_remaining_minutes",haSample(19,"min","unverified",now-121000));
+  require(RakApiVehicle.autostart(fields,nativeCaps,now).minutes==null);
+  fields.put("remote_start_session",haSample(true,null,"unverified",now-999));
+  require(RakApiVehicle.autostart(fields,nativeCaps,now).phase==AutostartState.Phase.UNKNOWN);
+  fields.put("remote_start_session",observedOff);
+  AutostartState contradiction=RakApiVehicle.autostart(fields,nativeCaps,now);
+  require(contradiction.phase==AutostartState.Phase.UNKNOWN&&contradiction.action(true)==AutostartState.NONE);
+  fields.put("remote_start_phase",haSample("starting",null,"unverified",now-1000)).put("remote_start_session",observedOn);
+  require(RakApiVehicle.autostart(fields,nativeCaps,now).phase==AutostartState.Phase.UNKNOWN);
+  fields.put("remote_start_phase",haSample("on",null,"unverified",now-1000)).put("remote_start_session",observedOn);
+  fields.getJSONObject("remote_start_phase").put("vehicle_measured_at",java.time.Instant.ofEpochMilli(now-121000).toString());
+  require(RakApiVehicle.autostart(fields,nativeCaps,now).phase==AutostartState.Phase.UNKNOWN);
+  fields.put("remote_start_phase",haSample("on",null,"unverified",now+1))
+    .put("remote_start_session",haSample(true,null,"unverified",now+1));
+  require(RakApiVehicle.autostart(fields,nativeCaps,now).phase==AutostartState.Phase.UNKNOWN);
+  fields.put("remote_start_phase",haSample("on",null,"unverified",now-121000))
+    .put("remote_start_session",haSample(true,null,"unverified",now-121000));
+  require(RakApiVehicle.autostart(fields,nativeCaps,now).phase==AutostartState.Phase.UNKNOWN);
+  fields.put("remote_start_phase",haSample("on_extra",null,"unverified",now-1000)).put("remote_start_session",observedOn);
+  require(!RakApiVehicle.phaseMatchesCommand(fields,"autolaunch_on",now));
+  JSONObject adapterCaps=new JSONObject().put("vehicle_data_available",true).put("commands_available",true)
+    .put("tecel_session_independent",true).put("permissions",new org.json.JSONArray().put("command.start"))
+    .put("manual_command_actions",new org.json.JSONArray().put("start"));
+  JSONObject cleared=new JSONObject().put("value",JSONObject.NULL).put("quality","unavailable").put("ha_observed_at",JSONObject.NULL)
+    .put("vehicle_measured_at",JSONObject.NULL);
+  JSONObject sleeping=new JSONObject().put("engine_running",observedOff).put("connection",observedOff)
+    .put("remote_start_phase",cleared).put("remote_start_session",cleared);
+  AutostartState manual=RakApiVehicle.autostart(sleeping,adapterCaps,now);
+  require(manual.phase==AutostartState.Phase.UNKNOWN&&manual.active==null&&manual.seconds==null
+    &&manual.minutes==null&&manual.action(true)==AutostartState.START&&!RakApiVehicle.autostartExtend(sleeping,adapterCaps,now));
+  adapterCaps.put("vehicle_data_available",false);
+  require(RakApiVehicle.autostart(sleeping,adapterCaps,now).action(true)==AutostartState.NONE);
+  adapterCaps.put("vehicle_data_available",true).put("tecel_session_independent",false);
+  require(RakApiVehicle.autostart(sleeping,adapterCaps,now).action(true)==AutostartState.NONE);
+  adapterCaps.put("tecel_session_independent",true);
+  sleeping.put("engine_running",haSample(false,null,"unverified",now-121000));
+  require(RakApiVehicle.autostart(sleeping,adapterCaps,now).action(true)==AutostartState.NONE);
+  sleeping.put("engine_running",observedOff).put("remote_start_phase",haSample("on",null,"unverified",now-1000))
+    .put("remote_start_session",observedOff);
+  require(RakApiVehicle.autostart(sleeping,adapterCaps,now).action(true)==AutostartState.NONE);
+  sleeping.put("remote_start_phase",haSample("starting",null,"unverified",now-1000))
+    .put("remote_start_session",transition);
+  require(RakApiVehicle.autostart(sleeping,adapterCaps,now).action(true)==AutostartState.NONE);
+  JSONObject zontCaps=new JSONObject().put("vehicle_data_available",true);
+  fields.put("connection",observedOn).put("remote_start_phase",haSample("on",null,"unverified",now-1000)).put("remote_start_session",observedOn);
+  AutostartState zont=RakApiVehicle.autostart(fields,zontCaps,now);
+  require(zont.phase==AutostartState.Phase.ON&&Integer.valueOf(520).equals(zont.seconds)&&zont.minutes==null
+    &&RakApiVehicle.autostartExtend(fields,zontCaps,now));
+  fields.put("connection",observedOff);
+  require(!RakApiVehicle.autostart(fields,zontCaps,now).connected&&!RakApiVehicle.autostartExtend(fields,zontCaps,now));
+  fields.put("connection",observedOn).put("remote_start_phase",haSample("starting",null,"unverified",now-1000))
+    .put("remote_start_session",transition);
+  require(RakApiVehicle.autostart(fields,zontCaps,now).phase==AutostartState.Phase.STARTING
+    &&!RakApiVehicle.autostartExtend(fields,zontCaps,now));
+  fields.put("remote_start_phase",haSample("off",null,"unverified",now-1000)).put("remote_start_session",observedOff)
+    .put("remote_start_readiness",haSample("blocked",null,"unverified",now-1000));
+  require(RakApiVehicle.autostart(fields,zontCaps,now).action()==AutostartState.NONE);
+  fields.put("remote_start_readiness",haSample(JSONObject.NULL,null,"unknown",now-1000));
+  require(RakApiVehicle.autostart(fields,zontCaps,now).action()==AutostartState.START
+    &&RakApiVehicle.autostart(fields,zontCaps,now).readiness==AutostartState.Readiness.LEGACY);
+  fields.remove("remote_start_readiness");
+  fields.put("remote_start_session",observedOn);
+  fields.remove("remote_start_phase");
+  fields.put("connection",observedOn);
+  require(RakApiVehicle.autostart(fields,nativeCaps,now).phase==AutostartState.Phase.ON
+    &&Integer.valueOf(520).equals(RakApiVehicle.autostart(fields,nativeCaps,now).seconds));
+ }
  static void run()throws Exception{
+   haTecelPhaseChecks();
   pandoraAuthChecks();starlineAuthChecks();ProviderTransportChecks.run();
   ProviderConfig empty=ProviderConfig.parse("{}");require(empty.configured("starline")&&!empty.configured("zont")&&empty.configured("pandora"));
   ProviderConfig identity=ProviderConfig.parse("{\"STARLINE_APP_ID\":\"fixture-id\",\"STARLINE_APP_SECRET\":\"fixture-secret\",\"ZONT_CLIENT_EMAIL\":\"dev@example.invalid\"}");

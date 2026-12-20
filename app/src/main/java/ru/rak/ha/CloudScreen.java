@@ -49,7 +49,8 @@ final class CloudScreen {
   if(!attached||!active||!a.resumed)return;
   boolean before=extendWasEnabled;
   renderAutostart(autostartStatus());
-  if(before!=extendWasEnabled||!a.demo()&&OnlineSettings.direct(p)&&independentTecel()&&animatedEngine!=engineCommand())queue();
+  boolean scopedPhase=!a.demo()&&(OnlineSettings.direct(p)?independentTecel():RakApiVehicle.reportsAutostartPhase(rakAutostartFields));
+  if(before!=extendWasEnabled||scopedPhase&&animatedEngine!=engineCommand())queue();
  }
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature="";int animatedEngine=-2,animatedGuard=-2; 
  static final long RESUME_COVER_IDLE_MS=30000;
@@ -135,7 +136,8 @@ final class CloudScreen {
   boolean rak=!a.demo()&&!OnlineSettings.direct(p);
   if(rak){
    if(!RakApiVehicle.permittedCommand(rakCaps,RakApiVehicle.action(action.key))||!RakApiVehicle.available(rakCaps,"vehicle_data_available"))return;
-   if(!action.accepted||!RakCommandObservation.confirmed(action.key,action.rakBaseline,state.optString("last_changed",""),state.isNull("vehicle_measured_at")?"":state.optString("vehicle_measured_at",""),action.sentWall,evidence,state.optString("state","")))return;
+   if(!action.accepted||!RakApiVehicle.phaseMatchesCommand(rakAutostartFields,action.key,System.currentTimeMillis())
+     ||!RakCommandObservation.confirmed(action.key,action.rakBaseline,state.optString("last_changed",""),state.isNull("vehicle_measured_at")?"":state.optString("vehicle_measured_at",""),action.sentWall,evidence,state.optString("state","")))return;
    endAction(true,"Состояние изменилось",RakCommandObservation.label(action.key,evidence)+" · по показаниям HA");return;
   }else if(action.directManualSession){if(!action.accepted||fieldAt(selected,evidence)<=action.started)return;}else if(action.manualGuard){if(!action.accepted||fieldAt(selected,"guard")<=action.started)return;}else{String changed=state.optString("last_changed","");if(action.baseline.isEmpty()||changed.isEmpty()||changed.compareTo(action.baseline)<=0)return;}
   String v=state.optString("state","");boolean target=false;String result="";
@@ -508,7 +510,7 @@ final class CloudScreen {
   long now=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
   if(!a.demo()&&OnlineSettings.external(p))return DirectCloudModel.autostart(external==null?null:external.latest,OnlineSettings.source(p),now,elapsed);
   if(!a.demo()&&!OnlineSettings.direct(p)){
-   AutostartState auto=RakApiVehicle.autostart(rakAutostartFields,now);
+   AutostartState auto=RakApiVehicle.autostart(rakAutostartFields,rakCaps,now);
    if(auto.seconds==null)return auto;
    JSONObject expiry=rakAutostartFields.optJSONObject("remote_start_until"),remaining=rakAutostartFields.optJSONObject("remote_start_remaining_seconds");
    String absolute=RakApiVehicle.freshValue(rakAutostartFields,"remote_start_until",now,true);

@@ -64,10 +64,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          car_sha="$(jq -er '.releases["5.4.7"].rak_car[] | select(.version=="2.0.5") | .revision' COMPATIBILITY.json)"
-          test "$car_sha" = '0dd3c27c3d7d8b17e452d773012a6a6d574a44e2'
+          car_sha="$(jq -er '.releases["5.4.7"].rak_car[] | select(.version=="2.0.6") | .revision' COMPATIBILITY.json)"
+          test "$car_sha" = '9cf1de55d5340f4edeff4912756a5085790248c4'
           gh api "repos/kirik2606/RAK-Car-Integration/commits/$car_sha" --jq .sha | grep -Fx "$car_sha"
-          gh api "repos/kirik2606/RAK-Car-Integration/contents/custom_components/rak_car/manifest.json?ref=$car_sha" --jq .content | base64 --decode | jq -e '.version=="2.0.5"' >/dev/null
+          gh api "repos/kirik2606/RAK-Car-Integration/contents/custom_components/rak_car/manifest.json?ref=$car_sha" --jq .content | base64 --decode | jq -e '.version=="2.0.6"' >/dev/null
   publish-stable:
     # All normal release checks and current stable upgrade are mandatory.
     needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
@@ -123,12 +123,12 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v5.4.6
           server_version="$(jq -er '.releases["5.4.7"].stable_integration.version' COMPATIBILITY.json)"
           server_sha="$(jq -er '.releases["5.4.7"].stable_integration.revision' COMPATIBILITY.json)"
-          test "$server_version" = 2.0.7
+          test "$server_version" = 2.0.8
           test "$(gh api "repos/kirik2606/RAK-HA-Integration/commits/v$server_version" --jq .sha)" = "$server_sha"
           gh api "repos/kirik2606/RAK-HA-Integration/releases/tags/v$server_version" | jq -e --arg asset "rak_ha-$server_version.zip" '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == $asset and (.digest | startswith("sha256:")))' >/dev/null
-          car_sha="$(jq -er '.releases["5.4.7"].rak_car[] | select(.version=="2.0.5") | .revision' COMPATIBILITY.json)"
-          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.5 --jq .sha)" = "$car_sha"
-          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.5 | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_car.zip" and (.digest | startswith("sha256:")))' >/dev/null
+          car_sha="$(jq -er '.releases["5.4.7"].rak_car[] | select(.version=="2.0.6") | .revision' COMPATIBILITY.json)"
+          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.6 --jq .sha)" = "$car_sha"
+          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.6 | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_car.zip" and (.digest | startswith("sha256:")))' >/dev/null
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging RAK-HA-v5.4.7.apk | grep -F "package: name='ru.rak.ha' versionCode='147' versionName='5.4.7'"
           sha256sum RAK-HA-v5.4.7.apk RAK-HA-v5.4.7-licenses.md RAK-HA-v5.4.7-sbom.json > RAK-HA-v5.4.7-SHA256SUMS
           sha256sum --check RAK-HA-v5.4.7-SHA256SUMS
@@ -409,37 +409,53 @@ jobs:
       matrix:
         include:
           - api: 29
-            server: '2.0.6'
-            revision: 7e7388155f94da68c67b70fbb248db6fce2c14dd
+            server: '2.0.7'
+            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
             extra_candidate: true
+            car_version: '2.0.5'
+            car_revision: 0dd3c27c3d7d8b17e452d773012a6a6d574a44e2
           - api: 35
-            server: '2.0.6'
-            revision: 7e7388155f94da68c67b70fbb248db6fce2c14dd
+            server: '2.0.7'
+            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
             extra_candidate: true
+            car_version: '2.0.5'
+            car_revision: 0dd3c27c3d7d8b17e452d773012a6a6d574a44e2
           - api: 36
-            server: '2.0.6'
-            revision: 7e7388155f94da68c67b70fbb248db6fce2c14dd
+            server: '2.0.7'
+            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
             extra_candidate: true
+            car_version: '2.0.5'
+            car_revision: 0dd3c27c3d7d8b17e452d773012a6a6d574a44e2
           - api: '37.0'
-            server: '2.0.6'
-            revision: 7e7388155f94da68c67b70fbb248db6fce2c14dd
+            server: '2.0.7'
+            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
             extra_candidate: true
+            car_version: '2.0.5'
+            car_revision: 0dd3c27c3d7d8b17e452d773012a6a6d574a44e2
           - api: 29
-            server: '2.0.7'
-            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
+            server: '2.0.8'
+            revision: 5f0434f351eb89299a2145618d87f22e16c4783a
             extra_candidate: true
+            car_version: '2.0.6'
+            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
           - api: 35
-            server: '2.0.7'
-            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
+            server: '2.0.8'
+            revision: 5f0434f351eb89299a2145618d87f22e16c4783a
             extra_candidate: true
+            car_version: '2.0.6'
+            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
           - api: 36
-            server: '2.0.7'
-            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
+            server: '2.0.8'
+            revision: 5f0434f351eb89299a2145618d87f22e16c4783a
             extra_candidate: true
+            car_version: '2.0.6'
+            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
           - api: '37.0'
-            server: '2.0.7'
-            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
+            server: '2.0.8'
+            revision: 5f0434f351eb89299a2145618d87f22e16c4783a
             extra_candidate: true
+            car_version: '2.0.6'
+            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -449,6 +465,12 @@ jobs:
           repository: kirik2606/RAK-HA-Integration
           ref: ${{ matrix.revision }}
           path: isolated-integration
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: kirik2606/RAK-Car-Integration
+          ref: ${{ matrix.car_revision }}
+          path: isolated-car
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
@@ -468,11 +490,15 @@ jobs:
           cp app-debug-androidTest.apk "$GITHUB_WORKSPACE/app/build/outputs/apk/androidTest/debug/"
           cp leaf.pem leaf.key ca.pem "$RUNNER_TEMP/rak-route/"
           chmod 600 "$RUNNER_TEMP/rak-route/leaf.key"
-      - name: Verify the exact gateway revision and manifest
+      - name: Verify exact gateway and Car revisions and manifests
+        env:
+          RAK_CAR_VERSION: ${{ matrix.car_version }}
         run: |
           set -euo pipefail
           test "$(git -C isolated-integration rev-parse HEAD)" = "${{ matrix.revision }}"
-          python -c 'import json,os; assert json.load(open("isolated-integration/custom_components/rak_ha/manifest.json"))["version"] == os.environ["RAK_SERVER_VERSION"]'
+          test "$(git -C isolated-car rev-parse HEAD)" = "${{ matrix.car_revision }}"
+          python -c 'import json,os; assert json.load(open("isolated-integration/custom_components/rak_ha/manifest.json"))["version"] == os.environ["RAK_SERVER_VERSION"]; assert json.load(open("isolated-car/custom_components/rak_car/manifest.json"))["version"] == os.environ["RAK_CAR_VERSION"]'
+          echo "RAK_CAR_ROOT=$GITHUB_WORKSPACE/isolated-car" >> "$GITHUB_ENV"
       - name: Install host test dependencies
         run: python -m pip install -r isolated-integration/research/lab/requirements.txt cryptography==46.0.3
       - name: Enable KVM for disposable emulator
@@ -490,10 +516,9 @@ jobs:
           cp -R isolated-integration/custom_components/rak_ha "$config_dir/custom_components/"
           cp -R isolated-integration/research/foundation/fixture "$config_dir/custom_components/prizrak"
           cp -R isolated-integration/research/foundation/rak_car_fixture "$config_dir/custom_components/rak_car"
-          if [[ "$RAK_SERVER_VERSION" == 2.0.6 ]]; then
-            python isolated-integration/research/release/patch_telemetry_candidate_probe.py fixture "$config_dir/custom_components/rak_car/__init__.py"
-          elif [[ "$RAK_SERVER_VERSION" == 2.0.7 ]]; then
-            python tests/patch_autostart_gateway_fixture.py "$config_dir/custom_components/rak_car/__init__.py"
+          python tests/patch_autostart_gateway_fixture.py "$config_dir/custom_components/rak_car/__init__.py"
+          if [[ "$RAK_SERVER_VERSION" == 2.0.8 ]]; then
+            python tests/stage_native_phase_fixture.py "$config_dir/custom_components/rak_car"
           fi
           # Overlay only the disposable synthetic source, never the pinned RAK HA Integration.
           cp tests/android_synthetic_button.py "$config_dir/custom_components/prizrak/button.py"

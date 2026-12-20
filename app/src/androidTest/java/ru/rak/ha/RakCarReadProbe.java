@@ -11,6 +11,75 @@ import org.json.JSONObject;
 /** Disposable synthetic RAK Car, real HTTPS and real dashboard; read-only. */
 final class RakCarReadProbe {
     final Instrumentation i; final Context c;
+    static boolean modern(String server){return "2.0.7".equals(server)||"2.0.8".equals(server);}
+    void nativePhase(String provider,String stage)throws Exception{
+        boolean tecel="prizrak".equals(provider);
+        require(tecel||"zont".equals(provider),"explicit native provider");
+        RakApiIdentity.Profile p="off".equals(stage)?RakApiProfiles.pending(c):RakApiProfiles.active(c);
+        try(RakApiSession session=RakApiSession.connect(c,p)){
+            if("off".equals(stage))RakApiProfiles.promote(c,p,session);
+            JSONObject caps=session.capabilities();
+            require(RakApiVehicle.available(caps,"tecel_session_independent")==tecel,"separate native source authority");
+            require(!RakApiVehicle.permittedCommand(caps,"start")&&!RakApiVehicle.permittedCommand(caps,"stop"),"read-only grant");
+            JSONObject fields=RakApiVehicle.fields(session.state());
+            long now=System.currentTimeMillis();
+            require(RakApiVehicle.reportsAutostartPhase(fields),"typed provider phase received from live HA Gateway");
+            AutostartState view=RakApiVehicle.autostart(fields,caps,now);
+            boolean validStage="off".equals(stage)||"blocked".equals(stage)||"starting".equals(stage)||"on".equals(stage);
+            if(validStage){
+                JSONObject phase=fields.getJSONObject("remote_start_phase"),canonical=fields.getJSONObject("remote_start_session");
+                require(!RakApiVehicle.observed(phase).isEmpty()
+                    &&RakApiVehicle.observed(phase).equals(RakApiVehicle.observed(canonical)),"same scoped receipt from the gateway");
+                require(view.connected,"usable authenticated data even for a sleeping Tecel device");
+            }
+            switch(stage){
+                case "off":require(view.phase==AutostartState.Phase.OFF&&view.action(true)==AutostartState.START,"known off permits decision, not a read-only command");
+                    break;
+                case "blocked":require(view.phase==AutostartState.Phase.OFF&&view.readiness==AutostartState.Readiness.BLOCKED
+                    &&view.action(true)==AutostartState.NONE,"provider explicitly blocked Start");
+                    break;
+                case "disabled":require(view.phase==AutostartState.Phase.UNKNOWN&&view.readiness==AutostartState.Readiness.BLOCKED
+                    &&view.action(true)==AutostartState.NONE,"blocked readiness remains visible without inventing phase");
+                    break;
+                case "starting":require(view.phase==AutostartState.Phase.STARTING&&view.active==null&&view.action(true)==AutostartState.NONE,"queued session is not running or eligible for another Start");
+                    break;
+                case "on":require(view.phase==AutostartState.Phase.ON&&view.action(true)==AutostartState.STOP,"known session uses Stop");
+                    if(tecel)require(Integer.valueOf(19).equals(view.minutes)&&view.seconds==null
+                        &&!RakApiVehicle.autostartExtend(fields,caps,now),"calibrated Tecel minutes display only");
+                    else require(view.minutes==null&&view.seconds!=null&&view.seconds>=480&&view.seconds<=520
+                        &&RakApiVehicle.autostartExtend(fields,caps,now),"ZONT exact absolute deadline allowed for eligibility");
+                    break;
+                case "stale":case "conflict":require(view.phase==AutostartState.Phase.UNKNOWN&&view.action(true)==AutostartState.NONE
+                    &&view.seconds==null&&view.minutes==null,"no state/control authority from stale or disagreeing sample");
+                    break;
+                default:throw new AssertionError("Unknown fixture stage");
+            }
+            session.finish();
+        }
+        if(!"on".equals(stage))return;
+        MainActivity activity=(MainActivity)i.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try{
+            AtomicBoolean shown=new AtomicBoolean();long until=SystemClock.elapsedRealtime()+25000;
+            while(SystemClock.elapsedRealtime()<until){
+                ui(()->shown.set(activity.cloud.ready&&activity.cloud.attached&&activity.resumed
+                    &&activity.cloud.autostartStatus().phase==AutostartState.Phase.ON));
+                if(shown.get())break;
+                Thread.sleep(150);
+            }
+            require(shown.get(),"native phase reached the actual dashboard");
+            ui(()->{
+                CloudScreen cloud=activity.cloud;cloud.render();
+                String rendered=cloud.remoteStatus.getText().toString().toLowerCase(java.util.Locale.ROOT);
+                require(rendered.contains("активен"),"native phase is rendered");
+                if(tecel)require(rendered.contains("19"),"coarse Tecel timer rendered");
+                require(!cloud.usableCommand(AutostartState.STOP),"read-only grant cannot send a visible phase's action");
+            });
+        }finally{
+            ui(activity::finish);
+            i.waitForIdleSync();
+        }
+    }
+
     RakCarReadProbe(Instrumentation i,Context c){this.i=i;this.c=c;}
     static void require(boolean value,String label){if(!value)throw new AssertionError(label);}
     void ui(Runnable check){
@@ -32,7 +101,7 @@ final class RakCarReadProbe {
             JSONObject caps=s.capabilities();
             require(RakApiVehicle.available(caps,"vehicle_data_available")&&RakSensorCatalog.enabled(caps),"RAK Car read grant");
             require(!RakApiVehicle.available(caps,"commands_available"),"read only");
-            require(RakApiVehicle.available(caps,"vehicle_refresh_available")=="2.0.7".equals(server),"scoped refresh only on new Gateway");
+            require(RakApiVehicle.available(caps,"vehicle_refresh_available")==modern(server),"scoped refresh only on new Gateway");
             JSONObject reply=s.stateExtended(),fields=reply.getJSONObject("fields"),battery=fields.getJSONObject("battery_voltage");
             require(battery.getDouble("value")==13.1&&"unverified".equals(battery.optString("quality"))&&!battery.has("last_known_value"),"RAK Car battery retained after 24h");
             require(Double.parseDouble(RakApiVehicle.value("battery_voltage",battery))==13.1,"RAK Car Android decode");
@@ -47,18 +116,19 @@ final class RakCarReadProbe {
                 require("off".equals(RakApiVehicle.value("engine_running",RakApiVehicle.fields(s.state()).optJSONObject("engine_running"))),
                         "explicit engine state is available in the regular telemetry read");
             }
-            if("2.0.6rc1".equals(server)||"2.0.6".equals(server)||"2.0.7".equals(server)){
+            if("2.0.6rc1".equals(server)||"2.0.6".equals(server)||modern(server)){
                 expectedStateFields += 2;
                 require("on".equals(RakApiVehicle.value("remote_start",fields.getJSONObject("remote_start"))),"separate StarLine autostart field");
                 require(Double.parseDouble(RakApiVehicle.value("fuel_percent",fields.getJSONObject("fuel_percent")))==42,"fuel percentage stays separate");
                 require("2026-01-01T00:00:00Z".equals(RakApiVehicle.measured(fields.getJSONObject("rpm"))),"separate vehicle measurement timestamp");
             }
+            require(!fields.has("remote_start_phase"),"non-native legacy fixture cannot expose a native phase");
             java.util.Set<String> allowedAutostart=new java.util.HashSet<>(java.util.Arrays.asList(
                     "remote_start_session","program_neutral","remote_start_remaining_seconds","remote_start_remaining_minutes",
                     "remote_start_until","remote_start_readiness","remote_start_reason"));
             java.util.Set<String> actualAutostart=new java.util.HashSet<>();
             for(java.util.Iterator<String> it=fields.keys();it.hasNext();){String field=it.next();if(allowedAutostart.contains(field))actualAutostart.add(field);}
-            if("2.0.7".equals(server)){
+            if(modern(server)){
                 require(actualAutostart.equals(allowedAutostart),"new exact optional autostart field set");
                 expectedStateFields+=allowedAutostart.size();
                 require(fields.getJSONObject("remote_start_session").getBoolean("value")&&!fields.getJSONObject("program_neutral").getBoolean("value"),"independent typed flags");
@@ -81,7 +151,7 @@ final class RakCarReadProbe {
                 // Same dashboard handler as the gesture. Synthetic Car does not advance field clocks.
                 long outsideThrottle=SystemClock.elapsedRealtime()+12_000;
                 pull(a); // Joins the cold request if supported; legacy Gateway only reads its snapshot.
-                if("2.0.7".equals(server)){
+                if(modern(server)){
                     long wait=outsideThrottle-SystemClock.elapsedRealtime();if(wait>0)Thread.sleep(wait);
                     ui(()->a.cloud.resume()); // Same foreground; a reconnect check is not a new cold request.
                     pull(a);

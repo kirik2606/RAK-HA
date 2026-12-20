@@ -29,7 +29,8 @@ public final class WidgetCommand extends BroadcastReceiver {
    if(SystemClock.elapsedRealtime()>=end||!valid.getAsBoolean())return false;
    org.json.JSONObject fields=RakApiVehicle.fields(session.state());if(!valid.getAsBoolean())return false;
    publish.accept(fields);String observation="guard".equals(field)?field:RakApiVehicle.engineField(caps,fields);org.json.JSONObject observed=fields.optJSONObject(observation);
-   if(SystemClock.elapsedRealtime()<end&&RakCommandObservation.confirmed(key,before,RakApiVehicle.observed(observed),RakApiVehicle.measured(observed),attemptedWall,observation,RakApiVehicle.value(observation,observed)))return true;
+   if(SystemClock.elapsedRealtime()<end&&RakApiVehicle.phaseMatchesCommand(fields,key,System.currentTimeMillis())
+       &&RakCommandObservation.confirmed(key,before,RakApiVehicle.observed(observed),RakApiVehicle.measured(observed),attemptedWall,observation,RakApiVehicle.value(observation,observed)))return true;
   }
   return false;
  }

@@ -142,11 +142,112 @@ def await_ha_ready(admin):
         time.sleep(1)
 
 
+def exercise_native_phase(admin, counts, provider):
+    from datetime import datetime, timedelta, timezone
+    import importlib.util
+    car = Path(os.environ["RAK_CAR_ROOT"]) / "custom_components" / "rak_car"
+
+    def load_model(name):
+        module_name = "rak_lab_native_" + name
+        spec = importlib.util.spec_from_file_location(module_name, car / (name + ".py"))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+        return module
+
+    tecel = None if provider == "zont" else load_model("state_model").TecelAutostartObservation()
+    zont = None if tecel else load_model("provider_model")
+    source = "rak-tecel-only" if provider == "prizrak" else "rak-zont-only"
+    object_id = source.replace("-", "_")
+    assert start(admin, "rak_car")["type"] == "create_entry"
+    source_path = f"/api/states/sensor.rak_car_{object_id}_remote_start_phase"
+    for _ in range(60):
+        try:
+            expect("GET", source_path, 200, token=admin)
+            break
+        except AssertionError:
+            time.sleep(0.5)
+    else:
+        raise AssertionError("Native fixture source did not load")
+    previous = {entry["entry_id"] for entry in loaded(admin, "rak_ha")}
+    flow = start(admin, "rak_ha")
+    choice = next(row for row in selection(flow) if row["label"] == source + " · RAK Car Integration")
+    assert submit(admin, flow, {"vehicle": choice["value"], "external_url": ""})["type"] == "create_entry"
+    deadline = time.monotonic() + 30
+    while True:
+        candidates = [entry for entry in loaded(admin, "rak_ha") if entry["entry_id"] not in previous]
+        if len(candidates) == 1:
+            break
+        assert time.monotonic() < deadline, "Native fixture gateway binding did not load"
+        time.sleep(0.5)
+    native_entry = candidates[0]["entry_id"]
+    form = menu(admin, native_entry, "pair")
+    native_qr = json.loads(next(f for f in form["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
+    paired = run("rak_car_pair", qr=encoded(native_qr))
+    assert submit(admin, form, {"code": paired["code"]}, OPTIONS)["reason"] == "pairing_complete"
+    phone = submit(admin, menu(admin, native_entry, "phones"), {"client": paired["client_id"]}, OPTIONS)
+    assert submit(admin, phone, {"permissions": ["vehicle_read"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+
+    def snapshot(stage, requested):
+        now = datetime.now(timezone.utc)
+        stamp = (now - timedelta(seconds=130 if stage == "stale" else 0)).isoformat()
+        if tecel is not None:
+            raw = {"off": "EnabledNormalStop", "starting": "EnabledStarting", "on": "EnabledStarted"}[requested]
+            assert tecel.observe(raw, now, now, time.monotonic()), "Exact Car rejected a current native Tecel sample"
+            phase, session = tecel.phase, {"off": False, "on": True}.get(tecel.phase)
+            state = {"engine_running": phase == "on", "ignition_switch": "EngineOn" if phase != "off" else "EngineOff"}
+        else:
+            raw = {"off": "disabled", "starting": "enabling", "on": "enabled"}[requested]
+            auto = {"available": stage != "disabled", "state": raw,
+                    "current_mode": {"engine": requested != "off"}, "until": int(now.timestamp())+520}
+            if stage == "blocked":
+                auto["configuration"] = {"engine": False}
+            state = zont.zont_state({"io": {"auto-ignition": auto, "engine-state": requested == "on",
+                                           "ignition-state": requested != "off"}}, True)
+            phase, session = state.get("remote_start_phase"), state.get("remote_start")
+        if stage == "conflict":
+            session = False  # Intentional negative cross-field injection, not a provider payload.
+        fields = [
+            ("sensor", "remote_start_phase", phase or "unknown"),
+            ("binary_sensor", "remote_start", "on" if session is True else "off" if session is False else "unknown"),
+            ("binary_sensor", "engine_running", "on" if state["engine_running"] else "off"),
+            ("binary_sensor", "ignition", "on" if state.get("ignition_switch") == "EngineOn" else "off"),
+            ("sensor", "rpm", "1200" if phase == "on" else "0"),
+        ]
+        if tecel is not None:
+            fields.append(("sensor", "remote_start_remaining_minutes", "19" if phase == "on" else "unknown"))
+        else:
+            until = state.get("remote_start_until")
+            fields.extend([
+                ("sensor", "remote_start_until", until.isoformat() if until else "unknown"),
+                ("sensor", "remote_start_readiness", state.get("remote_start_readiness", "unknown")),
+                ("sensor", "remote_start_reason", state.get("remote_start_reason", "unknown")),
+            ])
+        for domain, key, value in fields:
+            path = f"/api/states/{domain}.rak_car_{object_id}_{key}"
+            row = expect("GET", path, 200, token=admin)
+            expect("POST", path, 200, token=admin, body={
+                "state": value, "attributes": {**row["attributes"], "quality": "unverified",
+                                               "last_known": False, "field_observed_at": stamp},
+            })
+        run("native_phase_state", provider=provider, phase_stage=stage)
+
+    snapshot("off", "off")
+    if provider == "zont":
+        snapshot("blocked", "off")
+        snapshot("disabled", "off")
+    snapshot("starting", "starting")
+    snapshot("on", "on")
+    snapshot("conflict", "on")
+    snapshot("stale", "on")
+    assert_press_counts(counts, "native_phase_" + provider)
+
+
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server in ("2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
-    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc6", "2.0.4rc7"))
+    assert server in ("2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
+    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc6", "2.0.4rc7"))
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
     # A real installed widget before a profile exists cannot enqueue a provider read.
@@ -352,7 +453,7 @@ def main():
     before_refresh = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
     run("rak_car_fresh", server=server)
     after_refresh = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
-    if server == "2.0.7":
+    if server in ("2.0.7", "2.0.8"):
         assert after_refresh == {**before_refresh, "rak-only:telemetry_refresh": before_refresh.get("rak-only:telemetry_refresh", 0) + 2}, ("expected cold + explicit provider reads, no repeat", before_refresh, after_refresh)
     else:
         assert after_refresh == before_refresh, "legacy Gateway received a provider refresh"
@@ -372,6 +473,15 @@ def main():
         after_extra = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
         assert after_extra == {**before_extra, "rak-only:trunk_open": 1}
         assert_press_counts(counts, "rak_car_extra_bound_source_only")
+    if server == "2.0.8":
+        subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
+        time.sleep(61)
+        await_ha_ready(admin)
+        exercise_native_phase(admin, counts, "prizrak")
+        # A separate admission window and pairing ensure no source/vehicle mixing.
+        time.sleep(61)
+        await_ha_ready(admin)
+        exercise_native_phase(admin, counts, "zont")
 
 
 if __name__ == "__main__":
