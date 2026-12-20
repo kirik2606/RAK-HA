@@ -221,11 +221,14 @@ assert "applyPickedSmsContact();previewSmsSender()" in main and 'TextView sender
 assert 'remove(key.apply("sms_contact_number")).remove(key.apply("sms_contact_name"))' in main
 assert 'text("Демо · Призрак' not in main and 'sender=text("Призрак"' not in main
 assert "SmsSenderName.same(n,smsDraftNumber)" in main
-# Right-side wide navigation; compact bottom navigation unchanged.
-rail = main[main.index("if(rail){LinearLayout body="):main.index("bannerHost=new FrameLayout", main.index("if(rail){LinearLayout body="))]
-assert rail.index("body.addView(contentHost") < rail.index("body.addView(nav,np)")
-assert "np.leftMargin=dp(12)" in rail and "np.rightMargin" not in rail
-assert "nav.preferredWidth(),-2" in rail and "nav.preferredHeight()" in rail and "shell.addView(nav,np)" in rail and "np.topMargin=dp(8)" in rail
+# Right-side navigation needs room for every tab; fallback keeps ordinary bottom placement.
+rail = (java / "NavigationPane.java").read_text()
+assert "new NavigationPane(this,contentHost,nav)" in main
+assert "height>=railHeight" in rail and "navigation.setRail(rail)" in rail
+assert rail.index("addView(content)") < rail.index("addView(navigation)")
+assert "width-navWidth-owner.dp(12)" in rail and "height-navHeight-owner.dp(8)" in rail
+assert "navigation.preferredWidth()" in rail and "navigation.preferredHeight()" in rail
+assert "width-navWidth" in rail and "(height-navHeight)/2:height-navHeight" in rail
 # Visual-only command waiting and neutral completion.
 hold_button = (java / "HoldButton.java").read_text()
 assert "SPIN_MS=1000, STRIPE_MS=1500, COMPLETION_MS=1000" in hold_button

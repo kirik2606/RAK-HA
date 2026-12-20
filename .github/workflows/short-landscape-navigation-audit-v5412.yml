@@ -1,0 +1,121 @@
+name: Short landscape navigation audit (no publication)
+on:
+  push:
+    branches: ['audit/short-landscape-navigation-v5412']
+permissions:
+  contents: read
+concurrency:
+  group: short-landscape-navigation-audit-v5412
+  cancel-in-progress: true
+jobs:
+  debug-fixtures:
+    if: github.repository == 'kirik2606/RAK-HA'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        kind: [before, after]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: true
+      - name: Build exact stable control or current candidate debug fixture
+        env:
+          KIND: ${{ matrix.kind }}
+          BASELINE: 4a53389cac3ca088940b876d8667ac6364237a2d
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$BASELINE" "$GITHUB_SHA"
+          base="$GITHUB_WORKSPACE"
+          if [[ "$KIND" == before ]]; then
+            base="$RUNNER_TEMP/rak-nav-baseline"
+            git worktree add --detach "$base" "$BASELINE"
+            for f in RakApiProbe.java RakShortNavProbe.java; do
+              cp "app/src/androidTest/java/ru/rak/ha/$f" "$base/app/src/androidTest/java/ru/rak/ha/$f"
+            done
+          fi
+          cd "$base"
+          test "$(git rev-parse HEAD)" = "$(if [[ "$KIND" == before ]]; then echo "$BASELINE"; else echo "$GITHUB_SHA"; fi)"
+          if [[ ! -d "$ANDROID_HOME/platforms/android-37.0" || ! -d "$ANDROID_HOME/build-tools/36.0.0" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
+          fi
+          bash tests/gradle_ci.sh :app:assembleDebug :app:assembleDebugAndroidTest
+          out="$RUNNER_TEMP/rak-nav-apks/$KIND"
+          mkdir -p "$out"
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$out"
+          git rev-parse HEAD > "$out/source-sha"
+          cd "$out"; sha256sum *.apk source-sha > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-nav-debug-${{ matrix.kind }}
+          path: ${{ runner.temp }}/rak-nav-apks/${{ matrix.kind }}/
+          if-no-files-found: error
+          retention-days: 1
+  check-layout:
+    if: github.repository == 'kirik2606/RAK-HA'
+    needs: debug-fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: before, api: 36}
+          - {kind: after, api: 35}
+          - {kind: after, api: 36}
+          - {kind: after, api: '37.0'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: isolated-nav-debug-${{ matrix.kind }}
+          path: ${{ runner.temp }}/rak-nav-apks/${{ matrix.kind }}
+      - name: Verify the fixture belongs to the expected source
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rak-nav-apks/$KIND"
+          sha256sum --check SHA256SUMS
+          test "$(cat source-sha)" = "$(if [[ "$KIND" == before ]]; then echo '4a53389cac3ca088940b876d8667ac6364237a2d'; else echo "$GITHUB_SHA"; fi)"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare pinned SDK tools and system image
+        run: bash tests/prepare_android_emulator.sh "${{ matrix.api }}" "${{ matrix.api == 29 && 'default' || 'google_apis' }}"
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 29 && 'default' || 'google_apis' }}
+          arch: x86_64
+          disable-animations: true
+          cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash tests/check_emulator_ready.sh "${{ matrix.api }}"
+            bash tests/test_short_navigation_ci.sh "${{ matrix.kind }}" "${{ matrix.api }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: synthetic-short-nav-${{ matrix.kind }}-api-${{ matrix.api }}
+          path: ${{ runner.temp }}/nav-evidence/
+          if-no-files-found: warn
+          retention-days: 5

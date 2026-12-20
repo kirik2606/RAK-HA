@@ -16,9 +16,9 @@ final class NavIsland extends FrameLayout {
   final String signature;final float position;
   Snapshot(String s,float p){signature=s;position=p;}
  }
- final MainActivity a;final boolean rail;final LinearLayout row;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+ final MainActivity a;boolean rail;final LinearLayout row;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
  final ArrayList<Integer> tabs=new ArrayList<>();final ArrayList<Button> items=new ArrayList<>();
- final String signature;final int target,selectionSurface;
+ String signature;final int target,selectionSurface;
  int itemHeight,itemWidth;
  float position,stretch;ValueAnimator animator;boolean firstLayout=true;
  NavIsland(MainActivity owner,boolean vertical,int selected,int previous,Snapshot old,Select select){
@@ -35,7 +35,7 @@ final class NavIsland extends FrameLayout {
    GradientDrawable mask=a.panel(0xffffffff,20);button.setBackground(new RippleDrawable(ColorStateList.valueOf(a.ripple()),null,mask));button.setStateListAnimator(null);
    itemHeight=Math.max(itemHeight,minimumItemHeight(button));
    itemWidth=Math.max(itemWidth,(int)Math.ceil(button.getPaint().measureText(shortNames[i]))+a.dp(18));
-   LinearLayout.LayoutParams lp=rail?new LinearLayout.LayoutParams(-1,Math.max(a.dp(62),minimumItemHeight(button))):new LinearLayout.LayoutParams(0,-1,1);row.addView(button,lp);items.add(button);
+   row.addView(button,itemParams(button));items.add(button);
    button.setOnClickListener(v->{if(index!=selected||index==3&&!a.page.equals("settings"))select.open(index);else MotionUi.state(button);});
   }
   signature=tabs.toString()+":"+rail;target=Math.max(0,tabs.indexOf(selected));int from=tabs.indexOf(previous);
@@ -43,6 +43,23 @@ final class NavIsland extends FrameLayout {
   if(!MotionUi.enabled())position=target;
  }
  int minimumItemHeight(Button b){return Math.max(a.dp(DesignTokens.TOUCH),b.getCompoundPaddingTop()+b.getCompoundPaddingBottom()+2*b.getLineHeight());}
+ private int railItemHeight(Button b){return Math.max(a.dp(62),minimumItemHeight(b));}
+ private LinearLayout.LayoutParams itemParams(Button b){
+  return rail?new LinearLayout.LayoutParams(-1,railItemHeight(b)):new LinearLayout.LayoutParams(0,-1,1);
+ }
+ int preferredRailHeight(){
+  int height=getPaddingTop()+getPaddingBottom();
+  for(Button b:items)height+=railItemHeight(b);
+  return height;
+ }
+ void setRail(boolean vertical){
+  if(rail==vertical)return;
+  rail=vertical;signature=tabs.toString()+":"+rail;
+  row.setOrientation(rail?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+  row.setLayoutParams(new FrameLayout.LayoutParams(-1,rail?-2:-1));
+  for(Button b:items)b.setLayoutParams(itemParams(b));
+  settle(); // Re-anchor the capsule to the selected tab instead of clamping a stale coordinate.
+ }
  int preferredHeight(){return itemHeight+getPaddingTop()+getPaddingBottom();}
  int preferredWidth(){return Math.min(a.dp(128),itemWidth);}
  Snapshot snapshot(){return new Snapshot(signature,position);}

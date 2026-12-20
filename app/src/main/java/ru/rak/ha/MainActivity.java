@@ -214,8 +214,7 @@ public class MainActivity extends Activity {
   boolean showNav=!VehicleProfiles.drafting(prefs)&&LegalScreen.accepted(prefs)&&(haConfigured()||smsConfigured())&&!"legal_accept".equals(id)&&!"onboarding".equals(id);
   navigation=null;
   if(showNav){boolean rail=wide();NavIsland nav=new NavIsland(this,rail,navPosition(id),transition?navPosition(previous):-1,navSnapshot,k->{if(!LegalScreen.accepted(prefs))return;leaveConnectionForm(()->{if(k==0)cloud.show();else if(k==1)controls();else if(k==2)showInbox();else settings();});});navigation=nav;
-  if(rail){LinearLayout body=new LinearLayout(this);body.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);body.setGravity(Gravity.CENTER_VERTICAL);shell.removeView(contentHost);body.addView(contentHost,new LinearLayout.LayoutParams(0,-1,1));LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(nav.preferredWidth(),-2);np.leftMargin=dp(12);body.addView(nav,np);shell.addView(body,new LinearLayout.LayoutParams(-1,0,1));}
-  else{LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,nav.preferredHeight());np.topMargin=dp(8);shell.addView(nav,np);}
+  shell.removeView(contentHost);shell.addView(new NavigationPane(this,contentHost,nav),new LinearLayout.LayoutParams(-1,0,1));
   }
   bannerHost=new FrameLayout(this);bannerHost.setBackgroundColor(BG);bannerHost.addView(shell,new FrameLayout.LayoutParams(-1,-1));UiInsets.apply(getWindow(),bannerHost,true);setContentView(bannerHost);if(!secure)getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);safeContent();syncSystemBack();if(transition){int from=navPosition(previous),to=navPosition(id);float shift=from==to?0:dp(14)*(to>from?1:-1);MotionUi.enter(contentHost,shift,dp(5),1,220);MotionUi.enter(header,0,dp(4),1,180);}
  }
