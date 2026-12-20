@@ -48,6 +48,27 @@ public final class AutostartChecks {
   check(tecel.state(false,false,true,tecelElapsed+125000).action(true)==AutostartState.NONE,"explicit missing value does not create old Start authority");
   tecel.observe("EnabledNormalStop",tecelElapsed+126000,0,tecelWall+126000);
   check(tecel.confirms(AutostartState.Phase.OFF,tecelElapsed+124000,tecelElapsed+126000),"Tecel reports normal stop after the prior attempt");
+  AutostartState.TecelObservation sleeping=new AutostartState.TecelObservation();
+  sleeping.observe("EnabledNormalStop",tecelElapsed,tecelWall-130000,tecelWall);
+  AutostartState cachedOff=sleeping.state(false,false,true,tecelElapsed);
+  check(cachedOff.phase==AutostartState.Phase.UNKNOWN&&cachedOff.active==null&&cachedOff.action(true)==AutostartState.START,"cached ordinary stop uses prior explicit Start route with independent stopped engine, not a live OFF");
+  check(sleeping.state(true,true,true,tecelElapsed).action(true)==AutostartState.NONE&&sleeping.state(null,null,true,tecelElapsed).action(true)==AutostartState.NONE&&sleeping.state(false,false,false,tecelElapsed).action(true)==AutostartState.NONE,"ordinary stop fallback never substitutes for live transport or independent stopped-engine evidence");
+  AutostartState.TecelObservation oldOff=new AutostartState.TecelObservation();
+  oldOff.observe("EnabledNormalStop",tecelElapsed,tecelWall,tecelWall);
+  check(oldOff.state(false,false,true,tecelElapsed+120000).phase==AutostartState.Phase.UNKNOWN&&oldOff.state(false,false,true,tecelElapsed+120000).action(true)==AutostartState.START,"expired last ordinary stop preserves explicit Start, not live phase");
+  for(String raw:new String[]{"EnabledStarted","EnabledStarting","EnabledStartedFuture",null}){
+   AutostartState.TecelObservation staleOther=new AutostartState.TecelObservation();
+   staleOther.observe(raw,tecelElapsed,tecelWall-130000,tecelWall);
+   check(staleOther.state(false,false,true,tecelElapsed).action(true)==AutostartState.NONE,"stale active, starting, or unknown must not fall through to Start");
+  }
+  AutostartState.TecelObservation futureOff=new AutostartState.TecelObservation();
+  futureOff.observe("EnabledNormalStop",tecelElapsed,tecelWall+31000,tecelWall);
+  check(futureOff.state(false,false,true,tecelElapsed).action(true)==AutostartState.NONE,"future-dated OFF cannot create old Start authority");
+  AutostartState.TecelObservation aged=new AutostartState.TecelObservation();
+  aged.observe("EnabledStarted",tecelElapsed,tecelWall-119000,tecelWall);
+  check(aged.state(false,false,true,tecelElapsed+999).action(true)==AutostartState.STOP&&aged.state(false,false,true,tecelElapsed+1000).action(true)==AutostartState.NONE,"received snapshot cannot start a second freshness window after an old device exchange");
+  aged.observe("EnabledNormalStop",tecelElapsed+1001,tecelWall-120000,tecelWall+1001);
+  check(aged.state(false,false,true,tecelElapsed+1001).action(true)==AutostartState.NONE,"older cached OFF cannot re-enable Start after active evidence");
   long started=1797675689000L;
   AutostartState.Counter t=new AutostartState.Counter();
   check(t.record(520,true,started,started,1000),"initial fresh session");

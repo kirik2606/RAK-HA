@@ -80,16 +80,26 @@ final class AutostartState {
  /** Explicit Tecel phase, scoped by the caller to one authenticated subscription and vehicle. */
  static final class TecelObservation {
   private Phase phase=Phase.UNKNOWN;
-  private boolean reported;
-  private long received,exchange;
+  private boolean reported,ordinaryStopFallback;
+  private long received,validUntil,exchange;
   void observe(Object raw,long elapsed,long deviceExchange,long wall){
+   boolean first=!reported;
    reported=true;
    if(elapsed<=0||elapsed<received)return;
-   // Ignore ordered old snapshots; an unstamped repeat cannot prolong a live state.
-   if(deviceExchange>0&&(!recent(deviceExchange,wall,SAMPLE_MS)||deviceExchange<exchange))return;
    Phase next=tecelPhase(raw);
+   // Ordered old packets are not new evidence about the selected car.
+   if(deviceExchange>0&&deviceExchange<exchange)return;
+   if(deviceExchange>0&&!recent(deviceExchange,wall,SAMPLE_MS)){
+    // An ordinary stopped legacy car still uses its independently fresh engine evidence
+    // and existing capability check. A cached OFF is never painted as current.
+    if(first&&next==Phase.OFF&&wall>deviceExchange)ordinaryStopFallback=true;
+    if(next!=Phase.OFF)ordinaryStopFallback=false;
+    return;
+   }
+   // An unstamped replay cannot prolong a live state.
    if(received>0&&next==phase&&deviceExchange<=exchange)return;
-   phase=next;received=elapsed;
+   phase=next;received=elapsed;ordinaryStopFallback=next==Phase.OFF;
+   validUntil=elapsed+SAMPLE_MS-(deviceExchange>0?Math.max(0,wall-deviceExchange):0);
    if(deviceExchange>0)exchange=deviceExchange;
   }
   static Phase tecelPhase(Object raw){
@@ -99,13 +109,13 @@ final class AutostartState {
    return Phase.UNKNOWN;
   }
   AutostartState state(Boolean ignition,Boolean running,boolean connected,long elapsed){
-   Phase live=connected&&received>0&&elapsed>=received&&elapsed-received<SAMPLE_MS?phase:Phase.UNKNOWN;
+   Phase live=connected&&received>0&&elapsed>=received&&elapsed<validUntil?phase:Phase.UNKNOWN;
    Boolean active=live==Phase.ON?Boolean.TRUE:live==Phase.OFF?Boolean.FALSE:null;
-   Readiness readiness=reported&&live==Phase.UNKNOWN?Readiness.UNKNOWN:Readiness.LEGACY;
+   Readiness readiness=!connected||reported&&live==Phase.UNKNOWN&&!ordinaryStopFallback?Readiness.UNKNOWN:Readiness.LEGACY;
    return new AutostartState(ignition,running,active,null,live,readiness,connected,reported,null,null);
   }
   boolean confirms(Phase target,long attempted,long elapsed){
-   return received>attempted&&elapsed>=received&&elapsed-received<SAMPLE_MS&&phase==target;
+   return received>attempted&&elapsed>=received&&elapsed<validUntil&&phase==target;
   }
  }
  /** A received HA sample can corroborate once; a clock change or reread alone cannot restart it. */
