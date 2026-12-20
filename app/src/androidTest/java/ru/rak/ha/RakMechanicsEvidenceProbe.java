@@ -77,7 +77,9 @@ final class RakMechanicsEvidenceProbe {
             // Real app navigation is enabled by an inert SMS profile; READ and SEND remain denied.
             edit.putString("number","+12025550123");
             SecureStorage.write(context,edit,SecureStorage.Kind.SMS,"0000".getBytes(StandardCharsets.UTF_8));
-            edit.putStringSet(VehicleProfiles.IDS,java.util.Collections.singleton(archived));
+            // The real secure store accepts only a profile already registered in preferences.
+            require(p.edit().putStringSet(VehicleProfiles.IDS,java.util.Collections.singleton(archived)).commit()
+                &&VehicleProfiles.editable(p,archived),"REGISTER_SYNTHETIC_ARCHIVE_PROFILE");
             edit.putString(VehicleProfiles.prefix(archived)+VehicleProfiles.TITLE,"Второй синтетический профиль");
             edit.putString(VehicleProfiles.prefix(archived)+"online_source","none");
             RakApiIdentity.Profile alternative=new RakApiIdentity.Profile(UUID.randomUUID().toString(),fixture.spki,
