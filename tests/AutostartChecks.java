@@ -2,9 +2,16 @@ package ru.rak.ha;
 public final class AutostartChecks {
  static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
  public static void main(String[] args){
-  check(AutostartLayout.mode(360,1f)==AutostartLayout.Mode.ROW,"ordinary phone uses one compact status row");
-  check(AutostartLayout.mode(285,1.5f)==AutostartLayout.Mode.SHELF&&AutostartLayout.mode(370,1.5f)==AutostartLayout.Mode.SHELF,"large-text details cannot push down primary controls");
-  check(AutostartLayout.mode(620,1.1f)==AutostartLayout.Mode.SIDE,"expanded layout remains beside the car");
+  check(AutostartLayout.mode(360,1f,true)==AutostartLayout.Mode.ROW,"ordinary phone uses one compact status row");
+  check(AutostartLayout.mode(285,1.5f,true)==AutostartLayout.Mode.SHELF&&AutostartLayout.mode(370,1.5f,true)==AutostartLayout.Mode.SHELF,"large-text details cannot push down primary controls");
+  check(AutostartLayout.mode(620,1.1f,false)==AutostartLayout.Mode.SIDE,"expanded layout remains beside the car");
+  check(AutostartLayout.mode(524,1f,true)==AutostartLayout.Mode.ROW,"portrait presentation below the threshold is unchanged");
+  check(AutostartLayout.mode(525,1f,true)==AutostartLayout.Mode.STACK&&AutostartLayout.mode(584,1.1f,true)==AutostartLayout.Mode.STACK,
+     "wide portrait keeps the drawing central with full statuses below");
+  check(AutostartLayout.mode(584,1.3f,true)==AutostartLayout.Mode.SHELF&&AutostartLayout.mode(584,1.5f,true)==AutostartLayout.Mode.SHELF,
+     "large font keeps the wide portrait car centered without pushing controls below the readout");
+  check(AutostartLayout.height(AutostartLayout.Mode.STACK,600,700)==224
+  &&AutostartLayout.height(AutostartLayout.Mode.STACK,600,250)<=140,"reserve room for the expanded readout and short windows");
   check(AutostartLayout.height(AutostartLayout.Mode.ROW,375,635)<AutostartLayout.height(AutostartLayout.Mode.SHELF,375,635),"ordinary phone retains space for the two controls");
   check(AutostartState.action(true,false,null,null,AutostartState.Readiness.LEGACY)==AutostartState.NONE,"unknown session may not issue Stop");
   check(AutostartState.action(true,false,true,true,AutostartState.Readiness.BLOCKED)==AutostartState.STOP,"readiness is irrelevant to confirmed Stop");
@@ -59,7 +66,7 @@ public final class AutostartChecks {
   for(String raw:new String[]{"EnabledStarted","EnabledStarting","EnabledStartedFuture",null}){
    AutostartState.TecelObservation staleOther=new AutostartState.TecelObservation();
    staleOther.observe(raw,tecelElapsed,tecelWall-130000,tecelWall);
-   check(staleOther.state(false,false,true,tecelElapsed).action(true)==AutostartState.NONE,"stale active, starting, or unknown must not fall through to Start");
+  check(staleOther.state(false,false,true,tecelElapsed).action(true)==AutostartState.NONE,"stale active, starting, or unknown must not fall through to Start");
   }
   AutostartState.TecelObservation futureOff=new AutostartState.TecelObservation();
   futureOff.observe("EnabledNormalStop",tecelElapsed,tecelWall+31000,tecelWall);

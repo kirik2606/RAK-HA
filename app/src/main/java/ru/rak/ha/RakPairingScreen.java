@@ -139,18 +139,23 @@ final class RakPairingScreen {
 
         EditText local=null,external=null;
         if(configured){
+            a.beginConnectionForm("cloud_settings",target(),"ha");
             int addresses=a.root.getChildCount();
             a.root.addView(a.text("Используйте HTTPS-адреса из интеграции. Локальный порт может отличаться от порта HA.",14,MainActivity.MUTED));
             final EditText l=c.field("Локальный адрес","https://192.168.1.100:PORT","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
             final EditText e=c.field("Внешний HTTPS-адрес","https://ha.example.org","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
             local=l;external=e;
+            for(EditText address:new EditText[]{l,e}){
+                address.setSaveEnabled(false);
+                address.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            }
             Button save=a.button("Проверить и сохранить адреса",true);a.root.addView(save);
             ProgressBar addressProgress=progress();
             TextView addressStatus=statusView();a.root.addView(addressStatus);
             save.setEnabled(false);l.setEnabled(false);e.setEnabled(false);
             setStatus(addressStatus,"Загрузка сохранённых адресов…",MainActivity.MUTED);
             work(save,g->{RakApiIdentity.Profile p=activePair();if(p==null)throw new IllegalStateException();
-                c.ui.post(()->{if(current(g)){l.setText(p.local);e.setText(p.external);l.setEnabled(true);e.setEnabled(true);}});},
+                c.ui.post(()->{if(current(g)){l.setText(p.local);e.setText(p.external);a.connectionForm.attach("ha_local",l);a.connectionForm.attach("ha_external",e);l.setEnabled(true);e.setEnabled(true);}});},
                 ()->setStatus(addressStatus,"",MainActivity.MUTED),addressStatus,addressProgress,
                 ()->save.setEnabled(l.isEnabled()&&e.isEnabled()));
             save.setOnClickListener(v->{
@@ -159,7 +164,8 @@ final class RakPairingScreen {
                 pauseTarget();l.setEnabled(false);e.setEnabled(false);
                 setStatus(addressStatus,"Проверяем заполненные адреса…",MainActivity.MUTED);
                 work(save,g->{if(!current(g))throw new IllegalStateException();if(archived())scoped.editAddresses(newLocal,newExternal,()->current(g));else RakApiProfiles.editAddresses(a,newLocal,newExternal,()->current(g));},
-                    ()->{setStatus(addressStatus,"Адреса проверены и сохранены"+(newLocal.isEmpty()?" · локальный не указан":"")+(newExternal.isEmpty()?" · внешний не указан":""),MainActivity.ACCENT);resetTarget();},
+                    ()->{a.connectionForm.accept("ha_local",l.getText().toString());a.connectionForm.accept("ha_external",e.getText().toString());
+                        setStatus(addressStatus,"Адреса проверены и сохранены"+(newLocal.isEmpty()?" · локальный не указан":"")+(newExternal.isEmpty()?" · внешний не указан":""),MainActivity.ACCENT);resetTarget();},
                     addressStatus,addressProgress,()->{l.setEnabled(true);e.setEnabled(true);});
             });
             a.wrapCard(addresses,"Адреса подключения",R.drawable.ic_signal);
@@ -173,7 +179,7 @@ final class RakPairingScreen {
             forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить сопряжение?").setMessage("Отзовите доступ этого устройства также в HA.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{
                 if(busy.get()||!OnlineSettings.canSwitch(a))return;pauseTarget();
                 work(forget,g->{if(current(g)){if(archived())scoped.remove(ProfileRakPairing.ACTIVE,()->current(g));else RakApiProfiles.forgetActive(a);}},()->{
-                    if(!archived()){DashboardSnapshot.clearSource(a,false);VehicleWidgets.clear(a);}resetTarget();show();a.banner("Сопряжение удалено","",true);
+                    if(!archived()){DashboardSnapshot.clearSource(a,false);VehicleWidgets.clear(a);}a.connectionForm.clear();resetTarget();show();a.banner("Сопряжение удалено","",true);
                 });
             }).show());
             a.wrapCard(manage,"Управление сопряжением",R.drawable.ic_nav_settings);
