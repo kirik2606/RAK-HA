@@ -12,19 +12,22 @@ adb install --no-incremental app/build/outputs/apk/debug/app-debug.apk
 adb install --no-incremental app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 topics=(ha inbox)
 if [[ "${1:-}" == fixed ]]; then topics=(ha_fixed inbox_fixed); fi
+failed=0
 for topic in "${topics[@]}"; do
   adb shell am force-stop ru.rak.ha
   adb shell pm clear ru.rak.ha
   adb shell wm size 840x1600
   sleep 2
   adb logcat -c
-  adb shell am instrument -w -e isolated 1 -e mode mechanics_evidence -e topic "$topic" \
-      ru.rak.ha.test/ru.rak.ha.RakApiProbe | tee "$dir/$topic.txt"
+  if ! adb shell am instrument -w -e isolated 1 -e mode mechanics_evidence -e topic "$topic" \
+      ru.rak.ha.test/ru.rak.ha.RakApiProbe | tee "$dir/$topic.txt"; then failed=1; fi
   adb logcat -d -s RakMechanics:I >> "$dir/$topic.txt"
-  grep -F 'MECHANICS ' "$dir/$topic.txt"
-  grep -q '^INSTRUMENTATION_RESULT: probe=PASS' "$dir/$topic.txt"
-  grep -q '^INSTRUMENTATION_CODE: -1' "$dir/$topic.txt"
+  grep -E 'MECHANICS |STAGE |TIMEOUT ' "$dir/$topic.txt" || true
+  grep -q '^INSTRUMENTATION_RESULT: probe=PASS' "$dir/$topic.txt" || failed=1
+  grep -q '^INSTRUMENTATION_CODE: -1' "$dir/$topic.txt" || failed=1
 done
+# Report both independent native scenarios, but either failure still fails the job.
+test "$failed" -eq 0
 if [[ "${1:-}" == fixed ]]; then
   for marker in HA_BACK_ASKS_BEFORE_LEAVING HA_BACK_CANCEL_RETAINS_BOTH_VALUES \
       HA_EXPLICIT_DISCARD_RESTORES_SAVED_VALUES HA_ROTATION_RETAINS_BOTH_VALUES HA_ADDRESSES_NOT_SERIALIZED \

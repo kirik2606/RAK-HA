@@ -98,11 +98,17 @@ final class RakMechanicsEvidenceProbe {
                 require(RakOfflineVisualProbe.clickDialog(a,"Продолжить настройку"),"HA_KEEP_ADDRESS_EDITS");
                 record("HA_BACK_CANCEL_RETAINS_BOTH_VALUES",addresses(a,DRAFT_LOCAL,DRAFT_REMOTE));
             });
+            // Dialog.dismiss() returns before input focus is restored to the Activity window.
+            // A second injected key must be targeted at the form, not the dying dialog.
+            helper.ui(()->traceFocus(a,"BEFORE_REFOCUS"));
+            stage("HA_BACK_WAIT_FOR_FORM_FOCUS",()->a.resumed&&a.dialogs.isEmpty()
+                &&a.getWindow().getDecorView().hasWindowFocus()&&a.systemBackCallback!=null);
+            helper.ui(()->traceFocus(a,"AT_SECOND_BACK"));
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
-            helper.await("HA Back opens discard prompt again",()->!a.dialogs.isEmpty());
+            stage("HA_BACK_WAIT_FOR_SECOND_PROMPT",()->!a.dialogs.isEmpty());
             helper.ui(()->require(RakOfflineVisualProbe.clickDialog(a,"Выйти"),"HA_DISCARD_ADDRESS_EDITS"));
         }
-        helper.await("actual Back navigates from HA form",()->!"cloud_settings".equals(a.page));
+        stage("HA_BACK_WAIT_FOR_PARENT_PAGE",()->!"cloud_settings".equals(a.page));
         helper.ui(()->{
             if(!fixed)record("HA_BACK_NO_DISCARD_CONFIRMATION",a.dialogs.isEmpty());
             a.cloud.pairing.showFor(VehicleProfiles.active(p));
@@ -181,6 +187,17 @@ final class RakMechanicsEvidenceProbe {
                 MainActivity latest=current.get();if(latest!=a)latest.finish();
             });
         }
+    }
+
+    private static void traceFocus(MainActivity a,String marker){
+        android.util.Log.i(LOG,"STAGE "+marker+" focused="+a.getWindow().getDecorView().hasWindowFocus()
+            +" dialogs="+a.dialogs.size()+" resumed="+a.resumed+" backRegistered="+(a.systemBackCallback!=null));
+    }
+
+    private void stage(String marker,java.util.function.BooleanSupplier ready)throws Exception {
+        android.util.Log.i(LOG,"STAGE "+marker);
+        try {helper.await(marker,ready);}
+        catch(AssertionError timeout){android.util.Log.w(LOG,"TIMEOUT "+marker);throw timeout;}
     }
 
     private void hitSettingsTab(MainActivity a)throws Exception {
