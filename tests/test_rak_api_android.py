@@ -214,8 +214,11 @@ def exercise_native_phase(admin, counts, provider):
             state = {"engine_running": phase == "on", "ignition_switch": "EngineOn" if phase != "off" else "EngineOff"}
         else:
             raw = {"off": "disabled", "starting": "enabling", "on": "enabled"}[requested]
+            # Model a 520-second offer that is never in the future of either
+            # lab clock; Android still validates an exact upstream deadline.
+            deadline_at = min(now, guest_now)
             auto = {"available": stage != "disabled", "state": raw,
-                    "current_mode": {"engine": requested != "off"}, "until": int(now.timestamp())+520}
+                    "current_mode": {"engine": requested != "off"}, "until": int(deadline_at.timestamp())+520}
             if stage == "blocked":
                 auto["configuration"] = {"engine": False}
             state = zont.zont_state({"io": {"auto-ignition": auto, "engine-state": requested == "on",
