@@ -1,0 +1,45 @@
+name: Diagnose exact 5.4.12 promotion inputs (read-only)
+on:
+  push:
+    branches: ['diag/5.4.12-exact-promotion-inputs']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  public-metadata:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/diag/5.4.12-exact-promotion-inputs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Compare exact guarded selectors with direct-ID metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          repo="$GITHUB_REPOSITORY"
+          sha=1f02494a341f7587a424ebe2fce0d6d70537cc6c
+          branch=feature/telemetry-ux-v5412
+          run=50650738935
+          gh version
+          jq --version
+          for ref in "$branch" 'rc/5.4.12'; do gh api "repos/$repo/git/ref/heads/$ref" --jq .object.sha; done
+          gh api "repos/$repo/releases/latest" --jq .tag_name
+          workflow="$(gh api "repos/$repo/actions/workflows/telemetry-ux-stable-v5412.yml" --jq .id)"
+          printf 'workflow=%s\n' "$workflow"
+          gh api --method GET "repos/$repo/actions/workflows/$workflow/runs" -f event=push -f branch="$branch" -f head_sha="$sha" -f per_page=20 > "$RUNNER_TEMP/runs.json"
+          printf 'filtered-gh=%s\n' "$?"
+          jq -c '{total_count,rows:[.workflow_runs[]|{id,head_branch,head_sha,workflow_id,event,repo:.repository.full_name,head_repo:.head_repository.full_name,status,conclusion}]}' "$RUNNER_TEMP/runs.json"
+          checked="$(jq -er --arg branch "$branch" --arg sha "$sha" --arg repo "$repo" --argjson workflow "$workflow" '
+            [.workflow_runs[] | select(.head_branch==$branch and .head_sha==$sha and .workflow_id==$workflow and .event=="push"
+              and .head_repository.full_name==$repo and .repository.full_name==$repo)] | sort_by(.created_at) | last
+            | select(.status=="completed" and .conclusion=="success") | .id' "$RUNNER_TEMP/runs.json")"
+          printf 'selector A exit=%s checked=%s\n' "$?" "$checked"
+          gh api "repos/$repo/actions/runs/$run" | jq -c '{id,head_branch,head_sha,workflow_id,event,repo:.repository.full_name,head_repo:.head_repository.full_name,status,conclusion}'
+          gh api "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100" | jq -c '{total_count,success:[.jobs[]|select(.conclusion=="success")|.name]}'
+          gh api "repos/$repo/actions/runs/$run/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json"
+          jq -c '[.artifacts[]|{id,name,expired,digest,workflow_run}]' "$RUNNER_TEMP/artifacts.json"
+          archive_meta="$(jq -ec --arg name "rak-release-unsigned-$run" --arg sha "$sha" --arg branch "$branch" --argjson run "$run" '
+            [.artifacts[] | select(.name==$name and .expired==false and .workflow_run.id==$run
+             and .workflow_run.head_sha==$sha and .workflow_run.head_branch==$branch)] |
+             select(length==1) | .[0] | select(.digest|test("^sha256:[a-f0-9]{64}$")) | {id,digest}' "$RUNNER_TEMP/artifacts.json")"
+          printf 'selector B exit=%s archive=%s\n' "$?" "$archive_meta"
