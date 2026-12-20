@@ -241,7 +241,11 @@ public final class RakApiProbe extends Instrumentation {
             String mode = args.getString("mode");
             localOrigin=args.getString("local_origin");alternateOrigin=args.getString("alternate_origin");unavailableOrigin=args.getString("unavailable_origin");
             require("1".equals(args.getString("isolated")));
-            if ("offline_visual".equals(mode)) {
+            if ("fold_layout".equals(mode)) {
+                new RakFoldLayoutProbe(this,context).run(args.getString("fixture"),
+                    "1".equals(args.getString("center")), "1".equals(args.getString("expanded_text")),
+                    "1".equals(args.getString("audit_only")), "1".equals(args.getString("resize")));
+            } else if ("offline_visual".equals(mode)) {
                 new RakOfflineVisualProbe(this,context).run(args.getString("theme_mode","system"));
             } else if ("bind_widget_fixture".equals(mode)) {
                 result.putInt("widget_id",RakPresentationProbe.bindWidgetFixture(context));
