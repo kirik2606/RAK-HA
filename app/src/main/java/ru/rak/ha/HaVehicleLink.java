@@ -34,6 +34,23 @@ final class HaVehicleLink {
         }
     }
 
+    /**
+     * Main-screen Start presentation only. Source times are never rewritten,
+     * and no retained fields reach telemetry, widget, or command transport.
+     */
+    static final class StartHint {
+        private long at,seen;
+        void clear(){at=seen=0;}
+        void accept(long now,boolean eligible,boolean missing,long proofAt){
+            if(!eligible){at=0;return;}
+            if(missing)return;
+            if(fresh(proofAt,now)&&proofAt>=seen&&(at>0||proofAt>seen)){at=proofAt;seen=proofAt;}
+            else at=0;
+        }
+        boolean available(long now,boolean eligible){return eligible&&fresh(at,now);}
+        private static boolean fresh(long proof,long now){return proof>0&&proof<=now&&now-proof<AutostartState.SAMPLE_MS;}
+    }
+
     private String scope="",manualScope="";
     // The latest presentation proof does not stand in for per-sensor data.
     // The high-water mark persists separately so old late packets cannot

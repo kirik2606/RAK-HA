@@ -19,6 +19,7 @@ final class RakDashboard implements AutoCloseable {
     private final long foreground;
     private final String refreshScope;
     private HaVehicleRefresh.Wait providerWait;
+    private final HaVehicleRefresh.DeferredTecel deferredTecel=new HaVehicleRefresh.DeferredTecel();
     private HaVehicleRefresh.Status providerStatus;
     private volatile long fastUntil;
     void fastReadFor(long ms){fastUntil=SystemClock.elapsedRealtime()+Math.min(20000,Math.max(0,ms));refresh();}
@@ -83,10 +84,15 @@ final class RakDashboard implements AutoCloseable {
             return false;
         }
         boolean cold=MainActivity.haRefreshForeground.claimCold(foreground,refreshScope,supported,bound);
-        if(!manual&&!cold)return false;
+        boolean nativeTecel=supported&&RakApiVehicle.available(caps,"tecel_session_independent");
+        boolean fresh=nativeTecel&&HaVehicleLinkSnapshot.read(caps,state,wall).coreAt>0;
+        boolean deferredRetry=deferredTecel.retry(mono,nativeTecel,fresh,manual);
+        if(!manual&&!cold&&!deferredRetry)return false;
         if(!supported){if(manual)finishProvider(stateAllowed,null);return false;} // legacy HA snapshot only
         check();if(!MainActivity.haRefreshForeground.current(foreground))return false;
         providerStatus=s.refreshVehicle();
+        if(cold&&!manual&&nativeTecel&&!fresh&&providerStatus==HaVehicleRefresh.Status.DEFERRED)
+            deferredTecel.deferred(SystemClock.elapsedRealtime());
         if(providerStatus.observes())providerWait=new HaVehicleRefresh.Wait(observations(state,wall,false),wall,mono,manual);
         else{
             if(manual)finishProvider(true,providerStatus==HaVehicleRefresh.Status.DEFERRED?

@@ -30,6 +30,23 @@ final class HaVehicleRefresh {
    return supported&&bound&&current(t)&&scope!=null&&!scope.isEmpty()&&attempted.add(scope);
   }
  }
+ /**
+  * At most one extra read for a cold, native Tecel admission deferral.
+  * Owned by the current authenticated dashboard, never by commands or a timer service.
+  */
+ static final class DeferredTecel {
+  private long deferredAt=-1;
+  private boolean finished;
+  void deferred(long now){if(!finished&&deferredAt<0)deferredAt=now;}
+  boolean retry(long now,boolean eligible,boolean fresh,boolean manual){
+   if(finished||deferredAt<0)return false;
+   long age=now-deferredAt;
+   if(!eligible||fresh||manual||age<0||age>=30_000){finished=true;return false;}
+   if(age<11_000)return false; // Gateway and Car both have a 10 s admission budget.
+   finished=true;
+   return true;
+  }
+ }
  static final class Sample {
   final long received,measured;
   Sample(long received,long measured){this.received=received;this.measured=measured;}

@@ -37,6 +37,7 @@ final class ProfileConnectionEdit {
    String title=VehicleProfiles.label(a.prefs,id);SharedPreferences.Editor ed=a.prefs.edit();
    SecureStorage.Kind kind="tecel".equals(next)?SecureStorage.Kind.TECEL:SecureStorage.Kind.EXTERNAL;
    SecureStorage.writeProfile(a,ed,kind,id,credentials.toString().getBytes(StandardCharsets.UTF_8));
+   ed.remove(key(OnlineSettings.TECEL_MINUTES)); // credentials/connection replaced: confirm units again
    if(!oldSource.equals(next)&&OnlineSettings.validSource(oldSource))ed.putString(key(OnlineSettings.deviceKey(oldSource)),oldDevice);
    ed.putString(key("online_source"),next).putString(key("direct_provider"),next).putString(key("cloud_device"),device).putString(key(OnlineSettings.deviceKey(next)),device).putString(key("tecel".equals(next)?"tecel_name":"external_name"),name);
    if(!VehicleProfiles.drafting(a.prefs))ed.putString(key(VehicleProfiles.TITLE),title);

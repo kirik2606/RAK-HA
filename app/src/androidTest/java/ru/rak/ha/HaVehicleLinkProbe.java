@@ -67,6 +67,33 @@ final class HaVehicleLinkProbe {
             require(HaVehicleLinkSnapshot.currentField(doors,"driver_door",NOW)==NOW-2000&&
                 HaVehicleLinkSnapshot.currentField(doors,"front_pass_door",NOW)==0,
                 "doors read per-field existing source freshness; an old one must not become currently all closed");
+            JSONObject caps=new JSONObject().put("tecel_session_independent",true).put("vehicle_data_available",true)
+                .put("commands_available",true).put("permissions",new org.json.JSONArray().put("vehicle.read").put("command.start"))
+                .put("manual_command_actions",new org.json.JSONArray().put("start"));
+            JSONObject missingRow=new JSONObject().put("quality","unavailable").put("value",JSONObject.NULL)
+                .put("ha_observed_at",JSONObject.NULL).put("vehicle_measured_at",JSONObject.NULL);
+            JSONObject phaseOff=new JSONObject().put("remote_start_phase",current("off")).put("remote_start_session",current(false));
+            JSONObject stopped=new JSONObject(phaseOff.toString()).put("rpm",row(0,NOW-1000,time(NOW-3000)))
+                .put("connection",current(false));
+            require(RakApiVehicle.hasTecelStartUiPermission(caps)&&RakApiVehicle.tecelStartUiProof(stopped,caps,NOW)==NOW-3000,
+                "original oldest observation supports Start; Tecel sleep is not an explicit provider outage");
+            require(!RakApiVehicle.hasTecelStartUiPermission(new JSONObject(caps.toString()).put("manual_command_actions",new org.json.JSONArray())),
+                "display fallback does not trust a stale cached command catalog");
+            JSONObject emptyPhysics=new JSONObject(phaseOff.toString()).put("rpm",missingRow);
+            require(RakApiVehicle.tecelStartUiProjectionMissing(emptyPhysics,NOW),"no physical fields in authenticated projection");
+            require(!RakApiVehicle.tecelStartUiProjectionMissing(new JSONObject(emptyPhysics.toString()).put("rpm",current(800)),NOW),
+                "positive RPM wins over prior stopped presentation");
+            require(!RakApiVehicle.tecelStartUiProjectionMissing(new JSONObject(emptyPhysics.toString()).put("ignition",current(true)),NOW)
+                &&!RakApiVehicle.tecelStartUiProjectionMissing(new JSONObject(emptyPhysics.toString()).put("remote_start_readiness",current("blocked")),NOW)
+                &&!RakApiVehicle.tecelStartUiProjectionMissing(new JSONObject(emptyPhysics.toString()).put("remote_start_phase",missingRow),NOW)
+                &&!RakApiVehicle.tecelStartUiProjectionMissing(new JSONObject(emptyPhysics.toString()).put("connection",current(JSONObject.NULL)),NOW),
+                "clear the hint on newer ignition, provider denial, phase clear, or unavailable connectivity");
+            require(RakApiVehicle.tecelStartUiProof(new JSONObject(stopped.toString()).put("rpm",current(0).put("last_known",true)),caps,NOW)==0,
+                "previous RPM is not an authoritative current stop");
+            JSONObject active=new JSONObject().put("remote_start_phase",current("on")).put("remote_start_session",current(true))
+                .put("remote_start_remaining_minutes",current(19).put("unit","min"));
+            require(Integer.valueOf(19).equals(RakApiVehicle.autostart(active,caps,NOW).minutes),
+                "existing calibrated HA wire field continues to render as minutes");
             require(ReadRecovery.optional(true,503,false,false)==ReadRecovery.OptionalOutcome.RENEW
                     &&ReadRecovery.optional(true,429,false,false)==ReadRecovery.OptionalOutcome.FAIL,
                     "optional transport 503 preserves primary; distinct 429 keeps the existing protected stop");

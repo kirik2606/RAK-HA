@@ -184,6 +184,45 @@ final class RakApiVehicle {
         else readiness=AutostartState.readiness(reportedReadiness,fields.has(read));
         return new AutostartState(ignition,running,active,neutral,phase,readiness,online,typed||fields.has(remote),seconds,minutes);
     }
+    static boolean hasTecelStartUiPermission(JSONObject caps){
+        return available(caps,"tecel_session_independent")&&available(caps,"vehicle_data_available")
+            &&permitted(caps,"vehicle.read")&&caps.has("manual_command_actions")&&explicitManualAction(caps,"start");
+    }
+    /** The oldest of the supporting observations, never the latest response timestamp. */
+    static long tecelStartUiProof(JSONObject fields,JSONObject caps,long now){
+        AutostartState auto=autostart(fields,caps,now);
+        if(auto.phase!=AutostartState.Phase.OFF||auto.action()!=AutostartState.START||Boolean.TRUE.equals(auto.ignition))return 0;
+        long phase=HaVehicleLinkSnapshot.currentField(fields,REMOTE_PHASE,now);
+        long session=HaVehicleLinkSnapshot.currentField(fields,"remote_start_session",now);
+        long engine=HaVehicleLinkSnapshot.currentField(fields,"engine_running",now);
+        long rpm=HaVehicleLinkSnapshot.currentField(fields,"rpm",now);
+        String explicit=freshValue(fields,"engine_running",now,false), rev=freshValue(fields,"rpm",now,false);
+        // Keep only verifiable non-contradictory stopped-engine data in this
+        // narrow display fallback. The full command path evaluates fresh data separately.
+        if("on".equals(explicit)||VehicleSafety.rpm(rev)>0)return 0;
+        long physical=Math.max("off".equals(explicit)?engine:0,VehicleSafety.rpm(rev)==0?rpm:0);
+        return Math.min(physical,Math.min(phase,session));
+    }
+    static boolean tecelStartUiProjectionMissing(JSONObject fields,long now){
+        if(!absentTelemetry(fields,"engine_running")||!absentTelemetry(fields,"rpm"))return false;
+        if(!absentTelemetry(fields,"ignition")&&!"off".equals(freshValue(fields,"ignition",now,false)))return false;
+        if(fields.has("remote_start")&&!absentTelemetry(fields,"remote_start")
+            &&!"off".equals(freshValue(fields,"remote_start",now,false)))return false;
+        // An explicitly erased phase pair can hide a contradiction on the
+        // source and must never be treated like simple omission.
+        if((fields.has(REMOTE_PHASE)||fields.has("remote_start_session"))&&pairedRemotePhase(fields,now)!=AutostartState.Phase.OFF)return false;
+        if(!absentTelemetry(fields,"remote_start_readiness")&&!"ready".equals(freshValue(fields,"remote_start_readiness",now,false)))return false;
+        if(!absentTelemetry(fields,"remote_start_reason"))return false;
+        if(!absentTelemetry(fields,"program_neutral")&&!"on".equals(freshValue(fields,"program_neutral",now,false)))return false;
+        // For this exact independent source a normal connection OFF is just
+        // a sleeping session; a timestamped unavailability is not that state.
+        return absentTelemetry(fields,"connection")||!"unknown".equals(freshValue(fields,"connection",now,false));
+    }
+    private static boolean absentTelemetry(JSONObject fields,String key){
+        if(!fields.has(key))return true;
+        JSONObject row=fields.optJSONObject(key);
+        return clearedPhaseRow(row)&&!row.has("last_known_value")&&!row.optBoolean("last_known",false);
+    }
     static boolean autostartExtend(JSONObject fields,long now){return autostartExtend(fields,null,now);}
     static boolean autostartExtend(JSONObject fields,JSONObject caps,long now){
         boolean typed=reportsAutostartPhase(fields);

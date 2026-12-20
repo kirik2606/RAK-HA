@@ -82,6 +82,9 @@ final class AutostartState {
   private Phase phase=Phase.UNKNOWN;
   private boolean reported,ordinaryStopFallback;
   private long received,validUntil,exchange;
+  private long sessionAt,sessionExchange,timerAt,timerUntil,timerExchange;
+  private boolean seenTransition,seenSessionBoundary;
+  private Integer timerMinutes;
   void observe(Object raw,long elapsed,long deviceExchange,long wall){
    boolean first=!reported;
    reported=true;
@@ -98,6 +101,13 @@ final class AutostartState {
    }
    // An unstamped replay cannot prolong a live state.
    if(received>0&&next==phase&&deviceExchange<=exchange)return;
+   boolean oldActive=active(phase)&&elapsed<validUntil;
+   if(next==Phase.OFF||next==Phase.STARTING)seenSessionBoundary=true;
+   if(!active(next)||!oldActive||next==Phase.STARTING&&phase!=Phase.STARTING){
+    sessionAt=active(next)?elapsed:0;sessionExchange=active(next)?deviceExchange:0;
+    timerAt=timerUntil=timerExchange=0;timerMinutes=null;
+    seenTransition=next==Phase.STARTING||next==Phase.ON&&phase==Phase.OFF&&elapsed<validUntil;
+   }
    phase=next;received=elapsed;ordinaryStopFallback=next==Phase.OFF;
    validUntil=elapsed+SAMPLE_MS-(deviceExchange>0?Math.max(0,wall-deviceExchange):0);
    if(deviceExchange>0)exchange=deviceExchange;
@@ -108,11 +118,36 @@ final class AutostartState {
    if("EnabledStarted".equals(raw))return Phase.ON;
    return Phase.UNKNOWN;
   }
+  private static boolean active(Phase p){return p==Phase.STARTING||p==Phase.ON;}
+  void observeTimer(Object raw,long elapsed,long deviceExchange,long wall){observeTimer(raw,elapsed,deviceExchange,wall,false);}
+  void observeTimer(Object raw,long elapsed,long deviceExchange,long wall,boolean phaseInFrame){
+   if(!active(phase)||sessionAt<=0||elapsed<sessionAt||elapsed>=validUntil||elapsed<timerAt)return;
+   if(deviceExchange>0&&(deviceExchange>wall||deviceExchange<sessionExchange||deviceExchange<timerExchange
+       ||!recent(deviceExchange,wall,SAMPLE_MS)||sessionExchange<=0&&seenSessionBoundary&&!phaseInFrame&&timerMinutes==null))return;
+   double numeric=raw instanceof Number?((Number)raw).doubleValue():0;
+   Integer next=numeric>=1&&numeric<=1440&&numeric==Math.rint(numeric)?(int)numeric:null;
+   // An absent timestamp can accompany an accepted phase transition. A
+   // timer-only delta cannot seed the timer, nor can a repeated value re-age it.
+   boolean linked=phaseInFrame&&received==elapsed&&seenTransition;
+   if(next==null){timerMinutes=null;timerAt=elapsed;timerUntil=0;timerExchange=Math.max(timerExchange,deviceExchange);return;}
+   if(deviceExchange<=0&&!linked&&(timerMinutes==null||next>=timerMinutes||elapsed>=timerUntil))return;
+   if(next.equals(timerMinutes)&&deviceExchange<=timerExchange)return;
+   if(deviceExchange==timerExchange&&deviceExchange>0&&timerAt>0&&(timerMinutes==null||next>timerMinutes))return;
+   timerAt=elapsed;timerMinutes=next;timerExchange=Math.max(timerExchange,deviceExchange);
+   long age=deviceExchange>0?wall-deviceExchange:0;
+   long until=elapsed+Math.min(SAMPLE_MS,next*60_000L)-age;
+   // An unlabeled delta may lower an existing still-current display, not keep it alive.
+   timerUntil=deviceExchange<=0&&!linked?Math.min(timerUntil,until):until;
+  }
   AutostartState state(Boolean ignition,Boolean running,boolean connected,long elapsed){
+   return state(ignition,running,connected,elapsed,false);
+  }
+  AutostartState state(Boolean ignition,Boolean running,boolean connected,long elapsed,boolean unitsConfirmed){
    Phase live=connected&&received>0&&elapsed>=received&&elapsed<validUntil?phase:Phase.UNKNOWN;
    Boolean active=live==Phase.ON?Boolean.TRUE:live==Phase.OFF?Boolean.FALSE:null;
    Readiness readiness=!connected||reported&&live==Phase.UNKNOWN&&!ordinaryStopFallback?Readiness.UNKNOWN:Readiness.LEGACY;
-   return new AutostartState(ignition,running,active,null,live,readiness,connected,reported,null,null);
+   Integer minutes=unitsConfirmed&&live==Phase.ON&&timerAt>=sessionAt&&elapsed>=timerAt&&elapsed<timerUntil?timerMinutes:null;
+   return new AutostartState(ignition,running,active,null,live,readiness,connected,reported,null,minutes);
   }
   boolean confirms(Phase target,long attempted,long elapsed){
    return received>attempted&&elapsed>=received&&elapsed<validUntil&&phase==target;
