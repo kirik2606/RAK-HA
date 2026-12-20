@@ -291,6 +291,40 @@ final class RakOfflineVisualProbe {
             require(restore.commit());
         }
     }
+    void haRouteMustNotMaskMissingVehicleEvidence(MainActivity a){
+        final CloudScreen cloud=a.cloud;
+        final android.content.SharedPreferences prefs=a.getSharedPreferences("settings",0);
+        final boolean demo=prefs.getBoolean(DemoSession.FLAG,false);
+        final String source=prefs.getString("online_source",null);
+        final org.json.JSONObject fieldsBefore=cloud.rakAutostartFields,capsBefore=cloud.rakCaps;
+        final long lastBefore=cloud.last;
+        final boolean remoteBefore=cloud.backupRoute;
+        try{
+            require(prefs.edit().putBoolean(DemoSession.FLAG,false).putString("online_source","ha").commit());
+            require(!a.demo()&&!OnlineSettings.direct(a.prefs));
+            cloud.selected="rak-v1:synthetic-native-vehicle";
+            org.json.JSONObject caps=new org.json.JSONObject().put("vehicle_data_available",true)
+                .put("tecel_session_independent",true).put("permissions",new org.json.JSONArray().put("vehicle.read"));
+            String now=java.time.Instant.now().minusSeconds(1).toString(),
+                old=java.time.Instant.now().minusSeconds(180).toString();
+            org.json.JSONObject staleRpm=new org.json.JSONObject().put("value",1850).put("quality","unverified")
+                .put("unit","об/мин").put("ha_observed_at",old).put("vehicle_measured_at",org.json.JSONObject.NULL);
+            org.json.JSONObject metadata=new org.json.JSONObject().put("value",now).put("quality","unverified")
+                .put("ha_observed_at",now).put("vehicle_measured_at",org.json.JSONObject.NULL);
+            org.json.JSONObject state=new org.json.JSONObject().put("rpm",staleRpm).put("last_update",metadata);
+            cloud.rakSnapshot(caps,state,new org.json.JSONObject(),true,System.currentTimeMillis(),true);
+            cloud.render();
+            require(cloud.status.getText().toString().contains("HA подключён")&&cloud.status.getText().toString().contains("удалённо"));
+            require(textView(a.root,"Получаем данные авто…")!=null);
+            require(textView(a.root,"Нет связи с авто")==null);
+        }catch(org.json.JSONException failure){throw new AssertionError(failure);}
+        finally{
+            cloud.rakAutostartFields=fieldsBefore;cloud.rakCaps=capsBefore;cloud.last=lastBefore;cloud.backupRoute=remoteBefore;
+            android.content.SharedPreferences.Editor restore=prefs.edit().putBoolean(DemoSession.FLAG,demo);
+            if(source==null)restore.remove("online_source");else restore.putString("online_source",source);
+            require(restore.commit());DemoSession.load(cloud);cloud.render();
+        }
+    }
     void run(String theme)throws Exception{
         require(!RakApiProfiles.configured(SecureStorage.prefs(context))&&!OnlineSettings.saved(SecureStorage.prefs(context)));
         require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit());
@@ -348,6 +382,7 @@ final class RakOfflineVisualProbe {
             ui("direct-tecel-autostart-state",()->tecelAutostartReadout(a));
             ui("vehicle-status-no-last-known",()->unavailableVehicleReadouts(a));
             ui("vehicle-rpm-freshness",()->haRpmTileUsesFreshEvidence(a));
+            ui("separate-HA-and-vehicle-freshness",()->haRouteMustNotMaskMissingVehicleEvidence(a));
             ui("additional-button-editor",()->{
                 DemoSession.engine(false);DemoSession.load(a.cloud);a.cloud.render();
                 View editor=described(a.getWindow().getDecorView(),"Настройка кнопок управления");
