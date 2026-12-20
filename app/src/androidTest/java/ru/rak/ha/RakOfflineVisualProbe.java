@@ -298,7 +298,7 @@ final class RakOfflineVisualProbe {
         final String source=prefs.getString("online_source",null);
         final org.json.JSONObject fieldsBefore=cloud.rakAutostartFields,capsBefore=cloud.rakCaps;
         final long lastBefore=cloud.last;
-        final boolean remoteBefore=cloud.backupRoute;
+        final boolean remoteBefore=cloud.backupRoute,blockedBefore=cloud.blocked;
         try{
             require(prefs.edit().putBoolean(DemoSession.FLAG,false).putString("online_source","ha").commit());
             require(!a.demo()&&!OnlineSettings.direct(a.prefs));
@@ -312,14 +312,52 @@ final class RakOfflineVisualProbe {
             org.json.JSONObject metadata=new org.json.JSONObject().put("value",now).put("quality","unverified")
                 .put("ha_observed_at",now).put("vehicle_measured_at",org.json.JSONObject.NULL);
             org.json.JSONObject state=new org.json.JSONObject().put("rpm",staleRpm).put("last_update",metadata);
+            for(String key:new String[]{"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk"})
+                state.put(key,new org.json.JSONObject().put("value",false).put("quality","unverified").put("ha_observed_at",old));
+            state.put("guard",new org.json.JSONObject().put("value",false).put("quality","unverified").put("ha_observed_at",old));
             cloud.rakSnapshot(caps,state,new org.json.JSONObject(),true,System.currentTimeMillis(),true);
             cloud.render();
+            final int existingGuard=cloud.guardCommand();
+            final boolean existingGuardEnabled=cloud.usableCommand(existingGuard);
             require(cloud.status.getText().toString().contains("HA подключён")&&cloud.status.getText().toString().contains("удалённо"));
-            require(textView(a.root,"Получаем данные авто…")!=null);
-            require(textView(a.root,"Нет связи с авто")==null);
+            require(textView(a.getWindow().getDecorView(),"Получаем данные авто…")!=null);
+            require(!cloud.status.getText().toString().contains("данные авто"));
+            require(!cloud.doorSummary.getText().toString().contains("Всё закрыто"));
+            require(textView(a.getWindow().getDecorView(),"Нет связи с авто")==null);
+            long advanced=SystemClock.elapsedRealtime()+HaVehicleLink.OPEN_GRACE_MS+1000;
+            cloud.renderHaVehicleLink(cloud.haVehicleView(System.currentTimeMillis(),advanced));
+            require("Нет связи с авто".contentEquals(cloud.vehicleLinkStatus.getText())&&
+                "Нет связи с авто".contentEquals(cloud.vehicleLinkStatus.getContentDescription()));
+            require(cloud.vehicleLinkStatus.getVisibility()==View.VISIBLE);
+            cloud.renderHaVehicleLink(cloud.haVehicleView(System.currentTimeMillis(),advanced+1000));
+            require("Нет связи с авто".contentEquals(cloud.vehicleLinkStatus.getText()));
+            require(cloud.engineCommand()==AutostartState.NONE&&cloud.guardCommand()==existingGuard
+                &&cloud.usableCommand(existingGuard)==existingGuardEnabled);
+            // Same bound vehicle: a genuinely observed, current voltage is enough
+            // to remove the badge without inventing engine, ignition or start.
+            org.json.JSONObject voltage=new org.json.JSONObject().put("value",14.6).put("quality","unverified")
+                .put("unit","V").put("ha_observed_at",now).put("vehicle_measured_at",org.json.JSONObject.NULL);
+            state.put("battery_voltage",voltage);
+            cloud.rakSnapshot(caps,state,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
+            cloud.render();
+            require(cloud.status.getText().toString().contains("HA подключён")&&cloud.status.getText().toString().contains("локально"));
+            require(cloud.status.getText().toString().contains("данные авто")&&cloud.vehicleLinkStatus.getVisibility()==View.GONE);
+            require(cloud.autostartStatus().running==null&&cloud.autostartStatus().ignition==null&&cloud.engineCommand()==AutostartState.NONE);
+            cloud.rakOptionalInterrupted(); // already accepted primary survives the optional 503 recovery
+            cloud.render();
+            require(cloud.vehicleLinkStatus.getVisibility()==View.GONE&&cloud.status.getText().toString().contains("данные авто"));
+            org.json.JSONObject denied=new org.json.JSONObject().put("vehicle_data_available",false);
+            cloud.rakSnapshot(denied,state,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
+            cloud.render();
+            require("Нет доступа к данным автомобиля".contentEquals(cloud.status.getText())&&cloud.vehicleLinkStatus.getVisibility()==View.GONE);
+            require(cloud.rakAutostartFields.length()==0);
+            cloud.rakFailure("Доступ RAK HA отклонён",true,true);
+            cloud.render();
+            require("Нет доступа к данным автомобиля".contentEquals(cloud.status.getText())&&cloud.vehicleLinkStatus.getVisibility()==View.GONE);
         }catch(org.json.JSONException failure){throw new AssertionError(failure);}
         finally{
-            cloud.rakAutostartFields=fieldsBefore;cloud.rakCaps=capsBefore;cloud.last=lastBefore;cloud.backupRoute=remoteBefore;
+            cloud.haVehicleLink.clear();cloud.rakAutostartFields=fieldsBefore;cloud.rakCaps=capsBefore;cloud.last=lastBefore;cloud.backupRoute=remoteBefore;
+            cloud.blocked=blockedBefore;cloud.rakOptionalRecovering=false;
             android.content.SharedPreferences.Editor restore=prefs.edit().putBoolean(DemoSession.FLAG,demo);
             if(source==null)restore.remove("online_source");else restore.putString("online_source",source);
             require(restore.commit());DemoSession.load(cloud);cloud.render();
@@ -382,6 +420,7 @@ final class RakOfflineVisualProbe {
             ui("direct-tecel-autostart-state",()->tecelAutostartReadout(a));
             ui("vehicle-status-no-last-known",()->unavailableVehicleReadouts(a));
             ui("vehicle-rpm-freshness",()->haRpmTileUsesFreshEvidence(a));
+            ui("HA-vehicle-evidence-matrix",HaVehicleLinkProbe::run);
             ui("separate-HA-and-vehicle-freshness",()->haRouteMustNotMaskMissingVehicleEvidence(a));
             ui("additional-button-editor",()->{
                 DemoSession.engine(false);DemoSession.load(a.cloud);a.cloud.render();

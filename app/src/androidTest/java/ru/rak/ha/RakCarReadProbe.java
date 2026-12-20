@@ -48,6 +48,10 @@ final class RakCarReadProbe {
             long now=System.currentTimeMillis();
             require(RakApiVehicle.reportsAutostartPhase(fields),"typed provider phase received from live HA Gateway");
             AutostartState view=RakApiVehicle.autostart(fields,caps,now);
+            HaVehicleLink.Snapshot vehicleEvidence=HaVehicleLinkSnapshot.read(caps,fields,now);
+            require(vehicleEvidence.nativeSource,"provider-scoped vehicle clock also identified through actual Gateway");
+            if("stale".equals(stage)||"future".equals(stage))require(vehicleEvidence.coreAt==0,"Gateway stale/future numeric values cannot prove the vehicle live");
+            if("on".equals(stage))require(vehicleEvidence.coreAt>0,"Gateway recent engine and RPM are genuine scoped evidence");
             nativePhaseEvidence(report,fields,caps,view,now);
             boolean validStage="off".equals(stage)||"blocked".equals(stage)||"starting".equals(stage)||"on".equals(stage);
             if(validStage){
@@ -98,6 +102,8 @@ final class RakCarReadProbe {
             require(shown.get(),"native phase reached the actual dashboard");
             ui(()->{
                 CloudScreen cloud=activity.cloud;cloud.render();
+                require(cloud.status.getText().toString().contains("данные авто")
+                    &&cloud.vehicleLinkStatus.getVisibility()==android.view.View.GONE,"native recent samples label vehicle time independently of HA route");
                 String rendered=cloud.remoteStatus.getText().toString().toLowerCase(java.util.Locale.ROOT);
                 CharSequence content=cloud.remoteStatus.getContentDescription();
                 String announced=content==null?rendered:content.toString().toLowerCase(java.util.Locale.ROOT);

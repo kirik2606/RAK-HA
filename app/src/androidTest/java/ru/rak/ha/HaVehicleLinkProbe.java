@@ -1,0 +1,75 @@
+package ru.rak.ha;
+
+import java.time.Instant;
+import org.json.JSONObject;
+
+/** Fixed observations shaped as the two approved Gateways; never contacts any vehicle. */
+final class HaVehicleLinkProbe {
+    private static final long NOW=1_800_000_000_000L;
+    private static String time(long millis){return Instant.ofEpochMilli(millis).toString();}
+    private static void require(boolean valid,String label){if(!valid)throw new AssertionError(label);}
+    private static JSONObject row(Object value,long receipt,Object measurement)throws Exception{
+        return new JSONObject().put("value",value).put("quality","unverified")
+            .put("ha_observed_at",time(receipt)).put("vehicle_measured_at",measurement);
+    }
+    private static JSONObject current(Object value)throws Exception{return row(value,NOW-2000,JSONObject.NULL);}
+    private static HaVehicleLink.Snapshot read(JSONObject caps,JSONObject fields){return HaVehicleLinkSnapshot.read(caps,fields,NOW);}
+    static void run(){
+        try{
+            JSONObject noMarker=new JSONObject();
+            JSONObject tecel=new JSONObject().put("tecel_session_independent",true);
+            JSONObject tecelFields=new JSONObject().put("connection",current(false)).put("battery_voltage",current(14.6));
+            HaVehicleLink.Snapshot tecelView=read(tecel,tecelFields);
+            require(tecelView.nativeSource&&tecelView.coreAt==NOW-2000&&tecelView.offlineAt==0,
+                    "Tecel closed session and one current vehicle voltage");
+            JSONObject tecelNoCore=new JSONObject().put("connection",current(true))
+                .put("remote_start_phase",current("on")).put("remote_start_remaining_minutes",current(18))
+                .put("guard",current(true)).put("central_lock",current(false)).put("last_update",current(time(NOW)))
+                .put("last_device_exchange_time",current(time(NOW))).put("serial_no",current("synthetic"))
+                .put("temperature",current(15)).put("gsm_level",current(56)).put("latitude",current(30.0))
+                .put("program_neutral",current(true));
+            require(read(tecel,tecelNoCore).coreAt==0,"current optional, configuration and HA metadata cannot sustain live");
+            JSONObject starline=new JSONObject().put("remote_start",current(false)).put("remote_start_session",current(false))
+                .put("ignition",row(true,NOW-2000,time(NOW-5000))).put("connection",row(false,NOW-1000,time(NOW-1000)));
+            HaVehicleLink.Snapshot star=read(noMarker,starline);
+            require(star.nativeSource&&star.coreAt==NOW-5000&&star.offlineAt==NOW-1000,
+                    "StarLine prefers measured ignition and reports a separately current explicit outage marker");
+            JSONObject pandora=new JSONObject().put("engine_running",current(true)).put("speed",current(0));
+            require(read(noMarker,pandora).nativeSource&&read(noMarker,pandora).coreAt==NOW-2000,
+                    "Pandora native measured state, no optional data");
+            JSONObject zont=new JSONObject().put("remote_start_phase",current("starting"))
+                .put("remote_start_session",current(JSONObject.NULL)).put("ignition",current(false));
+            require(read(noMarker,zont).nativeSource&&read(noMarker,zont).coreAt==NOW-2000,
+                    "ZONT recognizes exact native proof and uses actual ignition, not transition/timer");
+            JSONObject oldCarGateway=new JSONObject().put("engine_running",current(JSONObject.NULL)).put("rpm",current(1200));
+            require(read(noMarker,oldCarGateway).nativeSource&&read(noMarker,oldCarGateway).coreAt==NOW-2000,
+                    "Gateway 2.0.7 registered native binding can use original receipt without optional measurements");
+            JSONObject legacy=new JSONObject().put("connection",current(true)).put("rpm",current(1850))
+                .put("last_update",current(time(NOW)));
+            require(!read(noMarker,legacy).nativeSource&&read(noMarker,legacy).coreAt==0,
+                    "legacy HA last_updated cannot prove live provider telemetry");
+            JSONObject old=new JSONObject().put("rpm",row(1850,NOW-1000,time(NOW-121_001)));
+            require(read(tecel,old).coreAt==0,"old provider measurement cannot be rescued by renewed receipt");
+            old.put("rpm",row(1850,NOW-1000,"not-a-clock"));
+            require(read(tecel,old).coreAt==0,"malformed measurement cannot fall back");
+            old.put("rpm",row(1850,NOW-1000,time(NOW+1)));
+            require(read(tecel,old).coreAt==0,"future or impossible measurement cannot fall back");
+            old.put("rpm",row(1850,NOW+1,JSONObject.NULL));
+            require(read(tecel,old).coreAt==0,"future original receipt cannot qualify");
+            old.put("rpm",row(1850,NOW-120_001,JSONObject.NULL));
+            require(read(tecel,old).coreAt==0,"old scoped receipt cannot qualify");
+            old.put("rpm",current(1850).put("last_known",true));
+            require(read(tecel,old).coreAt==0,"cached marker never current");
+            old.put("rpm",current(-1));
+            require(read(tecel,old).coreAt==0,"malformed RPM does not attest link");
+            JSONObject doors=new JSONObject().put("driver_door",current(false))
+                .put("front_pass_door",row(false,NOW-1,time(NOW-120_001)));
+            require(HaVehicleLinkSnapshot.currentField(doors,"driver_door",NOW)==NOW-2000&&
+                HaVehicleLinkSnapshot.currentField(doors,"front_pass_door",NOW)==0,
+                "doors read per-field existing source freshness; an old one must not become currently all closed");
+            require(ReadRecovery.optional(true,503,false,false)==ReadRecovery.OptionalOutcome.RENEW
+                    &&ReadRecovery.optional(true,429,false,false)==ReadRecovery.OptionalOutcome.FAIL,
+                    "optional transport 503 preserves primary; distinct 429 keeps the existing protected stop");
+        }catch(Exception e){throw new AssertionError(e);}
+    }
+}
