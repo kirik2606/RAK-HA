@@ -361,11 +361,14 @@ final class CloudScreen {
    NativeCachedAutostart start=NativeCachedAutostart.capture(AutostartState.START,
        haStartHint.originalObservation(received,startGranted),received,RakApiVehicle.nativeCachedAutostart(caps,"start"));
    NativeCachedAutostart previous=rakNativeAutostart;
-   if(start!=null)rakNativeAutostart=start;
+   if(start!=null)rakNativeAutostart=start.continuing(previous,received);
    else if(canRead&&state.length()==0&&previous!=null&&previous.action==AutostartState.STOP)
     rakNativeAutostart=previous.keepAcrossEmpty(received,RakApiVehicle.nativeCachedAutostart(caps,"stop"));
-   else rakNativeAutostart=NativeCachedAutostart.capture(AutostartState.STOP,
-       RakApiVehicle.tecelStopUiProof(rakAutostartFields,caps,received),received,RakApiVehicle.nativeCachedAutostart(caps,"stop"));
+   else{
+    NativeCachedAutostart stop=NativeCachedAutostart.capture(AutostartState.STOP,
+        RakApiVehicle.tecelStopUiProof(rakAutostartFields,caps,received),received,RakApiVehicle.nativeCachedAutostart(caps,"stop"));
+    rakNativeAutostart=stop==null?null:stop.continuing(previous,received);
+   }
    if(canRead)haVehicleLink.accept(haVehicleScope(),HaVehicleLinkSnapshot.read(caps,state,received),SystemClock.elapsedRealtime());
    else haVehicleLink.clear();
    if(canRead){

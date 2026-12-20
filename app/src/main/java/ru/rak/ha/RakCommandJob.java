@@ -92,11 +92,11 @@ final class RakCommandJob implements AutoCloseable {
             if(!extra&&!nativeCached)baseline=RakApiVehicle.baseline(expected<2?"guard":RakApiVehicle.engineField(caps,fields),fields);
             // The retained observation authorizes no result. Require a later
             // received remote-phase observation to confirm a cached-route action.
-            attemptedWall=System.currentTimeMillis();
-            if(nativeCached)baseline=java.time.Instant.ofEpochMilli(attemptedWall).toString();
             executing=true;mayHaveExecuted=true;status="unknown";
             // Start the read-only dashboard observation while the single command is in flight.
             c.ui.post(()->{if(c.rakCommand==this&&c.pendingAction!=null&&valid()&&c.rakLive!=null)c.startBurst();});
+            attemptedWall=System.currentTimeMillis();
+            if(nativeCached)baseline=java.time.Instant.ofEpochMilli(attemptedWall).toString();
             JSONObject result=s.executeConfirmedCommand(offer,true);
             status=result.optString("status","unknown");
             message=RakApiVehicle.result(result);
