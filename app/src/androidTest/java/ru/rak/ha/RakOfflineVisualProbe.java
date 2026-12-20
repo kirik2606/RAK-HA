@@ -248,7 +248,10 @@ final class RakOfflineVisualProbe {
             DemoSession.binary("connection",false);
             DemoSession.load(cloud);
             cloud.renderVehicleStatus();
-            require(!cloud.doorSummary.getText().toString().toLowerCase(java.util.Locale.ROOT).contains("последн"));
+            String footer=cloud.doorSummary.getText().toString().toLowerCase(java.util.Locale.ROOT);
+            require(footer.contains("данные неактуальны")&&!footer.contains("последн"));
+            String diagram=cloud.diagram.getContentDescription().toString().toLowerCase(java.util.Locale.ROOT);
+            require(diagram.contains("данные неактуальны")&&!diagram.contains("последн"));
         }finally{
             DemoSession.binary("connection",connectedBefore);DemoSession.load(cloud);cloud.render();
         }
