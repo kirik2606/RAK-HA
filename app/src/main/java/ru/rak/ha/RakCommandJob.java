@@ -10,6 +10,7 @@ final class RakCommandJob implements AutoCloseable {
     final String key,action;
     final int expected;
     final boolean manualSession;
+    final NativeCachedAutostart nativeIntent;
     final long expires=SystemClock.elapsedRealtime()+30000;
     volatile boolean cancelled;
     private volatile RakApiSession session;
@@ -22,8 +23,18 @@ final class RakCommandJob implements AutoCloseable {
         this(c,key,expected,false);
     }
     RakCommandJob(CloudScreen c,String key,int expected,boolean manualSession){
+        this(c,key,expected,manualSession,null);
+    }
+    RakCommandJob(CloudScreen c,String key,int expected,boolean manualSession,NativeCachedAutostart nativeIntent){
         this.c=c;this.key=key;this.expected=expected;this.manualSession=manualSession;action=RakApiVehicle.action(key);
+        if(nativeIntent!=null&&(!manualSession||nativeIntent.action!=expected
+            ||!("start".equals(action)&&expected==AutostartState.START||"stop".equals(action)&&expected==AutostartState.STOP)))
+            throw new IllegalArgumentException("Invalid cached autostart choice");
+        this.nativeIntent=nativeIntent;
         access=new RakApiVehicle.Access(c.a,c.selected);
+    }
+    private boolean nativeChoiceCurrent(){
+        return nativeIntent==null||nativeIntent.current(c.rakNativeAutostart,System.currentTimeMillis());
     }
     boolean valid(){return !cancelled&&access.current()&&SystemClock.elapsedRealtime()<expires&&!SecureStorage.deviceLocked(c.a);}
     void start(){new Thread(this::run,"rak-command").start();}
@@ -41,8 +52,15 @@ final class RakCommandJob implements AutoCloseable {
             JSONObject caps=s.capabilities();
             if(!RakApiVehicle.permittedCommand(caps,action)||!RakApiVehicle.available(caps,"vehicle_data_available")){message="Нет разрешения на команду";return;}
             boolean extra=RakApiVehicle.extraAction(key);
+            boolean nativeCached=nativeIntent!=null;
             JSONObject fields=null;
-            if(extra){if(!RakApiVehicle.additionalCatalog(caps,key,true)){message="Действие недоступно";return;}}
+            if(nativeCached){
+                // The exact provider-backed offer replaces projection-only revalidation.
+                // A failed or revoked opt-in must not downgrade to another method.
+                if(!nativeChoiceCurrent()||!RakApiVehicle.nativeCachedAutostart(caps,action)){
+                    message="Текущая проверка не разрешила автозапуск";return;
+                }
+            }else if(extra){if(!RakApiVehicle.additionalCatalog(caps,key,true)){message="Действие недоступно";return;}}
             else{
             fields=RakApiVehicle.fields(s.state());
             String guard=RakApiVehicle.value("guard",fields.optJSONObject("guard"));
@@ -63,19 +81,22 @@ final class RakCommandJob implements AutoCloseable {
                 message="Состояние HA изменилось · выберите действие заново";return;
             }
             }
-            if(!Boolean.TRUE.equals(s.commandCheck(action).opt("available"))){message="Сервер не разрешает команду";return;}
-            if(!valid())return;
-            RakApiSession.Offer offer=s.prepareConfirmedCommand(action,true);
+            if(!nativeCached&&!Boolean.TRUE.equals(s.commandCheck(action).opt("available"))){message="Сервер не разрешает команду";return;}
+            if(!valid()||!nativeChoiceCurrent())return;
+            RakApiSession.Offer offer=s.prepareConfirmedCommand(action,true,nativeCached);
             if(!valid())return;
             if("autolaunch_extend".equals(key)&&!RakApiVehicle.autostartExtend(RakApiVehicle.fields(s.state()),caps,System.currentTimeMillis())){
                 message="Нет подтверждённого времени для продления";return;
             }
-            if(!valid())return;
-            if(!extra)baseline=RakApiVehicle.baseline(expected<2?"guard":RakApiVehicle.engineField(caps,fields),fields);
+            if(!valid()||!nativeChoiceCurrent())return;
+            if(!extra&&!nativeCached)baseline=RakApiVehicle.baseline(expected<2?"guard":RakApiVehicle.engineField(caps,fields),fields);
+            // The retained observation authorizes no result. Require a later
+            // received remote-phase observation to confirm a cached-route action.
+            attemptedWall=System.currentTimeMillis();
+            if(nativeCached)baseline=java.time.Instant.ofEpochMilli(attemptedWall).toString();
             executing=true;mayHaveExecuted=true;status="unknown";
             // Start the read-only dashboard observation while the single command is in flight.
             c.ui.post(()->{if(c.rakCommand==this&&c.pendingAction!=null&&valid()&&c.rakLive!=null)c.startBurst();});
-            attemptedWall=System.currentTimeMillis();
             JSONObject result=s.executeConfirmedCommand(offer,true);
             status=result.optString("status","unknown");
             message=RakApiVehicle.result(result);

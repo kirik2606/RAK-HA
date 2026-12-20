@@ -269,14 +269,19 @@ def exercise_native_phase(admin, counts, provider):
         assert submit(admin, phone, {"permissions": ["vehicle_read", "command_start"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
         snapshot("empty_physics", "off")
         snapshot("recovery_offer", "off")
+        if os.environ["RAK_SERVER_VERSION"] == "2.0.9":
+            snapshot("native_cached_offer", "off")
+            phone = submit(admin, menu(admin, native_entry, "phones"), {"client": paired["client_id"]}, OPTIONS)
+            assert submit(admin, phone, {"permissions": ["vehicle_read", "command_stop"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+            snapshot("native_cached_stop_offer", "on")
     assert_press_counts(counts, "native_phase_" + provider)
 
 
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server in ("2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
-    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc6", "2.0.4rc7"))
+    assert server in ("2.0.9", "2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
+    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.9", "2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc6", "2.0.4rc7"))
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
     # A real installed widget before a profile exists cannot enqueue a provider read.
@@ -482,7 +487,7 @@ def main():
     before_refresh = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
     run("rak_car_fresh", server=server)
     after_refresh = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
-    if server in ("2.0.7", "2.0.8"):
+    if server in ("2.0.7", "2.0.8", "2.0.9"):
         assert after_refresh == {**before_refresh, "rak-only:telemetry_refresh": before_refresh.get("rak-only:telemetry_refresh", 0) + 2}, ("expected cold + explicit provider reads, no repeat", before_refresh, after_refresh)
     else:
         assert after_refresh == before_refresh, "legacy Gateway received a provider refresh"
@@ -502,7 +507,7 @@ def main():
         after_extra = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
         assert after_extra == {**before_extra, "rak-only:trunk_open": 1}
         assert_press_counts(counts, "rak_car_extra_bound_source_only")
-    if server == "2.0.8":
+    if server in ("2.0.8", "2.0.9"):
         subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
         time.sleep(61)
         await_ha_ready(admin)

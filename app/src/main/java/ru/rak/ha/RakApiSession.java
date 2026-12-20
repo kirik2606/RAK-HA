@@ -114,12 +114,23 @@ final class RakApiSession implements AutoCloseable {
 
     /** Caller must perform explicit UI confirmation, existing PIN/biometric gate and command exclusion. */
     synchronized Offer prepareConfirmedCommand(String action, boolean confirmed) throws Exception {
+        return prepareConfirmedCommand(action,confirmed,false);
+    }
+
+    private static final String NATIVE_CACHED_BASIS="native_cached_autostart_v1";
+
+    synchronized Offer prepareConfirmedCommand(String action, boolean confirmed, boolean nativeCached) throws Exception {
         requireConfirmation(confirmed);
         action(action);
         currentOffer = null;
+        if(nativeCached&&!"start".equals(action)&&!"stop".equals(action))
+            throw new IllegalArgumentException("Invalid native cached action");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        JSONObject result = call("command.prepare", new JSONObject().put("action", action));
-        if (!action.equals(result.opt("action")) || !(result.opt("expires_in") instanceof Integer)
+        JSONObject request=new JSONObject().put("action",action);
+        if(nativeCached)request.put("authorization_basis",NATIVE_CACHED_BASIS);
+        JSONObject result = call("command.prepare", request);
+        if ((nativeCached&&!NATIVE_CACHED_BASIS.equals(result.opt("authorization_basis")))
+                || !action.equals(result.opt("action")) || !(result.opt("expires_in") instanceof Integer)
                 || result.getInt("expires_in") != 30) {
             close();
             throw new GeneralSecurityException("Invalid command offer");

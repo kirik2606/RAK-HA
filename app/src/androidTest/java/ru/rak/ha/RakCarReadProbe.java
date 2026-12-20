@@ -11,7 +11,7 @@ import org.json.JSONObject;
 /** Disposable synthetic RAK Car, real HTTPS and real dashboard; read-only. */
 final class RakCarReadProbe {
     final Instrumentation i; final Context c;
-    static boolean modern(String server){return "2.0.7".equals(server)||"2.0.8".equals(server);}
+    static boolean modern(String server){return "2.0.7".equals(server)||"2.0.8".equals(server)||"2.0.9".equals(server);}
     // No credentials, connection metadata or payload contents: bounded lab evidence only.
     private static String nativePhaseAge(JSONObject sample,long now,boolean measured){
         long at=VehicleSafety.observedMillis(measured?RakApiVehicle.measured(sample):RakApiVehicle.observed(sample));
@@ -39,11 +39,27 @@ final class RakCarReadProbe {
         boolean tecel="prizrak".equals(provider);
         require(tecel||"zont".equals(provider),"explicit native provider");
         RakApiIdentity.Profile p="off".equals(stage)?RakApiProfiles.pending(c):RakApiProfiles.active(c);
+        boolean remoteOffer="native_cached_stop_offer".equals(stage);
+        if(remoteOffer)p=p.withAddresses("","https://10.0.2.2:18443");
         try(RakApiSession session=RakApiSession.connect(c,p)){
+            if(remoteOffer)require(session.external(),"cached Stop negotiated through the HTTPS external route");
             if("off".equals(stage))RakApiProfiles.promote(c,p,session);
             JSONObject caps=session.capabilities();
             require(RakApiVehicle.available(caps,"tecel_session_independent")==tecel,"separate native source authority");
-            boolean offerStage="empty_physics".equals(stage)||"recovery_offer".equals(stage);
+            boolean nativeCachedOffer="native_cached_offer".equals(stage)||"native_cached_stop_offer".equals(stage);
+            boolean offerStage="empty_physics".equals(stage)||"recovery_offer".equals(stage)||nativeCachedOffer;
+            if(nativeCachedOffer){
+                String action=remoteOffer?"stop":"start";
+                require(session.external()==remoteOffer,"use exact local/remote test transport");
+                require(RakApiVehicle.nativeCachedAutostart(caps,action),"exact authenticated new-mode offer advertised");
+                require(!RakApiVehicle.nativeCachedAutostart(caps,"start".equals(action)?"stop":"start"),"inverse never admitted");
+                // No vehicle.state or command.check call; real authenticated
+                // preparation only. The disposable fixture cannot dispatch.
+                require(session.prepareConfirmedCommand(action,true,true)!=null,"cached-only Gateway offer");
+                report.putString("native_lab_evidence","native_cached_offer_without_state="+action);
+                session.finish();
+                return;
+            }
             require(RakApiVehicle.permittedCommand(caps,"start")==offerStage&&!RakApiVehicle.permittedCommand(caps,"stop"),"scope-specific offer trial only");
             JSONObject fields=RakApiVehicle.fields(session.state());
             long now=System.currentTimeMillis();

@@ -189,6 +189,20 @@ final class RakApiVehicle {
             &&permitted(caps,"vehicle.read")&&caps.has("manual_command_actions")&&explicitManualAction(caps,"start");
     }
     /** The oldest of the supporting observations, never the latest response timestamp. */
+    static boolean nativeCachedAutostart(JSONObject caps,String action){
+        if(!"start".equals(action)&&!"stop".equals(action)||!available(caps,"tecel_session_independent")
+            ||!available(caps,"vehicle_data_available")||!permitted(caps,"vehicle.read")
+            ||!caps.has("manual_command_actions")||!explicitManualAction(caps,action))return false;
+        JSONArray actions=caps.optJSONArray("native_cached_autostart_actions");
+        if(actions==null||actions.length()!=1)return false; // Native phases are mutually exclusive.
+        return action.equals(actions.opt(0));
+    }
+    static long tecelStopUiProof(JSONObject fields,JSONObject caps,long now){
+        AutostartState auto=autostart(fields,caps,now);
+        if(auto.phase!=AutostartState.Phase.ON||auto.action()!=AutostartState.STOP)return 0;
+        return Math.min(HaVehicleLinkSnapshot.currentField(fields,REMOTE_PHASE,now),
+                        HaVehicleLinkSnapshot.currentField(fields,"remote_start_session",now));
+    }
     static long tecelStartUiProof(JSONObject fields,JSONObject caps,long now){
         AutostartState auto=autostart(fields,caps,now);
         if(auto.phase!=AutostartState.Phase.OFF||auto.action()!=AutostartState.START||Boolean.TRUE.equals(auto.ignition))return 0;

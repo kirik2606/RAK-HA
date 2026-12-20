@@ -17,12 +17,14 @@ legacy_workflow = (root / ".github/workflows/build.yml").read_text()
 is_telemetry_review = version == "5.4.5-rc.1"
 review_workflow = (root / ".github/workflows/telemetry-review.yml").read_text() if is_telemetry_review else ""
 is_telemetry_stable = version == "5.4.5"
+is_native_cached_stable = version == "5.4.11"
 is_tecel_recovery_stable = version == "5.4.10"
 is_ha_vehicle_link_stable = version == "5.4.9"
-is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10"}
-is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10"}
-is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10"}
-autostart_workflow_name = ("tecel-recovery-stable-v5410.yml" if is_tecel_recovery_stable else
+is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11"}
+is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11"}
+is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11"}
+autostart_workflow_name = ("native-cached-autostart-stable-v5411.yml" if is_native_cached_stable else
+                          "tecel-recovery-stable-v5410.yml" if is_tecel_recovery_stable else
                           "ha-vehicle-availability-stable-v549.yml" if is_ha_vehicle_link_stable else
                           "vehicle-dashboard-stable-v548.yml" if is_dashboard_freshness_stable else
                           "tecel-autostart-stable.yml" if is_tecel_autostart_stable else "autostart-stable.yml")
@@ -281,7 +283,10 @@ if is_autostart_stable:
 else:
     assert cloud.count('if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))') == 2
 assert 'dynamicCommand(commandGroup(KEYS[i]))==i&&manualClosedAction(i)' in cloud
-assert 'if(independent!=independentTecel()||!usableCommand(expected)' in cloud
+if is_native_cached_stable:
+    assert 'if(independent!=independentTecel()||!unchanged' in cloud and 'nativeIntent.current(rakNativeAutostart,' in cloud
+else:
+    assert 'if(independent!=independentTecel()||!usableCommand(expected)' in cloud
 assert 'setFixedView(content)' in (java / "HistoryScreen.java").read_text()
 assert 'new ListView(a)' in (java / "HistoryScreen.java").read_text()
 assert '"Показать ещё' not in (java / "HistoryScreen.java").read_text()
@@ -400,7 +405,7 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == ("2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
+    assert current["stable_integration"]["version"] == ("2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
@@ -424,25 +429,34 @@ elif is_telemetry_stable:
 elif is_autostart_stable:
     assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix, "Autostart CI matrix differs from COMPATIBILITY.json"
     if is_tecel_autostart_stable:
-        assert {row["version"] for row in current["integration"]} == {"2.0.7", "2.0.8"}
+        expected_versions={"2.0.7", "2.0.8", "2.0.9"} if is_native_cached_stable else {"2.0.7", "2.0.8"}
+        assert {row["version"] for row in current["integration"]} == expected_versions
         assert {row["version"] for row in current["rak_car"]} == {"2.0.5", "2.0.6"}
         assert "tests/stage_native_phase_fixture.py" in autostart_stable_workflow
         assert "matrix.car_revision" in autostart_stable_workflow
         if is_dashboard_freshness_stable:
-            prior = "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
-            feature = "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
+            prior = "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
+            feature = "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
             assert f"previous: ['{prior}']" in autostart_stable_workflow and current["previous_apk"] == prior
             assert f"git/ref/heads/{feature}" in autostart_stable_workflow
             assert f"git/ref/heads/rc/{version}" in autostart_stable_workflow
-            if is_ha_vehicle_link_stable or is_tecel_recovery_stable:
+            if is_ha_vehicle_link_stable or is_tecel_recovery_stable or is_native_cached_stable:
                 assert "HaVehicleLinkChecks" in autostart_stable_workflow
             if is_tecel_recovery_stable:
                 assert all(x in autostart_stable_workflow for x in ("TecelRecoveryChecks", "TecelDirectTimerChecks"))
             assert "Resolve approved exact CI and verify immutable unsigned release archive" in autostart_stable_workflow
             assert "filter=latest" in autostart_stable_workflow and "rak-release-unsigned-$checked" in autostart_stable_workflow
             assert "source-sha" in autostart_stable_workflow
-            for key in ("integration", "stable_integration", "android_api", "rak_car"):
-                assert current[key] == compatibility["releases"][prior][key]
+            previous=compatibility["releases"][prior]
+            if is_native_cached_stable:
+                assert current["integration"][:-1] == previous["integration"]
+                assert current["stable_integration"] == current["integration"][-1]
+                assert "NativeCachedAutostartChecks" in autostart_stable_workflow
+                for key in ("android_api", "rak_car"):
+                    assert current[key] == previous[key]
+            else:
+                for key in ("integration", "stable_integration", "android_api", "rak_car"):
+                    assert current[key] == previous[key]
         else:
             assert "previous: ['5.4.6']" in autostart_stable_workflow
             assert "git/ref/heads/feature/verified-tecel-autostart-v547" in autostart_stable_workflow

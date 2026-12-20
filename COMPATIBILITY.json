@@ -1530,7 +1530,50 @@
         "version": "2.0.8",
         "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
       },
-      "backward_compatibility": "Android-only and wire-compatible: scoped cold read retry, narrow Start presentation while permitted, and optional per-vehicle direct Tecel timer. Same exact Car/Gateway pairs; unchanged command preparation and execution."
+      "backward_compatibility": "Android-only and wire-compatible: scoped cold read retry, narrow Start presentation while permitted, and optional per-vehicle direct Tecel timer. Same exact Car/Gateway pairs; unchanged command preparation and execution.",
+      "apk_revision": "7b169287fd38c81a963e9adb569b353f96aeccea"
+    },
+    "5.4.11": {
+      "version_code": 151,
+      "channel": "stable",
+      "previous_apk": "5.4.10",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.9",
+        "revision": "171993666f8726875fd38fd8e599791e90a40337"
+      },
+      "backward_compatibility": "Native cached Tecel Start/Stop only with the explicit exact 2.0.9 offer capability; existing command path otherwise. Direct providers, widgets and Car versions are unchanged."
     }
   }
 }

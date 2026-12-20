@@ -23,6 +23,11 @@ public final class NativeCachedAutostartChecks {
         require(!current(start,null,NOW),"revoked, disconnected, foreign, or unknown scope cannot send");
         require(!current(start,stop,NOW),"newer Stop is a contradiction, never a substituted action");
         require(stop!=null&&current(stop,stop,NOW),"fresh native Stop uses its own exact action");
+        java.lang.reflect.Method closeIfEmpty=stop.getClass().getDeclaredMethod("keepAcrossEmpty",long.class,boolean.class);
+        Object empty=closeIfEmpty.invoke(stop,NOW+1,true);
+        require(empty==stop&&current(stop,empty,NOW+1),"completely blank projection and exact current permission retain original Stop");
+        require(closeIfEmpty.invoke(stop,NOW+1,false)==null,"permission loss is not a blank projection");
+        require(closeIfEmpty.invoke(stop,NOW+120_000,true)==null,"blank projection does not re-date the proof");
         System.out.println("NATIVE_CACHED_AUTOSTART_PROOF_OK");
     }
 }

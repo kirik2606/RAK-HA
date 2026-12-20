@@ -47,7 +47,8 @@ final class HaVehicleLink {
             if(fresh(proofAt,now)&&proofAt>=seen&&(at>0||proofAt>seen)){at=proofAt;seen=proofAt;}
             else at=0;
         }
-        boolean available(long now,boolean eligible){return eligible&&fresh(at,now);}
+        boolean available(long now,boolean eligible){return originalObservation(now,eligible)>0;}
+        long originalObservation(long now,boolean eligible){return eligible&&fresh(at,now)?at:0;}
         private static boolean fresh(long proof,long now){return proof>0&&proof<=now&&now-proof<AutostartState.SAMPLE_MS;}
     }
 

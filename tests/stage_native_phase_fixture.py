@@ -45,6 +45,7 @@ def setup_native_phase_fixture(hass, entry):
         fields.extend([
             ("sensor", "remote_start_remaining_minutes", "unknown", "min"),
             ("button", "autolaunch_on", "unknown", None),
+            ("button", "autolaunch_off", "unknown", None),
         ])
     else:
         fields.extend([
@@ -67,7 +68,7 @@ def setup_native_phase_fixture(hass, entry):
     client = SimpleNamespace(provider=provider, command_session_independent=tecel,
                              tecel_autostart_phase_supported=tecel,
                              manual_command_available=lambda device, command: (
-                                 tecel and device == value and command == "AutolaunchOn"
+                                 tecel and device == value and command in ("AutolaunchOn", "AutolaunchOff")
                              ),
                              send_manual_command=denied)
     hass.data.setdefault("rak_car", {})[entry.entry_id] = SimpleNamespace(
