@@ -17,11 +17,13 @@ legacy_workflow = (root / ".github/workflows/build.yml").read_text()
 is_telemetry_review = version == "5.4.5-rc.1"
 review_workflow = (root / ".github/workflows/telemetry-review.yml").read_text() if is_telemetry_review else ""
 is_telemetry_stable = version == "5.4.5"
+is_tecel_recovery_stable = version == "5.4.10"
 is_ha_vehicle_link_stable = version == "5.4.9"
-is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9"}
-is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9"}
-is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9"}
-autostart_workflow_name = ("ha-vehicle-availability-stable-v549.yml" if is_ha_vehicle_link_stable else
+is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10"}
+is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10"}
+is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10"}
+autostart_workflow_name = ("tecel-recovery-stable-v5410.yml" if is_tecel_recovery_stable else
+                          "ha-vehicle-availability-stable-v549.yml" if is_ha_vehicle_link_stable else
                           "vehicle-dashboard-stable-v548.yml" if is_dashboard_freshness_stable else
                           "tecel-autostart-stable.yml" if is_tecel_autostart_stable else "autostart-stable.yml")
 autostart_stable_workflow = (root / ".github/workflows" / autostart_workflow_name).read_text() if is_autostart_stable else ""
@@ -427,13 +429,15 @@ elif is_autostart_stable:
         assert "tests/stage_native_phase_fixture.py" in autostart_stable_workflow
         assert "matrix.car_revision" in autostart_stable_workflow
         if is_dashboard_freshness_stable:
-            prior = "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
-            feature = "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
+            prior = "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
+            feature = "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
             assert f"previous: ['{prior}']" in autostart_stable_workflow and current["previous_apk"] == prior
             assert f"git/ref/heads/{feature}" in autostart_stable_workflow
             assert f"git/ref/heads/rc/{version}" in autostart_stable_workflow
-            if is_ha_vehicle_link_stable:
+            if is_ha_vehicle_link_stable or is_tecel_recovery_stable:
                 assert "HaVehicleLinkChecks" in autostart_stable_workflow
+            if is_tecel_recovery_stable:
+                assert all(x in autostart_stable_workflow for x in ("TecelRecoveryChecks", "TecelDirectTimerChecks"))
             assert "Resolve approved exact CI and verify immutable unsigned release archive" in autostart_stable_workflow
             assert "filter=latest" in autostart_stable_workflow and "rak-release-unsigned-$checked" in autostart_stable_workflow
             assert "source-sha" in autostart_stable_workflow
