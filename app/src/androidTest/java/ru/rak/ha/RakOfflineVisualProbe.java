@@ -223,6 +223,71 @@ final class RakOfflineVisualProbe {
         }catch(org.json.JSONException failure){throw new AssertionError(failure);}
         finally{a.cloud.renderAutostart(a.cloud.autostartStatus());}
     }
+    static boolean unavailableWithoutLast(android.widget.TextView view){
+        String visible=view.getText().toString().toLowerCase(java.util.Locale.ROOT);
+        CharSequence description=view.getContentDescription();
+        String accessible=description==null?visible:description.toString().toLowerCase(java.util.Locale.ROOT);
+        return visible.contains("нет данных")&&accessible.contains("нет данных")
+            &&!visible.contains("последн")&&!accessible.contains("последн");
+    }
+    void unavailableVehicleReadouts(MainActivity a){
+        CloudScreen cloud=a.cloud;
+        AutostartState disconnected=new AutostartState(true,true,true,null,AutostartState.Phase.ON,
+            AutostartState.Readiness.LEGACY,false,true,123,null);
+        cloud.renderAutostart(disconnected);
+        require(unavailableWithoutLast(cloud.ignitionStatus));
+        require(unavailableWithoutLast(cloud.engineStatus));
+        require(unavailableWithoutLast(cloud.remoteStatus));
+        require(!cloud.remoteStatus.getText().toString().contains("02:03")&&disconnected.action()==AutostartState.NONE);
+        AutostartState connected=new AutostartState(true,true,true,null,AutostartState.Phase.ON,
+            AutostartState.Readiness.LEGACY,true,true,123,null);
+        cloud.renderAutostart(connected);
+        require(cloud.remoteStatus.getText().toString().contains("02:03")&&connected.action()==AutostartState.STOP);
+        boolean connectedBefore=DemoSession.on("connection");
+        try{
+            DemoSession.binary("connection",false);
+            DemoSession.load(cloud);
+            cloud.renderVehicleStatus();
+            require(!cloud.doorSummary.getText().toString().toLowerCase(java.util.Locale.ROOT).contains("последн"));
+        }finally{
+            DemoSession.binary("connection",connectedBefore);DemoSession.load(cloud);cloud.render();
+        }
+    }
+    void haRpmTileUsesFreshEvidence(MainActivity a){
+        android.content.SharedPreferences prefs=a.getSharedPreferences("settings",0);
+        boolean demo=prefs.getBoolean(DemoSession.FLAG,false);
+        String source=prefs.getString("online_source",null);
+        try{
+            require(prefs.edit().putBoolean(DemoSession.FLAG,false).putString("online_source","ha").commit());
+            require(!a.demo()&&!OnlineSettings.direct(a.prefs));
+            CloudScreen cloud=new CloudScreen(a);
+            cloud.selected="rak-v1:synthetic-rpm";
+            cloud.ready=true; // No active transport, only the real dashboard's wire fixtures.
+            String now=java.time.Instant.now().minusSeconds(1).toString(),old=java.time.Instant.now().minusSeconds(130).toString();
+            org.json.JSONObject rpm=new org.json.JSONObject().put("value",1850).put("quality","unverified")
+                .put("unit","об/мин").put("ha_observed_at",now).put("vehicle_measured_at",old);
+            org.json.JSONObject voltage=new org.json.JSONObject().put("value",14.6).put("quality","unverified")
+                .put("unit","В").put("ha_observed_at",old).put("vehicle_measured_at",old);
+            org.json.JSONObject connection=new org.json.JSONObject().put("value",true).put("quality","valid").put("ha_observed_at",now);
+            cloud.rakAutostartFields.put("rpm",rpm).put("battery_voltage",voltage).put("connection",connection);
+            cloud.rakField("rpm",rpm);cloud.rakField("battery_voltage",voltage);cloud.rakField("connection",connection);
+            require(cloud.autostartStatus().running==null&&cloud.engineCommand()==AutostartState.NONE);
+            require("—".equals(cloud.slotValue("rpm",true)));
+            require("—".equals(cloud.slotValue(RakApiVehicle.id("rpm"),true)));
+            require(!"—".equals(cloud.slotValue("battery_voltage",true)));
+            rpm.put("vehicle_measured_at",org.json.JSONObject.NULL);
+            cloud.rakField("rpm",rpm);
+            require(cloud.slotValue("rpm",true).contains("1850")&&Boolean.TRUE.equals(cloud.autostartStatus().running));
+            // No fake ignition/remote start from a valid RPM value.
+            require(cloud.autostartStatus().ignition==null&&cloud.autostartStatus().phase==AutostartState.Phase.UNKNOWN
+                &&cloud.engineCommand()==AutostartState.NONE);
+        }catch(org.json.JSONException failure){throw new AssertionError(failure);}
+        finally{
+            android.content.SharedPreferences.Editor restore=prefs.edit().putBoolean(DemoSession.FLAG,demo);
+            if(source==null)restore.remove("online_source");else restore.putString("online_source",source);
+            require(restore.commit());
+        }
+    }
     void run(String theme)throws Exception{
         require(!RakApiProfiles.configured(SecureStorage.prefs(context))&&!OnlineSettings.saved(SecureStorage.prefs(context)));
         require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit());
@@ -278,6 +343,8 @@ final class RakOfflineVisualProbe {
             instrumentation.waitForIdleSync();
             demoActions(a);
             ui("direct-tecel-autostart-state",()->tecelAutostartReadout(a));
+            ui("vehicle-status-no-last-known",()->unavailableVehicleReadouts(a));
+            ui("vehicle-rpm-freshness",()->haRpmTileUsesFreshEvidence(a));
             ui("additional-button-editor",()->{
                 DemoSession.engine(false);DemoSession.load(a.cloud);a.cloud.render();
                 View editor=described(a.getWindow().getDecorView(),"Настройка кнопок управления");
