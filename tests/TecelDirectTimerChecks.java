@@ -62,6 +62,21 @@ public final class TecelDirectTimerChecks {
   AutostartState.TecelObservation b=new AutostartState.TecelObservation();
   phase(b,"EnabledStarted",8500,8500);
   expect(view(b,true,true,8500).minutes==null,"another vehicle or replacement subscription starts empty");
+  AutostartState.TecelObservation split=new AutostartState.TecelObservation();
+  phase(split,"EnabledStarting",1000,1000);
+  timer(split,19.0,1700,unstamped);
+  expect(view(split,true,true,1700).minutes==null,"separate correlated reading never paints before ON");
+  phase(split,"EnabledStarted",1900,1900);
+  expect(Integer.valueOf(19).equals(view(split,true,true,1900).minutes),"a changed unstamped delta near stamped STARTING survives into ON");
+  phase(split,"EnabledNormalStop",2100,2100);
+  phase(split,"EnabledStarting",2200,2200);
+  timer(split,19.0,2300,unstamped);
+  phase(split,"EnabledStarted",2400,2400);
+  expect(view(split,true,true,2400).minutes==null,"an identical raw echo cannot seed a different session even during STARTING");
+  AutostartState.TecelObservation uncertain=new AutostartState.TecelObservation();
+  phase(uncertain,"EnabledStarted",1_000,unstamped);
+  timer(uncertain,20.0,1_100,unstamped);
+  expect(view(uncertain,true,true,1_100).minutes==null,"an unlabelled timer delta cannot establish a cold uncertain session");
   System.out.println("TECEL_DIRECT_TIMER_OK");
  }
 }

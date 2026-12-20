@@ -27,6 +27,13 @@ final class RakCommandJob implements AutoCloseable {
     }
     boolean valid(){return !cancelled&&access.current()&&SystemClock.elapsedRealtime()<expires&&!SecureStorage.deviceLocked(c.a);}
     void start(){new Thread(this::run,"rak-command").start();}
+    static String autostartPreflightMessage(AutostartState state,int expected,boolean allowTecelManual){
+        if(state.action(allowTecelManual)==expected)return null;
+        if(expected==AutostartState.START&&state.running==null
+            &&state.phase!=AutostartState.Phase.ON&&state.phase!=AutostartState.Phase.STARTING)
+            return "Не удалось подтвердить, что двигатель выключен";
+        return "Состояние автозапуска изменилось";
+    }
     private void run(){
         String message="Команда отменена до отправки";boolean executing=false;
         try(RakApiSession s=access.connect()){
@@ -42,8 +49,12 @@ final class RakCommandJob implements AutoCloseable {
             String engine=RakApiVehicle.engineField(caps,fields);
             int rpm=VehicleSafety.rpm(RakApiVehicle.commandValue(engine,fields.optJSONObject(engine)));
             AutostartState autostart=RakApiVehicle.autostart(fields,caps,System.currentTimeMillis());
-    int actual=expected<2?("on".equals(guard)?1:"off".equals(guard)?0:-1):autostart.action();
-    if(expected>=2){actual=autostart.action(manualSession&&RakApiVehicle.available(caps,"tecel_session_independent")&&RakApiVehicle.explicitManualAction(caps,"start"));if(actual!=expected){message="Состояние автозапуска изменилось";return;}}
+            int actual=expected<2?("on".equals(guard)?1:"off".equals(guard)?0:-1):expected;
+            if(expected>=2){
+                String failure=autostartPreflightMessage(autostart,expected,
+                    manualSession&&RakApiVehicle.available(caps,"tecel_session_independent")&&RakApiVehicle.explicitManualAction(caps,"start"));
+                if(failure!=null){message=failure;return;}
+            }
             String connection=RakApiVehicle.value("connection",fields.optJSONObject("connection"));
             // Explicit dialog action only; no inferred toggle, no widget or automatic retry.
             boolean eligible=manualSession?(RakApiVehicle.explicitManualAction(caps,action)&&(caps.has("manual_command_actions")||"off".equals(connection))&&(actual<0||actual==expected)):

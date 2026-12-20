@@ -1,4 +1,4 @@
-"""Add provider-scoped read-only lab devices only to the disposable Android fixture."""
+"""Disposable provider-scoped reads and one offer-only Start probe. Never send a vehicle command."""
 import os
 from pathlib import Path
 import sys
@@ -42,7 +42,10 @@ def setup_native_phase_fixture(hass, entry):
         ("sensor", "remote_start_phase", "off", None),
     ]
     if tecel:
-        fields.append(("sensor", "remote_start_remaining_minutes", "unknown", "min"))
+        fields.extend([
+            ("sensor", "remote_start_remaining_minutes", "unknown", "min"),
+            ("button", "autolaunch_on", "unknown", None),
+        ])
     else:
         fields.extend([
             ("sensor", "remote_start_until", "unknown", None),
@@ -63,7 +66,9 @@ def setup_native_phase_fixture(hass, entry):
         raise AssertionError("Read-only laboratory fixture must never dispatch a command")
     client = SimpleNamespace(provider=provider, command_session_independent=tecel,
                              tecel_autostart_phase_supported=tecel,
-                             manual_command_available=lambda *_args: False,
+                             manual_command_available=lambda device, command: (
+                                 tecel and device == value and command == "AutolaunchOn"
+                             ),
                              send_manual_command=denied)
     hass.data.setdefault("rak_car", {})[entry.entry_id] = SimpleNamespace(
         client=client, catalog=[{"device_id": value}],

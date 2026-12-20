@@ -83,8 +83,8 @@ final class AutostartState {
   private boolean reported,ordinaryStopFallback;
   private long received,validUntil,exchange;
   private long sessionAt,sessionExchange,timerAt,timerUntil,timerExchange;
-  private boolean seenTransition,seenSessionBoundary;
-  private Integer timerMinutes;
+  private boolean seenTransition,seenSessionBoundary,startedFromStarting;
+  private Integer timerMinutes,lastPositive;
   void observe(Object raw,long elapsed,long deviceExchange,long wall){
    boolean first=!reported;
    reported=true;
@@ -107,6 +107,7 @@ final class AutostartState {
     sessionAt=active(next)?elapsed:0;sessionExchange=active(next)?deviceExchange:0;
     timerAt=timerUntil=timerExchange=0;timerMinutes=null;
     seenTransition=next==Phase.STARTING||next==Phase.ON&&phase==Phase.OFF&&elapsed<validUntil;
+    startedFromStarting=next==Phase.STARTING;
    }
    phase=next;received=elapsed;ordinaryStopFallback=next==Phase.OFF;
    validUntil=elapsed+SAMPLE_MS-(deviceExchange>0?Math.max(0,wall-deviceExchange):0);
@@ -121,14 +122,18 @@ final class AutostartState {
   private static boolean active(Phase p){return p==Phase.STARTING||p==Phase.ON;}
   void observeTimer(Object raw,long elapsed,long deviceExchange,long wall){observeTimer(raw,elapsed,deviceExchange,wall,false);}
   void observeTimer(Object raw,long elapsed,long deviceExchange,long wall,boolean phaseInFrame){
-   if(!active(phase)||sessionAt<=0||elapsed<sessionAt||elapsed>=validUntil||elapsed<timerAt)return;
-   if(deviceExchange>0&&(deviceExchange>wall||deviceExchange<sessionExchange||deviceExchange<timerExchange
-       ||!recent(deviceExchange,wall,SAMPLE_MS)||sessionExchange<=0&&seenSessionBoundary&&!phaseInFrame&&timerMinutes==null))return;
    double numeric=raw instanceof Number?((Number)raw).doubleValue():0;
    Integer next=numeric>=1&&numeric<=1440&&numeric==Math.rint(numeric)?(int)numeric:null;
-   // An absent timestamp can accompany an accepted phase transition. A
-   // timer-only delta cannot seed the timer, nor can a repeated value re-age it.
-   boolean linked=phaseInFrame&&received==elapsed&&seenTransition;
+   if(!active(phase)){if(next!=null)lastPositive=next;return;}
+   if(sessionAt<=0||elapsed<sessionAt||elapsed>=validUntil||elapsed<timerAt)return;
+   if(deviceExchange>0&&(deviceExchange>wall||deviceExchange<sessionExchange||deviceExchange<timerExchange
+       ||!recent(deviceExchange,wall,SAMPLE_MS)||sessionExchange<=0&&seenSessionBoundary&&!phaseInFrame&&timerMinutes==null))return;
+   boolean changed=next!=null&&!next.equals(lastPositive);
+   if(next!=null)lastPositive=next;
+   // A changed delta right after a stamped STARTING can precede the ON
+   // message. Neither an uncorrelated cold ON nor a previous raw echo suffices.
+   boolean linked=changed&&(phaseInFrame&&received==elapsed&&seenTransition
+       ||startedFromStarting&&sessionExchange>0&&elapsed-sessionAt<=15_000&&timerAt==0);
    if(next==null){timerMinutes=null;timerAt=elapsed;timerUntil=0;timerExchange=Math.max(timerExchange,deviceExchange);return;}
    if(deviceExchange<=0&&!linked&&(timerMinutes==null||next>=timerMinutes||elapsed>=timerUntil))return;
    if(next.equals(timerMinutes)&&deviceExchange<=timerExchange)return;

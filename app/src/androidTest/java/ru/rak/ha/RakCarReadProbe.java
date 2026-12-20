@@ -43,7 +43,8 @@ final class RakCarReadProbe {
             if("off".equals(stage))RakApiProfiles.promote(c,p,session);
             JSONObject caps=session.capabilities();
             require(RakApiVehicle.available(caps,"tecel_session_independent")==tecel,"separate native source authority");
-            require(!RakApiVehicle.permittedCommand(caps,"start")&&!RakApiVehicle.permittedCommand(caps,"stop"),"read-only grant");
+            boolean offerStage="empty_physics".equals(stage)||"recovery_offer".equals(stage);
+            require(RakApiVehicle.permittedCommand(caps,"start")==offerStage&&!RakApiVehicle.permittedCommand(caps,"stop"),"scope-specific offer trial only");
             JSONObject fields=RakApiVehicle.fields(session.state());
             long now=System.currentTimeMillis();
             require(RakApiVehicle.reportsAutostartPhase(fields),"typed provider phase received from live HA Gateway");
@@ -53,6 +54,20 @@ final class RakCarReadProbe {
             if("stale".equals(stage)||"future".equals(stage))require(vehicleEvidence.coreAt==0,"Gateway stale/future numeric values cannot prove the vehicle live");
             if("on".equals(stage))require(vehicleEvidence.coreAt>0,"Gateway recent engine and RPM are genuine scoped evidence");
             nativePhaseEvidence(report,fields,caps,view,now);
+            if(offerStage){
+                require(tecel&&RakApiVehicle.hasTecelStartUiPermission(caps),"exact native adapter currently advertises Start");
+                String failure=RakCommandJob.autostartPreflightMessage(view,AutostartState.START,true);
+                if("empty_physics".equals(stage)){
+                    require(view.running==null&&"Не удалось подтвердить, что двигатель выключен".equals(failure),
+                        "persistent absence must refuse before command check, prepare or execute");
+                }else{
+                    require(Boolean.FALSE.equals(view.running)&&failure==null,"restored physical sample admits preflight");
+                    require(session.commandCheck("start").getBoolean("available"),"exact current Gateway check");
+                    require(session.prepareConfirmedCommand("start",true)!=null,"verified offer: never execute");
+                }
+                session.finish();
+                return;
+            }
             boolean validStage="off".equals(stage)||"blocked".equals(stage)||"starting".equals(stage)||"on".equals(stage);
             if(validStage){
                 JSONObject phase=fields.getJSONObject("remote_start_phase"),canonical=fields.getJSONObject("remote_start_session");

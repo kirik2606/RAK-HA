@@ -51,7 +51,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, subprocess
           base = "c61e4407bc0889783149df54529b46749fb465be"
-          expected = {"app/src/main/java/ru/rak/ha/AutostartState.java", "app/src/main/java/ru/rak/ha/CloudScreen.java", "app/src/main/java/ru/rak/ha/HaVehicleLink.java", "app/src/main/java/ru/rak/ha/HaVehicleRefresh.java", "app/src/main/java/ru/rak/ha/OnlineSettings.java", "app/src/main/java/ru/rak/ha/ProfileConnectionEdit.java", "app/src/main/java/ru/rak/ha/RakApiVehicle.java", "app/src/main/java/ru/rak/ha/RakDashboard.java", "app/src/main/java/ru/rak/ha/VehicleProfiles.java"}
+          expected = {"app/src/main/java/ru/rak/ha/AutostartState.java", "app/src/main/java/ru/rak/ha/CloudScreen.java", "app/src/main/java/ru/rak/ha/HaVehicleLink.java", "app/src/main/java/ru/rak/ha/HaVehicleRefresh.java", "app/src/main/java/ru/rak/ha/OnlineSettings.java", "app/src/main/java/ru/rak/ha/ProfileConnectionEdit.java", "app/src/main/java/ru/rak/ha/RakApiVehicle.java", "app/src/main/java/ru/rak/ha/RakCommandJob.java", "app/src/main/java/ru/rak/ha/RakDashboard.java", "app/src/main/java/ru/rak/ha/VehicleProfiles.java"}
           actual = set(subprocess.check_output(["git","diff","--name-only",base,"HEAD","--","app/src/main"],text=True).splitlines())
           assert actual == expected, actual
           old = subprocess.check_output(["git","show",base+":app/build.gradle"],text=True)

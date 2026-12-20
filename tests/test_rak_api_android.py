@@ -243,6 +243,8 @@ def exercise_native_phase(admin, counts, provider):
                 ("sensor", "remote_start_reason", state.get("remote_start_reason", "unknown")),
             ])
         for domain, key, value in fields:
+            if stage == "empty_physics" and key in ("engine_running", "rpm"):
+                value = "unknown"
             path = f"/api/states/{domain}.rak_car_{object_id}_{key}"
             row = expect("GET", path, 200, token=admin)
             expect("POST", path, 200, token=admin, body={
@@ -260,6 +262,13 @@ def exercise_native_phase(admin, counts, provider):
     snapshot("conflict", "on")
     snapshot("stale", "on")
     snapshot("future", "on")
+    if provider == "prizrak":
+        # Native lab fixture may prepare this offer, but its send callback
+        # deliberately raises if any test ever executes it.
+        phone = submit(admin, menu(admin, native_entry, "phones"), {"client": paired["client_id"]}, OPTIONS)
+        assert submit(admin, phone, {"permissions": ["vehicle_read", "command_start"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+        snapshot("empty_physics", "off")
+        snapshot("recovery_offer", "off")
     assert_press_counts(counts, "native_phase_" + provider)
 
 
