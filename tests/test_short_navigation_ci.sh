@@ -41,7 +41,15 @@ probe(){
   instrumentation_status="${PIPESTATUS[0]}"
   set -e
   adb logcat -d -s RakShortNav:I >> "$log"
-  grep -F 'NAV_TAB ' "$log"
+  grep -E 'NAV_(TAB|CLIPPED|FAILURE|SAFE_FRAME|LIVE_RESIZE|INSPECT|TOUCH|CAPTURED)' "$log" || true
+  # Preserve only known synthetic PNG names, including on an assertion failure.
+  local screen
+  while IFS= read -r screen; do
+    if [[ "$screen" =~ ^${fixture}-[a-z-]+\.png$ ]]; then
+      adb exec-out run-as ru.rak.ha cat "files/$screen" > "$evidence/$screen"
+    fi
+  done < <(adb shell run-as ru.rak.ha ls files 2>/dev/null | tr -d '\r')
+  grep -F 'NAV_TAB ' "$log" >/dev/null
   if [[ "$kind" == before ]]; then
     ! grep -Fq 'probe=PASS' "$log"
     grep -Fq 'NAV_CLIPPED' "$log"
@@ -54,7 +62,6 @@ probe(){
   if [[ "$kind" == after ]]; then exp+=(settings controls inbox); fi
   if [[ "$resize" == 1 ]]; then exp+=(expanded-settings returned-settings returned-auto); fi
   for suffix in "${exp[@]}"; do
-    adb exec-out run-as ru.rak.ha cat "files/$fixture-$suffix.png" > "$evidence/$fixture-$suffix.png"
     python3 - "$evidence/$fixture-$suffix.png" <<'PY'
 import pathlib,sys
 data=pathlib.Path(sys.argv[1]).read_bytes()

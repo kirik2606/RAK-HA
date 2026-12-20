@@ -48,13 +48,24 @@ final class RakShortNavProbe {
         try(FileOutputStream file=new FileOutputStream(new File(context.getFilesDir(),name+".png"))) {
             require(frame.compress(Bitmap.CompressFormat.PNG,100,file),"NAV_CAPTURE_WRITE");
         }
+        // The visibility proof samples pixels, which requires a software bitmap.
+        if(frame.getConfig()==Bitmap.Config.HARDWARE){
+            Bitmap pixels=frame.copy(Bitmap.Config.ARGB_8888,false);
+            frame.recycle();
+            require(pixels!=null,"NAV_CAPTURE_SOFTWARE_COPY");
+            return pixels;
+        }
         return frame;
     }
 
     private void inspect(MainActivity a,int active,boolean rail,String fixture)throws Exception {
+        android.util.Log.i(LOG,"NAV_INSPECT "+fixture);
         helper.await("settled navigation",()->a.resumed&&a.navigation!=null&&a.navigation.isLaidOut()
+            &&!a.navigation.isLayoutRequested()&&!a.bannerHost.isLayoutRequested()
             &&a.navigation.hasWindowFocus()&&Math.abs(a.navigation.position-a.navigation.target)<.002f);
+        instrumentation.getUiAutomation().waitForIdle(100,3000);
         Bitmap frame=frame(fixture);
+        android.util.Log.i(LOG,"NAV_CAPTURED "+frame.getWidth()+"x"+frame.getHeight()+" "+frame.getConfig());
         try {
             helper.ui("all native navigation tabs",()->{
                 NavIsland bar=a.navigation;
@@ -82,13 +93,25 @@ final class RakShortNavProbe {
                     require(label!=null&&label.getLineCount()>0,"NAV_LABEL_LAYOUT");
                     for(int line=0;line<label.getLineCount();line++)require(label.getEllipsisCount(line)==0,"NAV_LABEL_ELLIPSIS");
                     require(b.getCompoundPaddingTop()+b.getCompoundPaddingBottom()+label.getHeight()<=b.getHeight(),"NAV_LABEL_CLIPPED");
-                    int sample=frame.getPixel(button.left+a.dp(10),button.centerY());
+                    int x=button.left+a.dp(10),y=button.centerY();
+                    require(x>=0&&y>=0&&x<frame.getWidth()&&y<frame.getHeight(),"NAV_SAMPLE_BOUNDS");
+                    int sample=frame.getPixel(x,y);
                     int colorDifference=Math.abs(Color.red(sample)-Color.red(bar.selectionSurface))
                         +Math.abs(Color.green(sample)-Color.green(bar.selectionSurface))
                         +Math.abs(Color.blue(sample)-Color.blue(bar.selectionSurface));
                     require((colorDifference<=4)==(i==active),"NAV_ACTIVE_CAPSULE_"+i+"_"+colorDifference);
                 }
-                helper.safeFrame(a);
+                try{helper.safeFrame(a);}
+                catch(AssertionError failed){
+                    androidx.core.view.WindowInsetsCompat all=androidx.core.view.ViewCompat.getRootWindowInsets(a.bannerHost);
+                    androidx.core.graphics.Insets insets=all==null?androidx.core.graphics.Insets.NONE:all.getInsets(
+                        androidx.core.view.WindowInsetsCompat.Type.systemBars()|androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+                    android.view.View shell=a.bannerHost.getChildAt(0);
+                    android.util.Log.w(LOG,"NAV_SAFE_FRAME "+fixture+" inset="+insets
+                        +" shell="+shell.getTop()+":"+shell.getBottom()+" host="+a.bannerHost.getHeight()
+                        +" pad="+a.bannerHost.getPaddingTop()+":"+a.bannerHost.getPaddingBottom());
+                    throw failed;
+                }
             });
         } finally {frame.recycle();}
     }
@@ -101,6 +124,7 @@ final class RakShortNavProbe {
             x[0]=physical.centerX();x[1]=physical.centerY();
         });
         long down=SystemClock.uptimeMillis();
+        android.util.Log.i(LOG,"NAV_TOUCH "+PAGES[target]+" "+x[0]+":"+x[1]);
         helper.nativeTouch(down,MotionEvent.ACTION_DOWN,x[0],x[1]);
         helper.nativeTouch(down,MotionEvent.ACTION_UP,x[0],x[1]);
         helper.await("native navigation reached "+PAGES[target],()->PAGES[target].equals(a.page));
@@ -134,6 +158,14 @@ final class RakShortNavProbe {
                 helper.ui(()->assertSameProfile(original,token));
             }
             if(resize)resizeWhileSettings(original,token,fixture);
+        } catch(Exception|AssertionError failure){
+            for(Throwable cause=failure;cause!=null;cause=cause.getCause()){
+                android.util.Log.w(LOG,"NAV_FAILURE_CLASS "+cause.getClass().getName());
+                for(StackTraceElement where:cause.getStackTrace())
+                    if(where.getClassName().startsWith("ru.rak.ha."))
+                        android.util.Log.w(LOG,"NAV_FAILURE_AT "+where.getClassName()+":"+where.getLineNumber());
+            }
+            throw failure;
         } finally {
             helper.ui(original::finish);
             instrumentation.waitForIdleSync();
