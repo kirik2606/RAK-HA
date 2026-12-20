@@ -1,0 +1,28 @@
+package ru.rak.ha;
+
+/** No Android context, transport, or vehicle calls. */
+public final class NativeCachedAutostartChecks {
+    static final long NOW=1_800_000_000_000L;
+    static void require(boolean good,String label){if(!good)throw new AssertionError(label);}
+    static Object intent(int action,long observed,boolean advertised)throws Exception{
+        try{return Class.forName("ru.rak.ha.NativeCachedAutostart").getDeclaredMethod("capture",int.class,long.class,long.class,boolean.class)
+            .invoke(null,action,observed,NOW,advertised);}
+        catch(ClassNotFoundException baseline){return null;}
+    }
+    static boolean current(Object prior,Object latest,long now)throws Exception{
+        return prior!=null&&(Boolean)prior.getClass().getDeclaredMethod("current",prior.getClass(),long.class).invoke(prior,latest,now);
+    }
+    public static void main(String[] args)throws Exception{
+        require(intent(2,NOW-119_999,false)==null,"old gateway missing action-specific native capability keeps its previous path");
+        require(intent(1,NOW-1,true)==null,"a guard action never uses the native Start/Stop path");
+        require(intent(2,NOW-120_000,true)==null&&intent(2,NOW+1,true)==null,"boundary and future original times fail closed");
+        require(intent(2,NOW-1,true)!=null,"recent original Start evidence with explicit cached authority needs no new projection");
+        Object start=intent(2,NOW-119_999,true), refreshed=intent(2,NOW-50,true), stop=intent(3,NOW-10,true);
+        require(current(start,refreshed,NOW),"new compatible cached observation may preserve the original choice");
+        require(!current(start,refreshed,NOW+1),"new cache cannot keep an expired user-confirmed original alive");
+        require(!current(start,null,NOW),"revoked, disconnected, foreign, or unknown scope cannot send");
+        require(!current(start,stop,NOW),"newer Stop is a contradiction, never a substituted action");
+        require(stop!=null&&current(stop,stop,NOW),"fresh native Stop uses its own exact action");
+        System.out.println("NATIVE_CACHED_AUTOSTART_PROOF_OK");
+    }
+}
