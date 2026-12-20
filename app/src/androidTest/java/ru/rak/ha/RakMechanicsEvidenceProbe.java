@@ -53,8 +53,8 @@ final class RakMechanicsEvidenceProbe {
                 helper.ui(()->require(RakOfflineVisualProbe.click(a.root,"Принимаю условия"),"ACCEPT_TEST_TERMS"));
             }
             helper.await("own disposable activity",()->a.resumed&&a.demo()&&a.cloud.attached);
-            if("ha".equals(topic))auditHa(a,p);
-            else if("inbox".equals(topic))auditInbox(a,p);
+            if("ha".equals(topic)||"ha_fixed".equals(topic))auditHa(a,p,"ha_fixed".equals(topic));
+            else if("inbox".equals(topic)||"inbox_fixed".equals(topic))auditInbox(a,p,"inbox_fixed".equals(topic));
             else throw new IllegalArgumentException("Invalid fixture topic");
         } finally {
             helper.ui(a::finish);
@@ -62,7 +62,7 @@ final class RakMechanicsEvidenceProbe {
         }
     }
 
-    private void auditHa(MainActivity a,SharedPreferences p)throws Exception{
+    private void auditHa(MainActivity a,SharedPreferences p,boolean fixed)throws Exception{
         KeyPairGenerator keys=KeyPairGenerator.getInstance("EC");
         keys.initialize(new ECGenParameterSpec("secp256r1"));
         RakApiIdentity.Profile fixture=new RakApiIdentity.Profile(UUID.randomUUID().toString(),
@@ -71,20 +71,51 @@ final class RakMechanicsEvidenceProbe {
         SharedPreferences.Editor edit=p.edit().putBoolean(DemoSession.FLAG,false).putString("online_source","none")
             .putString(VehicleProfiles.TITLE,"Синтетический профиль HA");
         SecureStorage.write(context,edit,SecureStorage.Kind.RAK_PAIR,fixture.json().toString().getBytes(StandardCharsets.UTF_8));
+        String archived=UUID.randomUUID().toString();
+        String alternateLocal="https://192.168.241.11:18443",alternateRemote="https://fixture-other.example.invalid";
+        if(fixed){
+            // Real app navigation is enabled by an inert SMS profile; READ and SEND remain denied.
+            edit.putString("number","+12025550123");
+            SecureStorage.write(context,edit,SecureStorage.Kind.SMS,"0000".getBytes(StandardCharsets.UTF_8));
+            edit.putStringSet(VehicleProfiles.IDS,java.util.Collections.singleton(archived));
+            edit.putString(VehicleProfiles.prefix(archived)+VehicleProfiles.TITLE,"Второй синтетический профиль");
+            edit.putString(VehicleProfiles.prefix(archived)+"online_source","none");
+            RakApiIdentity.Profile alternative=new RakApiIdentity.Profile(UUID.randomUUID().toString(),fixture.spki,
+                alternateLocal,alternateRemote,UUID.randomUUID().toString(),"rak_api_v1_sign_"+UUID.randomUUID());
+            SecureStorage.writeProfile(context,edit,SecureStorage.Kind.RAK_PAIR,archived,alternative.json().toString().getBytes(StandardCharsets.UTF_8));
+        }
         require(edit.commit(),"COMMIT_SYNTHETIC_OFFLINE_HA");
         helper.ui(()->{require(!a.haConfigured(),"FIXTURE_ONLINE_SOURCE_DISABLED");a.settings();OnlineSettings.show(a);a.cloud.pairing.showFor(VehicleProfiles.active(p));});
         fieldsReady(a);
         helper.ui(()->{require(addresses(a,OLD_LOCAL,OLD_REMOTE),"INITIAL_HA_ADDRESS_VALUES");putDraft(a);});
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        if(fixed){
+            helper.await("HA Back opens discard prompt",()->!a.dialogs.isEmpty());
+            helper.ui(()->{
+                record("HA_BACK_ASKS_BEFORE_LEAVING","cloud_settings".equals(a.page)&&a.connectionForm.dirty());
+                require(RakOfflineVisualProbe.clickDialog(a,"Продолжить настройку"),"HA_KEEP_ADDRESS_EDITS");
+                record("HA_BACK_CANCEL_RETAINS_BOTH_VALUES",addresses(a,DRAFT_LOCAL,DRAFT_REMOTE));
+            });
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            helper.await("HA Back opens discard prompt again",()->!a.dialogs.isEmpty());
+            helper.ui(()->require(RakOfflineVisualProbe.clickDialog(a,"Выйти"),"HA_DISCARD_ADDRESS_EDITS"));
+        }
         helper.await("actual Back navigates from HA form",()->!"cloud_settings".equals(a.page));
         helper.ui(()->{
-            record("HA_BACK_NO_DISCARD_CONFIRMATION",a.dialogs.isEmpty());
+            if(!fixed)record("HA_BACK_NO_DISCARD_CONFIRMATION",a.dialogs.isEmpty());
             a.cloud.pairing.showFor(VehicleProfiles.active(p));
         });
         fieldsReady(a);
         helper.ui(()->{
-            record("HA_BACK_REOPEN_LOST_BOTH_EDITS",addresses(a,OLD_LOCAL,OLD_REMOTE));
+            record(fixed?"HA_EXPLICIT_DISCARD_RESTORES_SAVED_VALUES":"HA_BACK_REOPEN_LOST_BOTH_EDITS",addresses(a,OLD_LOCAL,OLD_REMOTE));
             putDraft(a);
+            if(fixed){
+                Bundle saved=new Bundle();instrumentation.callActivityOnSaveInstanceState(a,saved);
+                Bundle form=saved.getBundle("connection_form");
+                record("HA_ADDRESSES_NOT_SERIALIZED",form!=null&&!form.containsKey("ha_local")&&!form.containsKey("ha_external")
+                    &&!RakOfflineVisualProbe.editText(a.root,LOCAL_HINT).isSaveEnabled()
+                    &&!RakOfflineVisualProbe.editText(a.root,EXTERNAL_HINT).isSaveEnabled());
+            }
         });
         Application host=a.getApplication();
         AtomicReference<MainActivity> current=new AtomicReference<>(a);
@@ -110,15 +141,59 @@ final class RakMechanicsEvidenceProbe {
             });
             MainActivity after=current.get();fieldsReady(after);
             helper.ui(()->{
-                record("HA_ROTATION_LOST_BOTH_EDITS",addresses(after,OLD_LOCAL,OLD_REMOTE));
+                if(fixed)record("HA_ROTATION_RETAINS_BOTH_VALUES",addresses(after,DRAFT_LOCAL,DRAFT_REMOTE)&&after.connectionForm.dirty());
+                else record("HA_ROTATION_LOST_BOTH_EDITS",addresses(after,OLD_LOCAL,OLD_REMOTE));
                 require(!after.haConfigured()&&after.cloud.rakLive==null,"ROTATION_STAYED_OFFLINE");
             });
+            if(fixed){
+                hitSettingsTab(after);
+                helper.await("physical navigation tap opens HA discard prompt",()->!after.dialogs.isEmpty());
+                helper.ui(()->{
+                    record("HA_NAV_ASKS_BEFORE_LEAVING","cloud_settings".equals(after.page)&&after.connectionForm.dirty());
+                    require(RakOfflineVisualProbe.clickDialog(after,"Продолжить настройку"),"HA_KEEP_FROM_NAV");
+                    record("HA_NAV_CANCEL_RETAINS_BOTH_VALUES",addresses(after,DRAFT_LOCAL,DRAFT_REMOTE));
+                });
+                hitSettingsTab(after);
+                helper.await("second physical navigation tap opens HA discard prompt",()->!after.dialogs.isEmpty());
+                helper.ui(()->{
+                    require(RakOfflineVisualProbe.clickDialog(after,"Выйти"),"HA_DISCARD_FROM_NAV");
+                    record("HA_NAV_DISCARD_ROUTES_TO_SETTINGS","settings".equals(after.page)&&!after.connectionForm.dirty());
+                    after.cloud.pairing.showFor(VehicleProfiles.active(p));
+                });
+                fieldsReady(after);
+                helper.ui(()->{
+                    require(addresses(after,OLD_LOCAL,OLD_REMOTE),"HA_NAV_DISCARD_RESTORES_SAVED_VALUES");
+                    putDraft(after);
+                    // Enter a different real settings target in the same Activity. Its archived
+                    // stored addresses must win over the other profile's retained form values.
+                    after.cloud.pairing.showFor(archived);
+                });
+                fieldsReady(after);
+                helper.ui(()->record("HA_DRAFT_DOES_NOT_CROSS_PROFILE",
+                    archived.equals(after.cloud.pairing.target())&&addresses(after,alternateLocal,alternateRemote)
+                        &&!after.connectionForm.dirty()));
+            }
         }finally{
             helper.ui(()->{
                 host.unregisterActivityLifecycleCallbacks(observer);
                 MainActivity latest=current.get();if(latest!=a)latest.finish();
             });
         }
+    }
+
+    private void hitSettingsTab(MainActivity a)throws Exception {
+        helper.await("HA Settings navigation measured",()->a.resumed&&a.navigation!=null&&a.navigation.isLaidOut()
+            &&a.navigation.hasWindowFocus()&&a.navigation.tabs.contains(3));
+        int[] point=new int[2];
+        helper.ui(()->{
+            android.widget.Button b=a.navigation.items.get(a.navigation.tabs.indexOf(3));
+            android.graphics.Rect visible=new android.graphics.Rect();
+            require(b.getGlobalVisibleRect(visible)&&!visible.isEmpty(),"HA_SETTINGS_TAB_VISIBLE");
+            b.getLocationOnScreen(point);point[0]+=b.getWidth()/2;point[1]+=b.getHeight()/2;
+        });
+        long down=SystemClock.uptimeMillis();
+        helper.nativeTouch(down,MotionEvent.ACTION_DOWN,point[0],point[1]);
+        helper.nativeTouch(down,MotionEvent.ACTION_UP,point[0],point[1]);
     }
 
     private void fieldsReady(MainActivity a)throws Exception {
@@ -140,7 +215,7 @@ final class RakMechanicsEvidenceProbe {
         require(addresses(a,DRAFT_LOCAL,DRAFT_REMOTE),"INPUT_HA_DRAFT");
     }
 
-    private void auditInbox(MainActivity a,SharedPreferences p)throws Exception {
+    private void auditInbox(MainActivity a,SharedPreferences p,boolean fixed)throws Exception {
         require(context.checkSelfPermission(Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED,"INBOX_START_WITHOUT_READ");
         SharedPreferences.Editor edit=p.edit().putBoolean(DemoSession.FLAG,false).putString("online_source","none")
             .putString(VehicleProfiles.TITLE,"Синтетический SMS-профиль").putString("number","+12025550123");
@@ -151,15 +226,42 @@ final class RakMechanicsEvidenceProbe {
             a.showInbox();
             require(RakOfflineVisualProbe.textView(a.root,"Разрешить чтение SMS")!=null,"INITIAL_SMS_PERMISSION_BUTTON");
             a.onRequestPermissionsResult(12,new String[]{Manifest.permission.READ_SMS},new int[]{PackageManager.PERMISSION_DENIED});
-            record("INBOX_DENIAL_HAS_NO_SETTINGS_HANDOFF",a.dialogs.isEmpty()&&
-                RakOfflineVisualProbe.textView(a.root,"Открыть настройки приложения")==null);
+            android.view.View settings=RakOfflineVisualProbe.textView(a.root,"Открыть настройки приложения");
+            if(fixed)record("INBOX_DENIAL_OFFERS_SETTINGS",settings!=null&&settings.getVisibility()==android.view.View.VISIBLE);
+            else record("INBOX_DENIAL_HAS_NO_SETTINGS_HANDOFF",a.dialogs.isEmpty()&&settings==null);
         });
-        // Make Android actually grant READ_SMS on the disposable emulator, then exercise the app's callback.
+        if(fixed){
+            helper.ui(()->require(RakOfflineVisualProbe.click(a.root,"Открыть настройки приложения"),"OPEN_APP_PERMISSION_SETTINGS"));
+            helper.await("Android Settings foreground",()->!a.resumed);
+            long until=SystemClock.elapsedRealtime()+8000;
+            boolean androidSettings=false;
+            while(SystemClock.elapsedRealtime()<until){
+                android.view.accessibility.AccessibilityNodeInfo node=instrumentation.getUiAutomation().getRootInActiveWindow();
+                if(node!=null&&"com.android.settings".contentEquals(node.getPackageName())){androidSettings=true;break;}
+                SystemClock.sleep(80);
+            }
+            record("INBOX_HANDOFF_OPENS_ANDROID_SETTINGS",androidSettings);
+        }
+        // Grant READ_SMS on the disposable emulator. The fixed handoff must recover on Activity
+        // resume, as a grant from app settings doesn't call onRequestPermissionsResult.
         instrumentation.getUiAutomation().grantRuntimePermission(context.getPackageName(),Manifest.permission.READ_SMS);
         require(context.checkSelfPermission(Manifest.permission.READ_SMS)==PackageManager.PERMISSION_GRANTED,"OS_READ_SMS_GRANTED");
+        if(fixed){
+            try(ParcelFileDescriptor.AutoCloseInputStream input=new ParcelFileDescriptor.AutoCloseInputStream(
+                instrumentation.getUiAutomation().executeShellCommand("input keyevent 4"))){
+                byte[] bytes=new byte[512];while(input.read(bytes)!=-1){}
+            }
+            helper.await("resume Inbox after Android Settings",()->a.resumed&&"inbox".equals(a.page));
+        }
         helper.ui(()->{
-            a.onRequestPermissionsResult(12,new String[]{Manifest.permission.READ_SMS},new int[]{PackageManager.PERMISSION_GRANTED});
-            record("INBOX_BUTTON_STILL_ASKS_FOR_GRANTED_PERMISSION",
+            if(!fixed)a.onRequestPermissionsResult(12,new String[]{Manifest.permission.READ_SMS},new int[]{PackageManager.PERMISSION_GRANTED});
+            if(fixed) {
+                android.view.View settings=RakOfflineVisualProbe.textView(a.root,"Открыть настройки приложения");
+                record("INBOX_GRANT_UPDATES_ACTION_AND_SETTINGS_LINK",
+                    RakOfflineVisualProbe.textView(a.root,"Разрешить чтение SMS")==null&&
+                    RakOfflineVisualProbe.textView(a.root,"Обновить сообщения")!=null&&
+                    (settings==null||settings.getVisibility()==android.view.View.GONE));
+            } else record("INBOX_BUTTON_STILL_ASKS_FOR_GRANTED_PERMISSION",
                 RakOfflineVisualProbe.textView(a.root,"Разрешить чтение SMS")!=null&&
                 RakOfflineVisualProbe.textView(a.root,"Обновить сообщения")==null);
             a.smsSettings();
@@ -177,7 +279,20 @@ final class RakMechanicsEvidenceProbe {
         long down=SystemClock.uptimeMillis();
         helper.nativeTouch(down,MotionEvent.ACTION_DOWN,point[0],point[1]);
         helper.nativeTouch(down,MotionEvent.ACTION_UP,point[0],point[1]);
-        helper.await("banner routes to Inbox",()->"inbox".equals(a.page));
-        helper.ui(()->record("SMS_BANNER_ABANDONS_DIRTY_FORM_WITHOUT_PROMPT",a.dialogs.isEmpty()&&!a.connectionForm.dirty()));
+        if(fixed){
+            helper.await("banner requests discard confirmation",()->!a.dialogs.isEmpty());
+            helper.ui(()->{
+                record("SMS_BANNER_ASKS_BEFORE_LEAVING_FORM","sms_settings".equals(a.page)&&a.connectionForm.dirty());
+                require(RakOfflineVisualProbe.clickDialog(a,"Продолжить настройку"),"KEEP_SMS_DRAFT");
+                record("SMS_BANNER_CANCEL_RETAINS_DIRTY_FORM","sms_settings".equals(a.page)&&a.connectionForm.dirty());
+                a.showBanner("Синтетическое уведомление","Без отправки SMS",true,true);
+                require(a.actionBanner!=null&&a.actionBanner.performClick(),"OPEN_SYNTHETIC_SMS_BANNER");
+                require(RakOfflineVisualProbe.clickDialog(a,"Выйти"),"DISCARD_SMS_DRAFT_EXPLICITLY");
+                record("SMS_BANNER_DISCARD_ROUTES_TO_INBOX","inbox".equals(a.page)&&!a.connectionForm.dirty());
+            });
+        }else{
+            helper.await("banner routes to Inbox",()->"inbox".equals(a.page));
+            helper.ui(()->record("SMS_BANNER_ABANDONS_DIRTY_FORM_WITHOUT_PROMPT",a.dialogs.isEmpty()&&!a.connectionForm.dirty()));
+        }
     }
 }

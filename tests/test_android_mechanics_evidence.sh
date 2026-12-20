@@ -10,7 +10,9 @@ adb shell wm density 320
 adb shell wm size 840x1600
 adb install --no-incremental app/build/outputs/apk/debug/app-debug.apk
 adb install --no-incremental app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-for topic in ha inbox; do
+topics=(ha inbox)
+if [[ "${1:-}" == fixed ]]; then topics=(ha_fixed inbox_fixed); fi
+for topic in "${topics[@]}"; do
   adb shell am force-stop ru.rak.ha
   adb shell pm clear ru.rak.ha
   adb shell wm size 840x1600
@@ -23,6 +25,20 @@ for topic in ha inbox; do
   grep -q '^INSTRUMENTATION_RESULT: probe=PASS' "$dir/$topic.txt"
   grep -q '^INSTRUMENTATION_CODE: -1' "$dir/$topic.txt"
 done
+if [[ "${1:-}" == fixed ]]; then
+  for marker in HA_BACK_ASKS_BEFORE_LEAVING HA_BACK_CANCEL_RETAINS_BOTH_VALUES \
+      HA_EXPLICIT_DISCARD_RESTORES_SAVED_VALUES HA_ROTATION_RETAINS_BOTH_VALUES HA_ADDRESSES_NOT_SERIALIZED \
+      HA_NAV_ASKS_BEFORE_LEAVING HA_NAV_CANCEL_RETAINS_BOTH_VALUES HA_NAV_DISCARD_ROUTES_TO_SETTINGS \
+      HA_DRAFT_DOES_NOT_CROSS_PROFILE; do
+    grep -Fq "MECHANICS $marker=true" "$dir/ha_fixed.txt"
+  done
+  for marker in INBOX_DENIAL_OFFERS_SETTINGS INBOX_HANDOFF_OPENS_ANDROID_SETTINGS \
+      INBOX_GRANT_UPDATES_ACTION_AND_SETTINGS_LINK SMS_BANNER_ASKS_BEFORE_LEAVING_FORM \
+      SMS_BANNER_CANCEL_RETAINS_DIRTY_FORM SMS_BANNER_DISCARD_ROUTES_TO_INBOX; do
+    grep -Fq "MECHANICS $marker=true" "$dir/inbox_fixed.txt"
+  done
+  exit 0
+fi
 for marker in HA_BACK_NO_DISCARD_CONFIRMATION HA_BACK_REOPEN_LOST_BOTH_EDITS HA_ROTATION_LOST_BOTH_EDITS; do
   grep -Fq "MECHANICS $marker=true" "$dir/ha.txt"
 done
