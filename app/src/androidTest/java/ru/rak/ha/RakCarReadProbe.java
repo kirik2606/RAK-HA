@@ -70,8 +70,12 @@ final class RakCarReadProbe {
             ui(()->{
                 CloudScreen cloud=activity.cloud;cloud.render();
                 String rendered=cloud.remoteStatus.getText().toString().toLowerCase(java.util.Locale.ROOT);
-                require(rendered.contains("активен"),"native phase is rendered");
-                if(tecel)require(rendered.contains("19"),"coarse Tecel timer rendered");
+                CharSequence content=cloud.remoteStatus.getContentDescription();
+                String announced=content==null?rendered:content.toString().toLowerCase(java.util.Locale.ROOT);
+                // Compact rows put the timer beneath the title, while accessibility announces Active.
+                require(rendered.contains("автозапуск")&&announced.contains("активен"),"native phase is visible and announced");
+                if(tecel)require(rendered.contains("19 мин"),"coarse Tecel timer rendered");
+                else require(rendered.matches("(?s).*\\d{2}:\\d{2}.*"),"ZONT countdown rendered");
                 require(!cloud.usableCommand(AutostartState.STOP),"read-only grant cannot send a visible phase's action");
             });
         }finally{
