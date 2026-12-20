@@ -58,11 +58,29 @@ final class RakShortNavProbe {
         return frame;
     }
 
+    private void awaitCompositedFrame(MainActivity a)throws Exception {
+        java.util.concurrent.CountDownLatch submitted=new java.util.concurrent.CountDownLatch(1);
+        helper.ui("next hardware frame",()->{
+            android.view.View decor=a.getWindow().getDecorView();
+            require(decor.isHardwareAccelerated(),"NAV_HW_WINDOW");
+            decor.getViewTreeObserver().registerFrameCommitCallback(submitted::countDown);
+            a.navigation.invalidate();
+            decor.invalidate();
+        });
+        require(submitted.await(3,java.util.concurrent.TimeUnit.SECONDS),"NAV_FRAME_NOT_SUBMITTED");
+        // A registered frame is submitted, not yet visible. Let SurfaceFlinger reach the next cycle.
+        java.util.concurrent.CountDownLatch presented=new java.util.concurrent.CountDownLatch(1);
+        helper.ui("next compositor cycle",()->a.navigation.postOnAnimation(()->a.navigation.postOnAnimation(presented::countDown)));
+        require(presented.await(3,java.util.concurrent.TimeUnit.SECONDS),"NAV_FRAME_NOT_PRESENTED");
+    }
+
     private void inspect(MainActivity a,int active,boolean rail,String fixture)throws Exception {
         android.util.Log.i(LOG,"NAV_INSPECT "+fixture);
         helper.await("settled navigation",()->a.resumed&&a.navigation!=null&&a.navigation.isLaidOut()
             &&!a.navigation.isLayoutRequested()&&!a.bannerHost.isLayoutRequested()
-            &&a.navigation.hasWindowFocus()&&Math.abs(a.navigation.position-a.navigation.target)<.002f);
+            &&a.navigation.hasWindowFocus()&&!a.navigation.firstLayout&&a.navigation.animator==null
+            &&a.navigation.position==a.navigation.target);
+        awaitCompositedFrame(a);
         instrumentation.getUiAutomation().waitForIdle(100,3000);
         Bitmap frame=frame(fixture);
         android.util.Log.i(LOG,"NAV_CAPTURED "+frame.getWidth()+"x"+frame.getHeight()+" "+frame.getConfig());
@@ -129,6 +147,8 @@ final class RakShortNavProbe {
         helper.nativeTouch(down,MotionEvent.ACTION_UP,x[0],x[1]);
         helper.await("native navigation reached "+PAGES[target],()->PAGES[target].equals(a.page));
         instrumentation.waitForIdleSync();
+        // Keep the tap real and let the touched RippleDrawable and 410 ms capsule transition end.
+        SystemClock.sleep(500L);
     }
 
     private static void assertSameProfile(MainActivity a,String token) {
