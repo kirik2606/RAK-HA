@@ -17,14 +17,16 @@ legacy_workflow = (root / ".github/workflows/build.yml").read_text()
 is_telemetry_review = version == "5.4.5-rc.1"
 review_workflow = (root / ".github/workflows/telemetry-review.yml").read_text() if is_telemetry_review else ""
 is_telemetry_stable = version == "5.4.5"
+is_ui_ux_stable = version == "5.4.13"
 is_telemetry_ux_stable = version == "5.4.12"
-is_native_cached_stable = version in {"5.4.11", "5.4.12"}
+is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13"}
 is_tecel_recovery_stable = version == "5.4.10"
 is_ha_vehicle_link_stable = version == "5.4.9"
-is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12"}
-is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12"}
-is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12"}
-autostart_workflow_name = ("telemetry-ux-stable-v5412.yml" if is_telemetry_ux_stable else
+is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13"}
+is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13"}
+is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13"}
+autostart_workflow_name = ("ui-ux-stable-v5413.yml" if is_ui_ux_stable else
+                          "telemetry-ux-stable-v5412.yml" if is_telemetry_ux_stable else
                           "native-cached-autostart-stable-v5411.yml" if is_native_cached_stable else
                           "tecel-recovery-stable-v5410.yml" if is_tecel_recovery_stable else
                           "ha-vehicle-availability-stable-v549.yml" if is_ha_vehicle_link_stable else
@@ -41,7 +43,10 @@ if is_telemetry_review:
 # the separate owner-approved Tecel RC has its own immutable prerelease tag.
 assert "v5.4.4 " in workflow and "RAK-HA-v5.4.4.apk" in workflow
 assert "v" + version + " " in workflow
-assert "RAK-HA-v" + version + ".apk" in workflow
+if is_ui_ux_stable:
+    assert "candidate.apk" in autostart_stable_workflow and "versionCode='153' versionName='5.4.13'" in autostart_stable_workflow
+else:
+    assert "RAK-HA-v" + version + ".apk" in workflow
 # Parse the exact signed-upgrade staging block; a duplicated shell fragment must fail even without Gradle.
 import subprocess
 staging=workflow.split("- name: Package signed-upgrade inputs only when required",1)[1].split("        run: |\n",1)[1].split("\n      - ",1)[0]
@@ -221,11 +226,14 @@ assert "applyPickedSmsContact();previewSmsSender()" in main and 'TextView sender
 assert 'remove(key.apply("sms_contact_number")).remove(key.apply("sms_contact_name"))' in main
 assert 'text("Демо · Призрак' not in main and 'sender=text("Призрак"' not in main
 assert "SmsSenderName.same(n,smsDraftNumber)" in main
-# Right-side wide navigation; compact bottom navigation unchanged.
-rail = main[main.index("if(rail){LinearLayout body="):main.index("bannerHost=new FrameLayout", main.index("if(rail){LinearLayout body="))]
-assert rail.index("body.addView(contentHost") < rail.index("body.addView(nav,np)")
-assert "np.leftMargin=dp(12)" in rail and "np.rightMargin" not in rail
-assert "nav.preferredWidth(),-2" in rail and "nav.preferredHeight()" in rail and "shell.addView(nav,np)" in rail and "np.topMargin=dp(8)" in rail
+# Right-side navigation needs room for every tab; fallback keeps ordinary bottom placement.
+rail = (java / "NavigationPane.java").read_text()
+assert "new NavigationPane(this,contentHost,nav)" in main
+assert "height>=railHeight" in rail and "navigation.setRail(rail)" in rail
+assert rail.index("addView(content)") < rail.index("addView(navigation)")
+assert "width-navWidth-owner.dp(12)" in rail and "height-navHeight-owner.dp(8)" in rail
+assert "navigation.preferredWidth()" in rail and "navigation.preferredHeight()" in rail
+assert "width-navWidth" in rail and "(height-navHeight)/2:height-navHeight" in rail
 # Visual-only command waiting and neutral completion.
 hold_button = (java / "HoldButton.java").read_text()
 assert "SPIN_MS=1000, STRIPE_MS=1500, COMPLETION_MS=1000" in hold_button
@@ -407,7 +415,7 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == ("2.0.10" if is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
+    assert current["stable_integration"]["version"] == ("2.0.10" if is_ui_ux_stable or is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
@@ -433,7 +441,7 @@ elif is_autostart_stable:
     if is_tecel_autostart_stable:
         expected_versions={"2.0.7", "2.0.8", "2.0.9"} if is_native_cached_stable else {"2.0.7", "2.0.8"}
         expected_car_versions = {"2.0.5", "2.0.6"}
-        if is_telemetry_ux_stable:
+        if is_ui_ux_stable or is_telemetry_ux_stable:
             expected_versions.add("2.0.10")
             expected_car_versions.add("2.0.7")
         assert {row["version"] for row in current["integration"]} == expected_versions
@@ -441,22 +449,37 @@ elif is_autostart_stable:
         assert "tests/stage_native_phase_fixture.py" in autostart_stable_workflow
         assert "matrix.car_revision" in autostart_stable_workflow
         if is_dashboard_freshness_stable:
-            prior = "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
-            feature = "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
+            prior = "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
+            feature = "feature/ui-ux-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
             assert f"previous: ['{prior}']" in autostart_stable_workflow and current["previous_apk"] == prior
             assert f"git/ref/heads/{feature}" in autostart_stable_workflow
-            assert f"git/ref/heads/rc/{version}" in autostart_stable_workflow
+            if not is_ui_ux_stable:
+                assert f"git/ref/heads/rc/{version}" in autostart_stable_workflow
             if is_ha_vehicle_link_stable or is_tecel_recovery_stable or is_native_cached_stable:
                 assert "HaVehicleLinkChecks" in autostart_stable_workflow
             if is_tecel_recovery_stable:
                 assert all(x in autostart_stable_workflow for x in ("TecelRecoveryChecks", "TecelDirectTimerChecks"))
-            assert "Resolve approved exact CI and verify immutable unsigned release archive" in autostart_stable_workflow
-            assert "filter=latest" in autostart_stable_workflow and "rak-release-unsigned-$checked" in autostart_stable_workflow
+            if is_ui_ux_stable:
+                assert "Verify the exact reviewed Android product bytes" in autostart_stable_workflow
+                assert "Package exact unsigned release and inventory" in autostart_stable_workflow
+                assert "gh release create" not in autostart_stable_workflow and "contents: write" not in autostart_stable_workflow
+                assert "branches: ['feature/ui-ux-v5413']" in autostart_stable_workflow
+                for name, script in (("native-fold","test_fold_layout_ci.sh"),("native-rail","test_short_navigation_ci.sh"),("native-mechanics","test_android_mechanics_evidence.sh fixed")):
+                    body=autostart_stable_workflow.split("\n  "+name+":\n",1)[1]
+                    body=re.split(r"\n  [a-z][a-z-]+:\n",body,maxsplit=1)[0]
+                    assert script in body and "sha256sum --check SHA256SUMS" in body and "source-sha" in body
+                    assert "rak-debug-fixture-${{ github.run_id }}" in body and "tests/gradle_ci.sh" not in body
+            else:
+                assert "Resolve approved exact CI and verify immutable unsigned release archive" in autostart_stable_workflow
+                assert "filter=latest" in autostart_stable_workflow and "rak-release-unsigned-$checked" in autostart_stable_workflow
             assert "source-sha" in autostart_stable_workflow
             previous=compatibility["releases"][prior]
             if is_native_cached_stable:
-                assert current["integration"][:-1] == previous["integration"]
+                assert (current["integration"] if is_ui_ux_stable else current["integration"][:-1]) == previous["integration"]
                 assert current["stable_integration"] == current["integration"][-1]
+                if is_ui_ux_stable:
+                    assert current["stable_integration"] == previous["stable_integration"]
+                    assert previous["apk_revision"] == "1f02494a341f7587a424ebe2fce0d6d70537cc6c"
                 assert "NativeCachedAutostartChecks" in autostart_stable_workflow
                 assert current["android_api"] == previous["android_api"]
                 if is_telemetry_ux_stable:
@@ -477,7 +500,8 @@ elif is_autostart_stable:
         assert "previous: ['5.4.5', '5.4.6-rc.1']" in autostart_stable_workflow
         assert "git/ref/heads/feature/verified-autostart-v546" in autostart_stable_workflow
     assert "tests/ci_upgrade_plan.py stage" in autostart_stable_workflow
-    assert f"refs/heads/rc/{version}' && github.event_name" in autostart_stable_workflow
+    if not is_ui_ux_stable:
+        assert f"refs/heads/rc/{version}' && github.event_name" in autostart_stable_workflow
 else:
     assert candidate_matrix == []
     assert "Integration 2.0.5 Stable" in workflow
@@ -504,11 +528,14 @@ if is_candidate:
         assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
         assert "v" + version + " " in workflow and "--prerelease" in workflow
         assert current["rak_car"][0]["version"] == "2.0.1-rc.20"
-else:
+elif not is_ui_ux_stable:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
 assert "previous-stable.apk" in workflow and "previous-current.apk" in workflow
-assert ("--prerelease" in workflow and "--latest=true" in workflow) if is_candidate else ("--latest=true" in workflow and "gh release create v" + version in workflow)
+if is_ui_ux_stable:
+    assert "gh release create" not in autostart_stable_workflow and "refs/heads/rc/" not in autostart_stable_workflow
+else:
+    assert ("--prerelease" in workflow and "--latest=true" in workflow) if is_candidate else ("--latest=true" in workflow and "gh release create v" + version in workflow)
 assert "for(JSONObject e:displayEntities())if(slotSensor(e))" in cloud and "slotAllowed(" not in cloud
 assert "slotOptionKey(e)" in cloud and "dashboardValue(e,s,m)" in cloud
 assert "github.event_name != 'pull_request'" in workflow

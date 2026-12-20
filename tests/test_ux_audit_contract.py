@@ -13,7 +13,11 @@ class AndroidUxAuditContract(unittest.TestCase):
         nav = source("NavIsland")
         self.assertIn("AppPalette.statusSurface(MainActivity.PANEL,MainActivity.ACCENT", nav)
         self.assertIn("minimumItemHeight", nav)
-        self.assertIn("nav.preferredHeight()", source("MainActivity"))
+        pane = source("NavigationPane")
+        self.assertIn("navigation.preferredHeight()", pane)
+        self.assertIn("navigation.preferredRailHeight()", pane)
+        self.assertIn("owner.wide()&&height>=railHeight", pane)
+        self.assertIn("navigation.setRail(rail)", pane)
 
     def test_header_adapts_without_removing_vehicle_actions(self):
         main = source("MainActivity")

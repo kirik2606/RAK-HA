@@ -880,22 +880,25 @@ final class CloudScreen {
  void reflowAutostart(FoldPanes panes){
   if(!attached||a.dashboardPanes!=panes||autostartHero==null||autostartShelf==null||diagram==null||autostartHero.getWidth()<=0)return;
   float density=a.getResources().getDisplayMetrics().density;
-  AutostartLayout.Mode mode=AutostartLayout.mode(Math.round(autostartHero.getWidth()/density),a.getResources().getConfiguration().fontScale);
+  // Use the window's shape, not the width of the one-column Fold panel.
+  boolean portrait=UiInsets.availableWidth(a)<=UiInsets.availableHeight(a);
+  AutostartLayout.Mode mode=AutostartLayout.mode(Math.round(autostartHero.getWidth()/density),a.getResources().getConfiguration().fontScale,portrait);
   int height=a.dp(AutostartLayout.height(mode,Math.round(panes.controls.getWidth()/density),Math.round(panes.getHeight()/density)));
-  boolean changed=mode!=autostartLayout,side=mode==AutostartLayout.Mode.SIDE,row=mode==AutostartLayout.Mode.ROW;
+  boolean changed=mode!=autostartLayout,side=mode==AutostartLayout.Mode.SIDE,stack=mode==AutostartLayout.Mode.STACK,columns=stack||mode==AutostartLayout.Mode.ROW;
   if(changed){
    autostartLayout=mode;
    if(autostartReadout.getParent() instanceof ViewGroup)((ViewGroup)autostartReadout.getParent()).removeView(autostartReadout);
    autostartHero.setOrientation(side?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
-   autostartReadout.setOrientation(row?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
-   autostartReadout.setPadding(a.dp(row?2:12),a.dp(row?1:4),a.dp(row?2:12),a.dp(row?3:8));
+   autostartReadout.setOrientation(columns?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+   autostartReadout.setPadding(a.dp(columns?2:12),a.dp(columns?1:4),a.dp(columns?2:12),a.dp(columns?3:8));
    for(TextView view:new TextView[]{ignitionStatus,engineStatus,remoteStatus}){
-    view.setTextSize(row?13:14);view.setGravity(row?Gravity.CENTER:Gravity.START);view.setIncludeFontPadding(!row);
-    view.setPadding(a.dp(row?2:0),a.dp(row?2:3),a.dp(row?2:0),a.dp(row?2:3));
-    view.setLayoutParams(row?new LinearLayout.LayoutParams(0,-2,1):new LinearLayout.LayoutParams(-1,-2));
+    view.setTextSize(columns?13:14);view.setGravity(columns?Gravity.CENTER:Gravity.START);view.setIncludeFontPadding(!columns);
+    view.setPadding(a.dp(columns?2:0),a.dp(columns?2:3),a.dp(columns?2:0),a.dp(columns?2:3));
+    view.setLayoutParams(columns?new LinearLayout.LayoutParams(0,-2,1):new LinearLayout.LayoutParams(-1,-2));
    }
    autostartShelf.setVisibility(mode==AutostartLayout.Mode.SHELF?View.VISIBLE:View.GONE);
    if(mode==AutostartLayout.Mode.SHELF)autostartShelf.addView(autostartReadout,new LinearLayout.LayoutParams(-1,-2));
+   else if(stack)heroCar.addView(autostartReadout,new LinearLayout.LayoutParams(-1,-2));
    else autostartHero.addView(autostartReadout,side?0:1,new LinearLayout.LayoutParams(side?a.dp(200):-1,-2));
   }
   LinearLayout.LayoutParams d=(LinearLayout.LayoutParams)diagram.getLayoutParams();
@@ -905,8 +908,9 @@ final class CloudScreen {
  void autostartLabel(TextView view,String title,String full,String compact,boolean live){
   String accessible=title+" · "+full;
   boolean row=autostartLayout==AutostartLayout.Mode.ROW;
-  vehicleStateLabel(view,row?title+"\n"+compact:accessible,live);
-  CharSequence description=row?accessible:null;
+  boolean stack=autostartLayout==AutostartLayout.Mode.STACK;
+  vehicleStateLabel(view,row||stack?title+"\n"+(stack?full:compact):accessible,live);
+  CharSequence description=row||stack?accessible:null;
   if(!android.text.TextUtils.equals(view.getContentDescription(),description))view.setContentDescription(description);
  }
  void renderAutostart(AutostartState state){
