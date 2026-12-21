@@ -546,6 +546,9 @@ final class CloudScreen {
     updateTecelExtras(device,full,patch,fields,now);
     if(device.equals(selected)){last=System.currentTimeMillis();serviceOdometer();syncDisplay();checkAction();if(!directStartupPending()||patch.has("connection_state"))finishManual(true,null);}queue();
    }catch(Exception e){failed("Неподдерживаемые данные Tecel");}}
+   public void manualStartRevoked(String device){
+    if(current()&&device.equals(selected)){manualInterlocks(false).newWatch();queue();}
+   }
    public void confirmedRefusal(int request){
     if(!current()||pendingAction==null||pendingAction.session!=session||pendingAction.request!=request||pendingAction.humanStartAttempt<=0)return;
     String key=retainedStartKey(selected);long recorded=retainedStartAttempts().getLong("manual:"+key,0);

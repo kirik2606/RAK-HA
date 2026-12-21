@@ -29,11 +29,48 @@ final class TecelManualStart {
  void newWatch(){choice=new Object();}
  Object choice(int session,boolean authorized,boolean pending){session(session);return authorized&&!pending&&!blocked()?choice:null;}
  void consumed(){choice=new Object();cycle=physicalCycle=completedPhase=0;}
+ /** Delta feeds can revoke, but only a new authenticated catalog can grant a command. */
+ static final class StreamRights {
+  private final java.util.HashSet<Long> revoked=new java.util.HashSet<>();
+  void freshDiscovery(){revoked.clear();}
+  boolean denied(long id){return revoked.contains(id);}
+  boolean observe(long id,JSONObject record){
+   if(id<=0||record==null)return false;
+   boolean deny=false;
+   if(record.has("permissions")){
+    JSONObject rights=record.optJSONObject("permissions");
+    deny=rights==null||rights.has("Control")&&!Boolean.TRUE.equals(rights.opt("Control"));
+   }
+   if(record.has("possible_commands")){
+    Object caps=record.opt("possible_commands");
+    if(caps instanceof JSONObject){
+     JSONObject map=(JSONObject)caps;
+     if(map.has("AutolaunchOn")||map.has("autolaunchOn"))deny|=!exactStartAction(caps);
+    }else deny|=!exactStartAction(caps); // explicit exclusion, malformed or revoked list
+   }
+   return deny&&revoked.add(id);
+  }
+ }
+ static boolean exactStartAction(Object caps){
+  if(caps instanceof org.json.JSONArray)return TecelModel.affirmativeStart(caps);
+  if(!(caps instanceof JSONObject))return false;
+  JSONObject map=(JSONObject)caps;boolean found=false;
+  for(String name:new String[]{"AutolaunchOn","autolaunchOn"}){
+   if(!map.has(name))continue;Object entry=map.opt(name);
+   if(Boolean.TRUE.equals(entry)){found=true;continue;}
+   if(!(entry instanceof JSONObject))return false;JSONObject row=(JSONObject)entry;boolean known=false;
+   for(String flag:new String[]{"enabled","allowed","available","supported"}){
+    if(!row.has(flag))continue;if(!Boolean.TRUE.equals(row.opt(flag)))return false;known=true;
+   }
+   if(!known)return false;found=true;
+  }
+  return found;
+ }
  static boolean authoritativeRow(JSONObject row,long id){
   if(row==null||id<=0)return false;Object device=row.opt("device_id");JSONObject rights=row.optJSONObject("permissions");
   return (device instanceof Integer||device instanceof Long)&&((Number)device).longValue()==id
       &&rights!=null&&Boolean.TRUE.equals(rights.opt("Control"))
-      &&(TecelModel.affirmativeStart(row.opt("possible_commands"))||TecelModel.serverDecidedStartRow(row,id));
+      &&(exactStartAction(row.opt("possible_commands"))||TecelModel.serverDecidedStartRow(row,id));
  }
  private static int flag(Object v,Object deny,Object clear){return deny.equals(v)?1:clear.equals(v)?0:-1;}
  private static int number(Object v){return v instanceof Number||v instanceof String&&((String)v).matches("[0-9]{1,8}(\\.[0-9]{1,6})?")?VehicleSafety.rpm(String.valueOf(v)):-1;}

@@ -81,6 +81,25 @@ final class TecelHumanStartChecks {
   JSONObject row=new JSONObject().put("device_id",42).put("permissions",new JSONObject().put("Control",true))
       .put("possible_commands",new JSONObject().put("autolaunchOnSettings",true).put("autolaunchOffSettings",false));
   ok(TecelManualStart.authoritativeRow(row,42)&&!TecelManualStart.authoritativeRow(row,21),"known schema + exact account rights, not inferred capability");
+  row.put("possible_commands",new JSONObject().put("autolaunchOn",new JSONObject().put("allowed",true)));
+  ok(TecelManualStart.authoritativeRow(row,42),"exact lower-camel affirmative action with Control and bound device");
+  for(Object denial:new Object[]{false,JSONObject.NULL,"unknown",new JSONObject(),new JSONObject().put("allowed",false),new JSONObject().put("enabled","mistyped")}){
+   JSONObject bad=new JSONObject().put("AutolaunchOn",true).put("autolaunchOn",denial);
+   ok(!TecelManualStart.exactStartAction(bad),"any denied/invalid alias prevents explicit grant");
+  }
+  TecelManualStart.StreamRights rights=new TecelManualStart.StreamRights();
+  ok(!rights.observe(42,frame("connection_state","ConnectFailed",0))&&!rights.denied(42),"vehicle link telemetry is not an ACL");
+  ok(rights.observe(42,new JSONObject().put("permissions",new JSONObject().put("Control",false)))&&rights.denied(42)&&!rights.denied(43),
+     "immediate same-device Control revocation in authenticated stream");
+  ok(!rights.observe(42,row)&&rights.denied(42),"telemetry cannot restore revoked rights, even from a favorable-looking row");
+  rights.freshDiscovery();ok(!rights.denied(42),"new authenticated catalog may recover according to its independently bound rights");
+  ok(!rights.observe(42,new JSONObject().put("possible_commands",new JSONObject().put("autolaunchOnSettings",true))),
+     "settings-only telemetry is neither permission nor denial");
+  for(Object listing:new Object[]{new org.json.JSONArray().put("AutolaunchOff"),JSONObject.NULL,
+      new JSONObject().put("autolaunchOn",false),new JSONObject().put("AutolaunchOn",new JSONObject())}){
+   rights.freshDiscovery();
+   ok(rights.observe(42,new JSONObject().put("possible_commands",listing)),"explicit exclusion or malformed action immediately fences Start");
+  }
   row.put("permissions",new JSONObject().put("Control",false));ok(!TecelManualStart.authoritativeRow(row,42),"no Control");
   ok(!TecelModel.manualCapability(new JSONObject().put("autolaunchOn",false),"AutolaunchOn"),"explicit lower-case denial cannot enter via generic live path");
  }
