@@ -197,6 +197,18 @@ final class RakApiVehicle {
         if(actions==null||actions.length()!=1)return false; // Native phases are mutually exclusive.
         return action.equals(actions.opt(0));
     }
+    static final String MANUAL_TECEL_START_BASIS="native_manual_tecel_start_v1";
+    /** Fixed human-only Start offered by this authenticated bound Gateway. No telemetry or legacy list is a grant. */
+    static String manualTecelStartGeneration(JSONObject caps){
+        if(caps==null||!available(caps,"tecel_session_independent")
+            ||!permitted(caps,"vehicle.read")||!permitted(caps,"command.start"))return "";
+        JSONObject offer=caps.optJSONObject("native_manual_tecel_start");
+        if(offer==null||offer.length()!=3||!MANUAL_TECEL_START_BASIS.equals(offer.opt("basis"))
+            ||!"start".equals(offer.opt("action")))return "";
+        Object generation=offer.opt("proof_generation");
+        return generation instanceof String&&((String)generation).matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+            ?(String)generation:"";
+    }
     static final String RETAINED_START_BASIS="native_retained_start_v1";
     private static JSONObject retainedStartOffer(JSONObject caps){
         if(caps==null||!available(caps,"tecel_session_independent")

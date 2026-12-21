@@ -117,6 +117,7 @@ final class TecelRetainedStartChecks {
  }
  static void run()throws Exception{
   splitFrames();
+  TecelHumanStartChecks.run();
   AutostartState.TecelObservation sample=new AutostartState.TecelObservation();
   sample.observe("EnabledNormalStop",E,W,W);
   require(live(sample,E)==AutostartState.START,"fresh same-vehicle Start unchanged");

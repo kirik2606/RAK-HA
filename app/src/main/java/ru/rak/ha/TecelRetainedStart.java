@@ -106,6 +106,14 @@ final class TecelRetainedStart {
 
  long offer(int session){return generation==session&&attempted==0&&vetoes.isEmpty()?proof:0;}
  long pendingAttempt(){return attempted;}
+ // Restrictive receipt shared with older paths/widgets, never an old telemetry grant.
+ boolean reserveHuman(long wall,LongPredicate store){
+  if(wall<=0||attempted>0||!store.test(wall))return false;
+  attempted=wall;proof=cycleAt=0;endGroup();return true;
+ }
+ void settledHuman(long exact){
+  if(exact>0&&attempted==exact){proof=cycleAt=attempted=0;endGroup();}
+ }
  void syncAttempt(long recorded){
   // Another Activity may have spent this proof after the local view was built.
   if(recorded>attempted){attempted=recorded;proof=cycleAt=0;endGroup();}

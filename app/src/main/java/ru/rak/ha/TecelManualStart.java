@@ -1,0 +1,104 @@
+package ru.rak.ha;
+
+import org.json.JSONObject;
+
+/** Restrictive, device-bound human Start interlocks. Absence of telemetry is not a grant or a denial. */
+final class TecelManualStart {
+ private static final String[] RAW={"autolaunch","engine_running","rpm","ignition_switch","autolaunch_ready",
+     "hood","speed","program_neutral","autolaunch_not_ready_code"};
+ // HA rows are not all interchangeable: the remote session, physical engine, RPM, etc. have distinct origins.
+ private static final String[] HA={"remote_start_phase","engine_running","rpm","ignition","remote_start_readiness",
+     "hood","speed","program_neutral","remote_start_reason","remote_start_session","remote_start"};
+ private final long[] seen=new long[HA.length];
+ private int blocks,generation=-1;
+ private boolean corrupt;
+ private Object choice=new Object();
+ private long cycle;
+ TecelManualStart(String saved){
+  if(saved==null||saved.isEmpty())return;
+  try{
+   String[] fields=saved.split(",",-1);
+   if(fields.length!=seen.length+1)throw new IllegalArgumentException();
+   blocks=Integer.parseInt(fields[0]);if(blocks<0||blocks>=(1<<seen.length))throw new IllegalArgumentException();
+   for(int i=0;i<seen.length;i++){seen[i]=Long.parseLong(fields[i+1]);if(seen[i]<0)throw new IllegalArgumentException();}
+  }catch(RuntimeException invalid){corrupt=true;}
+ }
+ String saved(){StringBuilder s=new StringBuilder().append(blocks);for(long at:seen)s.append(',').append(at);return corrupt?"invalid":s.toString();}
+ boolean blocked(){return corrupt||blocks!=0;}
+ void session(int next){if(next==generation)return;generation=next;newWatch();cycle=0;}
+ void newWatch(){choice=new Object();}
+ Object choice(int session,boolean authorized,boolean pending){session(session);return authorized&&!pending&&!blocked()?choice:null;}
+ void consumed(){choice=new Object();cycle=0;}
+ static boolean authoritativeRow(JSONObject row,long id){
+  if(row==null||id<=0)return false;Object device=row.opt("device_id");JSONObject rights=row.optJSONObject("permissions");
+  return (device instanceof Integer||device instanceof Long)&&((Number)device).longValue()==id
+      &&rights!=null&&Boolean.TRUE.equals(rights.opt("Control"))
+      &&(TecelModel.affirmativeStart(row.opt("possible_commands"))||TecelModel.serverDecidedStartRow(row,id));
+ }
+ private static int flag(Object v,Object deny,Object clear){return deny.equals(v)?1:clear.equals(v)?0:-1;}
+ private static int number(Object v){return v instanceof Number||v instanceof String&&((String)v).matches("[0-9]{1,8}(\\.[0-9]{1,6})?")?VehicleSafety.rpm(String.valueOf(v)):-1;}
+ private static int reason(Object v){
+  if(!(v instanceof String))return -1;String value=((String)v).trim();
+  if(value.isEmpty())return 0;
+  if("unknown".equalsIgnoreCase(value)||"null".equalsIgnoreCase(value)||"unavailable".equalsIgnoreCase(value)||"none".equalsIgnoreCase(value))return -1;
+  return 1;
+ }
+ private static int rawFact(int i,Object v){
+  switch(i){
+   case 0:return "EnabledStarted".equals(v)||"EnabledStarting".equals(v)||"Disabled".equals(v)?1:"EnabledNormalStop".equals(v)?0:-1;
+   case 1:return flag(v,Boolean.TRUE,Boolean.FALSE);
+   case 2:case 6:return number(v);
+   case 3:return "EngineStarted".equals(v)||"EngineOn".equals(v)?1:"EngineOffNoKey".equals(v)||"EngineOff".equals(v)?0:-1;
+   case 4:case 7:return Boolean.FALSE.equals(v)||"Off".equals(v)?1:Boolean.TRUE.equals(v)||"On".equals(v)?0:-1;
+   case 5:return "Open".equals(v)?1:"Closed".equals(v)||"Close".equals(v)?0:-1;
+   case 8:return reason(v);
+   default:return -1;
+  }
+ }
+ private void observeFact(int i,int fact,long at,boolean changedStream,boolean invalidStamp,long wall){
+  if(fact<0)return;
+  boolean old=(blocks&(1<<i))!=0;
+  if(invalidStamp||at>0&&at<seen[i])return;
+  if(at>0&&at==seen[i]&&old&&fact==0)return; // same timestamp may not overturn an explicit denial
+  if(at==0&&fact==0&&old&&!changedStream)return;
+  if(at>0)seen[i]=at;else if(fact==1||old)seen[i]=Math.max(seen[i],wall);
+  if(fact==1)blocks|=1<<i;else blocks&=~(1<<i);
+  if(old!=(fact==1))choice=new Object();
+ }
+ void direct(int session,JSONObject frame,long wall,boolean ordinaryStream){
+  session(session);
+  boolean has=frame.has("last_device_exchange_time");
+  long at=VehicleSafety.observedMillis(TecelModel.value(frame,"last_device_exchange_time"));boolean invalid=has&&(at<=0||at>wall);
+  for(int i=0;i<RAW.length;i++)if(frame.has(RAW[i]))observeFact(i,rawFact(i,TecelModel.raw(frame,RAW[i])),at,ordinaryStream,invalid,wall);
+ }
+ void gateway(int session,JSONObject fields,long wall){
+  session(session);if(fields==null)return;
+  for(int i=0;i<HA.length;i++){
+   JSONObject row=fields.optJSONObject(HA[i]);if(row==null)continue;Object q=row.opt("quality");
+   if(!"valid".equals(q)&&!"unverified".equals(q)&&!("stale".equals(q)&&Boolean.TRUE.equals(row.opt("last_known"))))continue;
+   Object value=row.opt("value");int fact;
+   switch(i){
+    case 0:fact="starting".equals(value)||"on".equals(value)?1:"off".equals(value)?0:-1;break;
+    case 2:case 6:fact=number(value);break;
+    case 4:fact=flag(value,"blocked","ready");break;
+    case 7:fact=flag(value,Boolean.FALSE,Boolean.TRUE);break;
+    case 8:fact=reason(value);break;
+    default:fact=flag(value,Boolean.TRUE,Boolean.FALSE);
+   }
+   String stamp=row.optString("vehicle_measured_at","");if(stamp.isEmpty()||"null".equals(stamp))stamp=row.optString("ha_observed_at","");
+   long at=VehicleSafety.observedMillis(stamp);observeFact(i,fact,at,false,at<=0||at>wall,wall);
+  }
+ }
+ /** A timeout/ACK cannot lift a receipt. A stamped actual post-attempt ON and later stopped observation can. */
+ boolean newCycle(JSONObject frame,long wall,long spent){
+  if(spent<=0){cycle=0;return false;}
+  long at=VehicleSafety.observedMillis(TecelModel.value(frame,"last_device_exchange_time"));
+  if(at<=spent||at>wall||at<=cycle||!AutostartState.recent(at,wall,AutostartState.SAMPLE_MS))return false;
+  Object phase=TecelModel.raw(frame,"autolaunch");int rpm=number(TecelModel.raw(frame,"rpm"));
+  Object physical=TecelModel.raw(frame,"engine_running");
+  int ign=rawFact(3,TecelModel.raw(frame,"ignition_switch"));
+  if("EnabledStarted".equals(phase)&&rpm!=0&&!Boolean.FALSE.equals(physical)&&ign!=0){cycle=at;return false;}
+  if(cycle!=0&&"EnabledNormalStop".equals(phase)&&!blocked()&&(rpm==0||Boolean.FALSE.equals(physical)||ign==0)){cycle=0;return true;}
+  return false;
+ }
+}

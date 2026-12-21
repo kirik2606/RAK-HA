@@ -54,7 +54,14 @@ final class RakCommandJob implements AutoCloseable {
             session=s;if(!valid())return;
             JSONObject caps=s.capabilities();
             boolean retained=nativeIntent!=null&&nativeIntent.retained;
-            if(!(retained?nativeIntent.proofGeneration.equals(RakApiVehicle.retainedStartGeneration(caps,System.currentTimeMillis())):
+            boolean manualTecel=nativeIntent!=null&&nativeIntent.manualTecelStart;
+            // Bind the user's exact choice to the new authenticated prepare/execute session.
+            // A reread of the vehicle or legacy capabilities cannot establish this separate authority.
+            if(manualTecel){
+                if(!"start".equals(action)||!nativeIntent.proofGeneration.equals(RakApiVehicle.manualTecelStartGeneration(caps))){
+                    message="Действие недоступно";return;
+                }
+            }else if(!(retained?nativeIntent.proofGeneration.equals(RakApiVehicle.retainedStartGeneration(caps,System.currentTimeMillis())):
                     RakApiVehicle.permittedCommand(caps,action))
                 ||!RakApiVehicle.available(caps,"vehicle_data_available")){message="Действие недоступно";return;}
             boolean extra=RakApiVehicle.extraAction(key);
@@ -63,7 +70,7 @@ final class RakCommandJob implements AutoCloseable {
             if(nativeCached){
                 // The exact provider-backed offer replaces projection-only revalidation.
                 // A failed or revoked opt-in must not downgrade to another method.
-                if(!nativeChoiceCurrent()||!retained&&!RakApiVehicle.nativeCachedAutostart(caps,action)){
+                if(!nativeChoiceCurrent()||!retained&&!manualTecel&&!RakApiVehicle.nativeCachedAutostart(caps,action)){
                     message="Текущая проверка не разрешила автозапуск";return;
                 }
             }else if(extra){if(!RakApiVehicle.additionalCatalog(caps,key,true)){message="Действие недоступно";return;}}
@@ -89,7 +96,8 @@ final class RakCommandJob implements AutoCloseable {
             }
             if(!nativeCached&&!Boolean.TRUE.equals(s.commandCheck(action).opt("available"))){message="Сервер не разрешает команду";return;}
             if(!valid()||!nativeChoiceCurrent())return;
-            RakApiSession.Offer offer=retained?s.prepareConfirmedRetainedStart(action,true,nativeIntent.proofGeneration):
+            RakApiSession.Offer offer=manualTecel?s.prepareConfirmedManualTecelStart(action,true,nativeIntent.proofGeneration):
+                retained?s.prepareConfirmedRetainedStart(action,true,nativeIntent.proofGeneration):
                 s.prepareConfirmedCommand(action,true,nativeCached);
             if(!valid())return;
             if("autolaunch_extend".equals(key)&&!RakApiVehicle.autostartExtend(RakApiVehicle.fields(s.state()),caps,System.currentTimeMillis())){

@@ -1,7 +1,7 @@
 name: Verify coordinated Tecel manual start
 on:
   push:
-    branches: ['feature/tecel-retained-start-verify-20261221', 'fix/tecel-split-observations-20261221']
+    branches: ['feature/tecel-retained-start-verify-20261221', 'fix/tecel-split-observations-20261221', 'fix/tecel-manual-start-source-20261221']
 permissions:
   contents: read
 jobs:

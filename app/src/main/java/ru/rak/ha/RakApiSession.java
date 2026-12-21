@@ -122,6 +122,10 @@ final class RakApiSession implements AutoCloseable {
     synchronized Offer prepareConfirmedCommand(String action, boolean confirmed, boolean nativeCached) throws Exception {
         return prepareConfirmedCommand(action,confirmed,nativeCached?NATIVE_CACHED_BASIS:null,null);
     }
+    synchronized Offer prepareConfirmedManualTecelStart(String action,boolean confirmed,String generation)throws Exception{
+        if(!"start".equals(action))throw new IllegalArgumentException("Invalid manual Tecel action");
+        return prepareConfirmedCommand(action,confirmed,RakApiVehicle.MANUAL_TECEL_START_BASIS,RakApiWire.uuid(generation));
+    }
     synchronized Offer prepareConfirmedRetainedStart(String action,boolean confirmed,String proofGeneration)throws Exception{
         if(!"start".equals(action))throw new IllegalArgumentException("Invalid retained action");
         return prepareConfirmedCommand(action,confirmed,RakApiVehicle.RETAINED_START_BASIS,RakApiWire.uuid(proofGeneration));

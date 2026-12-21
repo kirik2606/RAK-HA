@@ -155,6 +155,33 @@ final class HaVehicleLinkProbe {
                 &&RakApiVehicle.tecelAdvertisedFixedAction(new JSONObject(oldOff.toString())
                     .put("remote_start_readiness",row("blocked",oldAt,JSONObject.NULL)),positiveStart,NOW)==AutostartState.NONE,
                 "explicit running/unknown, an unmatched phase and a denial cannot be ignored");
+            JSONObject route=new JSONObject().put("basis",RakApiVehicle.MANUAL_TECEL_START_BASIS)
+                .put("action","start").put("proof_generation",proof);
+            JSONObject manualCaps=new JSONObject().put("tecel_session_independent",true)
+                .put("permissions",new org.json.JSONArray().put("vehicle.read").put("command.start"))
+                .put("native_manual_tecel_start",route)
+                .put("vehicle_data_available",false).put("commands_available",false);
+            require(proof.equals(RakApiVehicle.manualTecelStartGeneration(manualCaps)),
+                "manual fixed Start does not require legacy vehicle telemetry or legacy command list");
+            require(RakApiVehicle.manualTecelStartGeneration(positiveStart).isEmpty()
+                &&RakApiVehicle.manualTecelStartGeneration(null).isEmpty(),
+                "old server/retained offer never grants a manual telemetry-independent route");
+            for(JSONObject deniedCaps:new JSONObject[]{
+                new JSONObject(manualCaps.toString()).put("permissions",new org.json.JSONArray().put("vehicle.read")),
+                new JSONObject(manualCaps.toString()).put("permissions",new org.json.JSONArray().put("command.start")),
+                new JSONObject(manualCaps.toString()).put("tecel_session_independent",false),
+                new JSONObject(manualCaps.toString()).put("tecel_session_independent","true"),
+                new JSONObject(manualCaps.toString()).put("native_manual_tecel_start",JSONObject.NULL)}){
+                require(RakApiVehicle.manualTecelStartGeneration(deniedCaps).isEmpty(),"missing grant must not authorize manual Start");
+            }
+            for(JSONObject wrong:new JSONObject[]{new JSONObject(route.toString()).put("action","stop"),
+                new JSONObject(route.toString()).put("basis",RakApiVehicle.RETAINED_START_BASIS),
+                new JSONObject(route.toString()).put("proof_generation","bad"),
+                new JSONObject(route.toString()).put("proof_generation",JSONObject.NULL),
+                new JSONObject(route.toString()).put("available",false)}){
+                require(RakApiVehicle.manualTecelStartGeneration(new JSONObject(manualCaps.toString())
+                    .put("native_manual_tecel_start",wrong)).isEmpty(),"malformed/denied manual route must fail closed");
+            }
             NativeCachedAutostart shown=NativeCachedAutostart.captureRetainedStart(NOW,proof);
             NativeCachedAutostart restored=NativeCachedAutostart.captureRetainedStart(NOW+1,proof);
             NativeCachedAutostart replaced=NativeCachedAutostart.captureRetainedStart(NOW+1,replacement);

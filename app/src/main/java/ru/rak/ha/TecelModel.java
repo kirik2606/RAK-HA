@@ -85,6 +85,12 @@ final class TecelModel {
   if(!Arrays.asList("GuardOn","GuardOff","AutolaunchOn","AutolaunchOff").contains(command))return false;
   if(capabilities instanceof JSONArray){JSONArray rows=(JSONArray)capabilities;boolean found=false;for(int i=0;i<rows.length();i++){Object row=rows.opt(i);if(!(row instanceof String))return false;if(command.equals(row))found=true;}return found;}
   if(!(capabilities instanceof JSONObject))return false;
+  if("AutolaunchOn".equals(command)){
+   Object alias=((JSONObject)capabilities).opt("autolaunchOn");
+   if(Boolean.FALSE.equals(alias))return false;
+   if(alias instanceof JSONObject)for(String key:new String[]{"enabled","allowed","available","supported"})
+      if(Boolean.FALSE.equals(((JSONObject)alias).opt(key)))return false;
+  }
   Object entry=((JSONObject)capabilities).opt(command);
   if(Boolean.FALSE.equals(entry))return false;
   if(entry instanceof JSONObject){JSONObject row=(JSONObject)entry;for(String flag:new String[]{"enabled","allowed","available","supported"})if(Boolean.FALSE.equals(row.opt(flag)))return false;}
