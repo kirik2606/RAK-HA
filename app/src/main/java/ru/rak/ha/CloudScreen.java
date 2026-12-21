@@ -522,7 +522,7 @@ final class CloudScreen {
     long wall=System.currentTimeMillis();observeTecelAutostart(device,patch,now,wall);
     if(device.equals(selected)){
      TecelRetainedStart proof=retainedStartState(device);long previous=proof.pendingAttempt();
-     proof.observe(session,patch,wall,now);
+     proof.observe(session,patch,wall,now,tecel.splitTelemetryAllowed(now));
      if(previous>0&&proof.pendingAttempt()==0)retainedStartAttempts().edit().remove(retainedStartKey(device)).apply();
     }
     updateTecelExtras(device,full,patch,fields,now);

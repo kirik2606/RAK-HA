@@ -276,6 +276,7 @@ final class TecelClient {
   if(watchRequest>=0)return;
   int request=++seq;watchRequest=request;
   ui.postDelayed(()->{if(!closed&&watchRequest==request){watchRequest=-1;fail("Tecel не подтвердил подписку на автомобиль",false);}},15000);
+  if(watchConfirmed)retainedWatchReplay.renewal(SystemClock.elapsedRealtime());
   listener.watchRequested();
   invokeAsync("WatchDevice",json("device_ids",watched),result->{
    if(watchRequest!=request)return;watchRequest=-1;
@@ -284,12 +285,16 @@ final class TecelClient {
   },error->{if(watchRequest==request){watchRequest=-1;fail("Tecel отклонил подписку на автомобиль",false);}});
  }
 
+ private final TecelRetainedStart.WatchReplay retainedWatchReplay=new TecelRetainedStart.WatchReplay();
+ boolean splitTelemetryAllowed(long elapsed){
+  return retainedWatchReplay.splitAllowed(elapsed,watchRequest>=0||commandRefreshBusy);
+ }
  boolean commandRefreshBusy;long commandRefreshAt;
  // Optional renewal uses the same watch set and never affects confirmed subscription on refusal.
  void refreshAfterCommand(String device){
   long now=SystemClock.elapsedRealtime();
   if(commandRefreshBusy||commandRefreshAt>0&&now-commandRefreshAt<10000||!startupRefreshEligible(device))return;
-  commandRefreshBusy=true;commandRefreshAt=now;
+  commandRefreshBusy=true;commandRefreshAt=now;retainedWatchReplay.renewal(now);
   try{
    listener.watchRequested();
    invokeAsync("WatchDevice",json("device_ids",watched),result->{if(commandRefreshAt==now)commandRefreshBusy=false;},error->{if(commandRefreshAt==now)commandRefreshBusy=false;});

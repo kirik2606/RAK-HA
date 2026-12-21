@@ -15,6 +15,14 @@ final class TecelRetainedStart {
  private long watermark,proof,attempted,cycleAt;
  // This is a delivery envelope for one exchange, never a new TTL for vehicle state.
  static final long SPLIT_WINDOW_MS=5000;
+ // An existing WatchDevice subscription can replay snapshots on refresh. Its ACK is not evidence.
+ static final class WatchReplay {
+  private long renewedAt=-1;
+  void renewal(long elapsed){renewedAt=elapsed;}
+  boolean splitAllowed(long elapsed,boolean pending){
+   return renewedAt<0||!pending&&elapsed>=renewedAt&&elapsed-renewedAt>=10000;
+  }
+ }
  private static final int PHASE_OFF=1,PHYSICAL_OFF=2,READY=4,COMPLETE=PHASE_OFF|PHYSICAL_OFF|READY;
  private long groupAt,groupElapsed,lastElapsed;
  private int groupFields;
@@ -31,11 +39,12 @@ final class TecelRetainedStart {
   }catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
  }
  void observe(int session,JSONObject frame,long wall){observe(session,frame,wall,wall);}
- void observe(int session,JSONObject frame,long wall,long elapsed){
+ void observe(int session,JSONObject frame,long wall,long elapsed){observe(session,frame,wall,elapsed,true);}
+ void observe(int session,JSONObject frame,long wall,long elapsed,boolean splitAllowed){
   if(generation!=session){generation=session;proof=0;cycleAt=0;vetoes.clear();endGroup();}
   long at=VehicleSafety.observedMillis(TecelModel.value(frame,"last_device_exchange_time"));
   boolean ordered=at>watermark&&at<=wall&&AutostartState.recent(at,wall,AutostartState.SAMPLE_MS);
-  if(groupAt>0&&(elapsed<lastElapsed||elapsed-groupElapsed>SPLIT_WINDOW_MS
+  if(groupAt>0&&(!splitAllowed||elapsed<lastElapsed||elapsed-groupElapsed>SPLIT_WINDOW_MS
       ||wall<groupAt||wall-groupAt>AutostartState.SAMPLE_MS
       ||frame.has("last_device_exchange_time")&&at!=groupAt))endGroup();
   if(groupAt>0)lastElapsed=elapsed;
@@ -79,7 +88,7 @@ final class TecelRetainedStart {
   if(ordered&&phase==AutostartState.Phase.OFF&&stopped&&permittedReading&&vetoes.isEmpty()
       &&(attempted==0||cycleAt>attempted&&at>cycleAt)){
    proof=at;attempted=cycleAt=0;endGroup();
-  }else if(attempted==0&&vetoes.isEmpty()){
+  }else if(splitAllowed&&attempted==0&&vetoes.isEmpty()){
    // Use only facts actually present on these frames. Never read a merged device snapshot.
    int facts=(phase==AutostartState.Phase.OFF?PHASE_OFF:0)|(stopped?PHYSICAL_OFF:0)|(permittedReading?READY:0);
    if(ordered&&facts!=0){groupAt=at;groupElapsed=lastElapsed=elapsed;groupFields=facts;}
