@@ -67,7 +67,7 @@ final class TecelRetainedStartChecks {
    timed.observe(1,anchor(W),W,E);
    timed.observe(1,new JSONObject().put("autolaunch_ready","On"),W+50,E+100);
    timed.observe(1,new JSONObject().put("rpm",0),W+100,E+age);
-   require((timed.offer(1)==W)==(age<=5000),"receipt envelope boundary, not wall-clock drift: "+age);
+   require((timed.offer(1)==W)==(age<5000),"receipt envelope boundary, not wall-clock drift: "+age);
   }
   TecelRetainedStart expiredAnchor=new TecelRetainedStart();
   expiredAnchor.observe(1,anchor(W),W+119000,E);
@@ -209,6 +209,32 @@ final class TecelRetainedStartChecks {
   require(cold.offer(1)==W+2000,"one valid explicit stopped signal plus same-frame OFF is sufficient");
   cold.observe(1,stopped(W+1000).put("hood","Open"),W+2100);
   require(cold.offer(1)==0,"older contradiction cannot produce an offer and conservatively revokes one");
+  JSONObject settingsOnly=new JSONObject().put("autolaunchOnSettings",true).put("autolaunchOffSettings",false)
+      .put("autolaunchProlongate",true);
+  JSONObject row=new JSONObject().put("device_id",42).put("permissions",new JSONObject().put("Control",true))
+      .put("possible_commands",settingsOnly);
+  require(!TecelModel.affirmativeStart(settingsOnly)&&TecelModel.serverDecidedStartRow(row,42),
+      "selected settings-only shape with literal Control=true uses ordinary server-decision manual Start, not inferred grant");
+  require(!TecelModel.serverDecidedStartRow(row,43)&&!TecelModel.serverDecidedStartRow(row,0),
+      "other device cannot inherit the row's Control permission");
+  require(!TecelModel.serverDecidedStartRow(new JSONObject(row.toString()).put("device_id",42.5),42),
+      "never truncate a malformed device ID for the new route");
+  for(Object control:new Object[]{JSONObject.NULL,false,"true",1}){
+   JSONObject bad=new JSONObject(row.toString()).put("permissions",new JSONObject().put("Control",control));
+   require(!TecelModel.serverDecidedStartRow(bad,42),"no explicit Control: no server-decided Start");
+  }
+  JSONObject missing=new JSONObject(row.toString());missing.remove("permissions");
+  require(!TecelModel.serverDecidedStartRow(missing,42),"absent permissions do not authorize a manual offer");
+  for(String action:new String[]{"AutolaunchOn","autolaunchOn"})for(Object entry:new Object[]{false,true,JSONObject.NULL,"unknown",new JSONObject(),new JSONObject().put("allowed",false)}){
+   JSONObject caps=new JSONObject(settingsOnly.toString()).put(action,entry);
+   require(!TecelModel.serverDecidedStartRow(new JSONObject(row.toString()).put("possible_commands",caps),42),
+       "an explicit action entry can never fall back to settings-only server decision");
+  }
+  for(Object caps:new Object[]{new JSONObject(),new JSONObject().put("autolaunchOnSettings",true),
+      new JSONObject().put("autolaunchOnSettings","true").put("autolaunchOffSettings",false),new JSONArray().put("AutolaunchOff")}){
+   require(!TecelModel.serverDecidedStartRow(new JSONObject(row.toString()).put("possible_commands",caps),42),
+       "unknown, missing, mistyped settings or explicit list not containing Start must not enable an offer");
+  }
   require(!TecelModel.affirmativeStart(new JSONObject())&&!TecelModel.affirmativeStart(new JSONObject().put("AutolaunchOn",new JSONObject())),
       "legacy opaque capabilities are not affirmative for old evidence");
   require(!TecelModel.affirmativeStart(new JSONArray().put("AutolaunchOff"))

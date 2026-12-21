@@ -41,7 +41,7 @@ final class TecelClient {
  final java.util.function.BooleanSupplier explicitCommandGrant;
  volatile String candidateLogin,candidatePassword;
  boolean handshake,listed,watchConfirmed;int seq,devicesRequest,watchRequest=-1;
- final Map<Long,Object> manualCapabilities=new HashMap<>();final Set<Long> controlDenied=new HashSet<>();final Map<Long,String> manualSessionStates=new HashMap<>();
+ final Map<Long,Object> manualCapabilities=new HashMap<>();final Set<Long> controlDenied=new HashSet<>(),serverDecidedStartDevices=new HashSet<>();final Map<Long,String> manualSessionStates=new HashMap<>();
  JSONArray watched=new JSONArray();final HashSet<Integer> commands=new HashSet<>();
 
  interface HistoryReply{void done(List<VehicleJournal.Event> events,String error);}
@@ -255,8 +255,8 @@ final class TecelClient {
    JSONObject data=result.optJSONObject("data");JSONArray list=data==null?null:data.optJSONArray("devices");
    if(list==null){fail("Tecel не вернул список автомобилей",false);return;}
    listed=true;
-   manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();
-   for(int i=0;i<list.length();i++){JSONObject row=list.optJSONObject(i);if(row==null)continue;long id=row.optLong("device_id",-1);if(id>0){manualCapabilities.put(id,row.opt("possible_commands"));JSONObject permissions=row.optJSONObject("permissions");if(permissions!=null&&Boolean.FALSE.equals(permissions.opt("Control")))controlDenied.add(id);}}
+   manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();serverDecidedStartDevices.clear();
+   for(int i=0;i<list.length();i++){JSONObject row=list.optJSONObject(i);if(row==null)continue;long id=row.optLong("device_id",-1);if(id>0){manualCapabilities.put(id,row.opt("possible_commands"));if(TecelModel.serverDecidedStartRow(row,id))serverDecidedStartDevices.add(id);JSONObject permissions=row.optJSONObject("permissions");if(permissions!=null&&Boolean.FALSE.equals(permissions.opt("Control")))controlDenied.add(id);}}
    if(validationOnly){close();listener.devices(list);return;}
    listener.devices(list);watched=new JSONArray();
    for(int i=0;i<list.length();i++){JSONObject device=list.optJSONObject(i);if(device!=null&&device.optLong("device_id",-1)>0&&(selectedOnly==null||selectedOnly.equals(String.valueOf(device.optLong("device_id")))))watched.put(device.optLong("device_id"));}
@@ -317,7 +317,8 @@ final class TecelClient {
   if(!manualSessionAvailable(device,"autolaunch_on"))return false;
   long id=Long.parseLong(device);
   // The watch array is made from the same raw catalog rows, before any map deduplication.
-  return TecelModel.uniqueWatchedDevice(watched,id)&&TecelModel.affirmativeStart(manualCapabilities.get(id));
+  return TecelModel.uniqueWatchedDevice(watched,id)
+      &&(TecelModel.affirmativeStart(manualCapabilities.get(id))||serverDecidedStartDevices.contains(id));
  }
  boolean confirmedCommandAvailable(String device,String key){
   HubConnection connection=hub;long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
@@ -346,7 +347,7 @@ final class TecelClient {
 
  synchronized void close(){
   if(closed)return;
-  closed=true;watchConfirmed=false;manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
+  closed=true;watchConfirmed=false;manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();serverDecidedStartDevices.clear();candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
   Call call=currentCall;if(call!=null)call.cancel();
   Subscription subscription=eventSubscription;eventSubscription=null;if(subscription!=null)subscription.unsubscribe();
   HubConnection connection=hub;hub=null;

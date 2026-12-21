@@ -69,6 +69,18 @@ final class TecelModel {
    if(Boolean.TRUE.equals(row.opt(flag)))return true;
   return false;
  }
+ // Distinct from affirmativeStart: this known schema describes settings, not an action grant.
+ // Only the ordinary, explicit user-initiated provider RPC may decide this case.
+ static boolean serverDecidedStartRow(JSONObject row,long selected){
+  if(row==null||selected<=0)return false;
+  Object exact=row.opt("device_id");
+  if(!(exact instanceof Integer||exact instanceof Long)||((Number)exact).longValue()!=selected)return false;
+  JSONObject rights=row.optJSONObject("permissions"),caps=row.optJSONObject("possible_commands");
+  return rights!=null&&Boolean.TRUE.equals(rights.opt("Control"))&&caps!=null
+      &&!caps.has("AutolaunchOn")&&!caps.has("autolaunchOn")
+      &&caps.opt("autolaunchOnSettings") instanceof Boolean&&caps.opt("autolaunchOffSettings") instanceof Boolean
+      &&manualCapability(caps,"AutolaunchOn");
+ }
  static boolean manualCapability(Object capabilities,String command){
   if(!Arrays.asList("GuardOn","GuardOff","AutolaunchOn","AutolaunchOff").contains(command))return false;
   if(capabilities instanceof JSONArray){JSONArray rows=(JSONArray)capabilities;boolean found=false;for(int i=0;i<rows.length();i++){Object row=rows.opt(i);if(!(row instanceof String))return false;if(command.equals(row))found=true;}return found;}

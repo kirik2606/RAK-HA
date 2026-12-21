@@ -44,7 +44,7 @@ final class TecelRetainedStart {
   if(generation!=session){generation=session;proof=0;cycleAt=0;vetoes.clear();endGroup();}
   long at=VehicleSafety.observedMillis(TecelModel.value(frame,"last_device_exchange_time"));
   boolean ordered=at>watermark&&at<=wall&&AutostartState.recent(at,wall,AutostartState.SAMPLE_MS);
-  if(groupAt>0&&(!splitAllowed||elapsed<lastElapsed||elapsed-groupElapsed>SPLIT_WINDOW_MS
+  if(groupAt>0&&(!splitAllowed||elapsed<lastElapsed||elapsed-groupElapsed>=SPLIT_WINDOW_MS
       ||wall<groupAt||wall-groupAt>AutostartState.SAMPLE_MS
       ||frame.has("last_device_exchange_time")&&at!=groupAt))endGroup();
   if(groupAt>0)lastElapsed=elapsed;
