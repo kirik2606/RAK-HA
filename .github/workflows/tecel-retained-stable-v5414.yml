@@ -46,7 +46,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 3017ef5f139f8b0008a834dffd176729d4e3ba13
+          test "$(git rev-parse HEAD^)" = 5ac32cd5ef849dd349cada818837936dbb87e40f
+          test "$(git rev-parse HEAD^^)" = 3017ef5f139f8b0008a834dffd176729d4e3ba13
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/tecel-retained-stable-v5414.yml'
           test "$(git rev-parse HEAD:app/src/main)" = 9ded95b425656fcd7d09dadae89c05fbacaffdd7
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/50737291248" |
             jq -e --arg sha 3017ef5f139f8b0008a834dffd176729d4e3ba13 '.head_sha==$sha and .status=="completed" and .conclusion=="success"' >/dev/null
@@ -749,14 +751,9 @@ jobs:
           profile: pixel_2
           emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
           emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          # native-retained-contract: the runner invokes each script line in its own POSIX shell.
           script: |
-            if [[ "${{ matrix.api }}" == 35 ]]; then
-              # native-retained-contract: replay the same standalone green API35 probes on the exact candidate.
-              bash tests/verify_tecel_retained_android.sh
-            else
-              bash tests/check_emulator_ready.sh "${{ matrix.api }}"
-              bash tests/test_visual_smoke.sh
-            fi
+            if [ "${{ matrix.api }}" = 35 ]; then bash tests/verify_tecel_retained_android.sh; else bash tests/check_emulator_ready.sh "${{ matrix.api }}" && bash tests/test_visual_smoke.sh; fi
 
   native-fold:
     needs: [release-needed, safety-and-lint]
