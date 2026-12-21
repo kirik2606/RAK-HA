@@ -18,14 +18,17 @@ is_telemetry_review = version == "5.4.5-rc.1"
 review_workflow = (root / ".github/workflows/telemetry-review.yml").read_text() if is_telemetry_review else ""
 is_telemetry_stable = version == "5.4.5"
 is_ui_ux_stable = version == "5.4.13"
+is_retained_tecel_stable = version == "5.4.14"
+is_nonpublishing_full = is_ui_ux_stable or is_retained_tecel_stable
 is_telemetry_ux_stable = version == "5.4.12"
-is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13"}
+is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13", "5.4.14"}
 is_tecel_recovery_stable = version == "5.4.10"
 is_ha_vehicle_link_stable = version == "5.4.9"
-is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13"}
-is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13"}
-is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13"}
-autostart_workflow_name = ("ui-ux-stable-v5413.yml" if is_ui_ux_stable else
+is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14"}
+is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14"}
+is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14"}
+autostart_workflow_name = ("tecel-retained-stable-v5414.yml" if is_retained_tecel_stable else
+                          "ui-ux-stable-v5413.yml" if is_ui_ux_stable else
                           "telemetry-ux-stable-v5412.yml" if is_telemetry_ux_stable else
                           "native-cached-autostart-stable-v5411.yml" if is_native_cached_stable else
                           "tecel-recovery-stable-v5410.yml" if is_tecel_recovery_stable else
@@ -43,8 +46,9 @@ if is_telemetry_review:
 # the separate owner-approved Tecel RC has its own immutable prerelease tag.
 assert "v5.4.4 " in workflow and "RAK-HA-v5.4.4.apk" in workflow
 assert "v" + version + " " in workflow
-if is_ui_ux_stable:
-    assert "candidate.apk" in autostart_stable_workflow and "versionCode='153' versionName='5.4.13'" in autostart_stable_workflow
+if is_nonpublishing_full:
+    code = "154" if is_retained_tecel_stable else "153"
+    assert "candidate.apk" in autostart_stable_workflow and f"versionCode='{code}' versionName='{version}'" in autostart_stable_workflow
 else:
     assert "RAK-HA-v" + version + ".apk" in workflow
 # Parse the exact signed-upgrade staging block; a duplicated shell fragment must fail even without Gradle.
@@ -134,7 +138,7 @@ assert "HERO_COUNT=6" in cloud and "CAR_DEFAULTS" in cloud
 assert "metric_slot:" in cloud and 'a.demo()?"demo"' in cloud
 assert "slotEntity(key)!=null" in cloud and "По умолчанию" in cloud and "Поиск датчика" in cloud
 assert "heroCards.size()!=HERO_COUNT" in cloud
-if is_ui_ux_stable:
+if is_nonpublishing_full:
     assert "renderCarMetrics(nativeHa,wall);" in cloud and "currentNativeDiagramField(" in cloud
 else:
     assert "renderCarMetrics();" in cloud
@@ -422,7 +426,7 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == ("2.0.10" if is_ui_ux_stable or is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
+    assert current["stable_integration"]["version"] == ("2.0.11" if is_retained_tecel_stable else "2.0.10" if is_ui_ux_stable or is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
@@ -448,29 +452,32 @@ elif is_autostart_stable:
     if is_tecel_autostart_stable:
         expected_versions={"2.0.7", "2.0.8", "2.0.9"} if is_native_cached_stable else {"2.0.7", "2.0.8"}
         expected_car_versions = {"2.0.5", "2.0.6"}
-        if is_ui_ux_stable or is_telemetry_ux_stable:
+        if is_nonpublishing_full or is_telemetry_ux_stable:
             expected_versions.add("2.0.10")
             expected_car_versions.add("2.0.7")
+        if is_retained_tecel_stable:
+            expected_versions.add("2.0.11")
+            expected_car_versions.add("2.0.8")
         assert {row["version"] for row in current["integration"]} == expected_versions
         assert {row["version"] for row in current["rak_car"]} == expected_car_versions
         assert "tests/stage_native_phase_fixture.py" in autostart_stable_workflow
         assert "matrix.car_revision" in autostart_stable_workflow
         if is_dashboard_freshness_stable:
-            prior = "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
-            feature = "feature/verified-android-inset-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
+            prior = "5.4.13" if is_retained_tecel_stable else "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
+            feature = "feature/verified-tecel-stable-v5414" if is_retained_tecel_stable else "feature/verified-android-inset-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
             assert f"previous: ['{prior}']" in autostart_stable_workflow and current["previous_apk"] == prior
             assert f"git/ref/heads/{feature}" in autostart_stable_workflow
-            if not is_ui_ux_stable:
+            if not is_nonpublishing_full:
                 assert f"git/ref/heads/rc/{version}" in autostart_stable_workflow
             if is_ha_vehicle_link_stable or is_tecel_recovery_stable or is_native_cached_stable:
                 assert "HaVehicleLinkChecks" in autostart_stable_workflow
             if is_tecel_recovery_stable:
                 assert all(x in autostart_stable_workflow for x in ("TecelRecoveryChecks", "TecelDirectTimerChecks"))
-            if is_ui_ux_stable:
+            if is_nonpublishing_full:
                 assert "Verify the exact reviewed Android product bytes" in autostart_stable_workflow
                 assert "Package exact unsigned release and inventory" in autostart_stable_workflow
                 assert "gh release create" not in autostart_stable_workflow and "contents: write" not in autostart_stable_workflow
-                assert "branches: ['feature/verified-android-inset-v5413']" in autostart_stable_workflow
+                assert f"branches: ['{feature}']" in autostart_stable_workflow
                 for name, script in (("native-fold","test_fold_layout_ci.sh"),("native-rail","test_short_navigation_ci.sh"),("native-mechanics","test_android_mechanics_evidence.sh fixed")):
                     body=autostart_stable_workflow.split("\n  "+name+":\n",1)[1]
                     body=re.split(r"\n  [a-z][a-z-]+:\n",body,maxsplit=1)[0]
@@ -489,7 +496,11 @@ elif is_autostart_stable:
                     assert previous["apk_revision"] == "1f02494a341f7587a424ebe2fce0d6d70537cc6c"
                 assert "NativeCachedAutostartChecks" in autostart_stable_workflow
                 assert current["android_api"] == previous["android_api"]
-                if is_telemetry_ux_stable:
+                if is_retained_tecel_stable:
+                    assert current["rak_car"][:-1] == previous["rak_car"]
+                    assert previous["apk_revision"] == "5511ade330bf9f40a7973617f2f8c1d5f8b0d77e"
+                    assert all(proof in autostart_stable_workflow for proof in ("HEAD:app/src/main", "50737291248", "native-retained-contract"))
+                elif is_telemetry_ux_stable:
                     assert current["rak_car"][:-1] == previous["rak_car"]
                     assert previous["apk_revision"] == "780959d73dc4ebc02c388bcfd78584b3543fd1a6"
                 else:
@@ -507,7 +518,7 @@ elif is_autostart_stable:
         assert "previous: ['5.4.5', '5.4.6-rc.1']" in autostart_stable_workflow
         assert "git/ref/heads/feature/verified-autostart-v546" in autostart_stable_workflow
     assert "tests/ci_upgrade_plan.py stage" in autostart_stable_workflow
-    if not is_ui_ux_stable:
+    if not is_nonpublishing_full:
         assert f"refs/heads/rc/{version}' && github.event_name" in autostart_stable_workflow
 else:
     assert candidate_matrix == []
@@ -535,11 +546,11 @@ if is_candidate:
         assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
         assert "v" + version + " " in workflow and "--prerelease" in workflow
         assert current["rak_car"][0]["version"] == "2.0.1-rc.20"
-elif not is_ui_ux_stable:
+elif not is_nonpublishing_full:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
 assert "previous-stable.apk" in workflow and "previous-current.apk" in workflow
-if is_ui_ux_stable:
+if is_nonpublishing_full:
     assert "gh release create" not in autostart_stable_workflow and "refs/heads/rc/" not in autostart_stable_workflow
 else:
     assert ("--prerelease" in workflow and "--latest=true" in workflow) if is_candidate else ("--latest=true" in workflow and "gh release create v" + version in workflow)
@@ -776,7 +787,7 @@ assert 'getBoolean(pref+\":hide_missing\",true)' in (java/"ArchivedSensorSetting
 assert 'star("device/"+id+"/ctrls_library",null)' in (java/"DirectCloudApi.java").read_text()
 assert "STARLINE_CONTROL_TTL_MS" in (java/"DirectCloudApi.java").read_text()
 assert 'return known==6?"Всё закрыто":"";' in cloud
-if is_ui_ux_stable:
+if is_nonpublishing_full:
     assert 'doorStatusSummary(open,known,!nativeHa&&doorsCached)' in cloud
     assert "if(nativeHa&&doorOld[i])continue;" in cloud
 else:
