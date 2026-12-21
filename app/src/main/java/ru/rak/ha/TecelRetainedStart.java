@@ -13,6 +13,12 @@ final class TecelRetainedStart {
  private final HashSet<String> vetoes=new HashSet<>();
  private int generation=-1;
  private long watermark,proof,attempted,cycleAt;
+ // This is a delivery envelope for one exchange, never a new TTL for vehicle state.
+ static final long SPLIT_WINDOW_MS=5000;
+ private static final int PHASE_OFF=1,PHYSICAL_OFF=2,READY=4,COMPLETE=PHASE_OFF|PHYSICAL_OFF|READY;
+ private long groupAt,groupElapsed,lastElapsed;
+ private int groupFields;
+ void endGroup(){groupAt=groupElapsed=lastElapsed=0;groupFields=0;}
 
  TecelRetainedStart(){this(0);}
  TecelRetainedStart(long savedAttempt){attempted=Math.max(0,savedAttempt);}
@@ -24,14 +30,20 @@ final class TecelRetainedStart {
    return id.toString();
   }catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
  }
- void observe(int session,JSONObject frame,long wall){
-  if(generation!=session){generation=session;proof=0;cycleAt=0;vetoes.clear();}
+ void observe(int session,JSONObject frame,long wall){observe(session,frame,wall,wall);}
+ void observe(int session,JSONObject frame,long wall,long elapsed){
+  if(generation!=session){generation=session;proof=0;cycleAt=0;vetoes.clear();endGroup();}
+  long at=VehicleSafety.observedMillis(TecelModel.value(frame,"last_device_exchange_time"));
+  boolean ordered=at>watermark&&at<=wall&&AutostartState.recent(at,wall,AutostartState.SAMPLE_MS);
+  if(groupAt>0&&(elapsed<lastElapsed||elapsed-groupElapsed>SPLIT_WINDOW_MS
+      ||wall<groupAt||wall-groupAt>AutostartState.SAMPLE_MS
+      ||frame.has("last_device_exchange_time")&&at!=groupAt))endGroup();
+  if(groupAt>0)lastElapsed=elapsed;
+  // Notice stamp-only exchange boundaries too, but never let them seed or freshen evidence.
+  if(ordered)watermark=at;
   boolean relevant=false;
   for(String field:FIELDS)relevant|=frame.has(field);
   if(!relevant)return;
-  long at=VehicleSafety.observedMillis(TecelModel.value(frame,"last_device_exchange_time"));
-  boolean ordered=at>watermark&&at<=wall&&AutostartState.recent(at,wall,AutostartState.SAMPLE_MS);
-  if(ordered)watermark=at;
   AutostartState.Phase phase=AutostartState.TecelObservation.tecelPhase(TecelModel.raw(frame,"autolaunch"));
   String ignition=VehicleSafety.tecelEngine(TecelModel.value(frame,"ignition_switch"));
   int rpm=VehicleSafety.rpm(TecelModel.value(frame,"rpm"));
@@ -66,14 +78,20 @@ final class TecelRetainedStart {
 
   if(ordered&&phase==AutostartState.Phase.OFF&&stopped&&permittedReading&&vetoes.isEmpty()
       &&(attempted==0||cycleAt>attempted&&at>cycleAt)){
-   proof=at;attempted=cycleAt=0;
-  }
+   proof=at;attempted=cycleAt=0;endGroup();
+  }else if(attempted==0&&vetoes.isEmpty()){
+   // Use only facts actually present on these frames. Never read a merged device snapshot.
+   int facts=(phase==AutostartState.Phase.OFF?PHASE_OFF:0)|(stopped?PHYSICAL_OFF:0)|(permittedReading?READY:0);
+   if(ordered&&facts!=0){groupAt=at;groupElapsed=lastElapsed=elapsed;groupFields=facts;}
+   else if(groupAt>0)groupFields|=facts;
+   if(groupAt>0&&groupFields==COMPLETE){proof=groupAt;endGroup();}
+  }else endGroup();
  }
 
  private void update(JSONObject frame,String field,boolean denied,boolean ordered){
   if(!frame.has(field))return;
   // Even an ambiguous or out-of-order negative cannot turn into affirmative evidence.
-  if(denied){vetoes.add(field);proof=0;}
+  if(denied){vetoes.add(field);proof=0;endGroup();}
   else if(ordered)vetoes.remove(field);
  }
 
@@ -81,12 +99,12 @@ final class TecelRetainedStart {
  long pendingAttempt(){return attempted;}
  void syncAttempt(long recorded){
   // Another Activity may have spent this proof after the local view was built.
-  if(recorded>attempted){attempted=recorded;proof=cycleAt=0;}
+  if(recorded>attempted){attempted=recorded;proof=cycleAt=0;endGroup();}
  }
  int ordinary(int action){return attempted>0&&action==AutostartState.START?AutostartState.NONE:action;}
  boolean consume(int session,long offered,long wall,LongPredicate store){
   if(offered<=0||wall<offered||offer(session)!=offered)return false;
-  proof=0;
+  proof=0;endGroup();
   if(!store.test(wall))return false; // no network attempt, the ordinary path is not locked
   attempted=wall;cycleAt=0;return true;
  }

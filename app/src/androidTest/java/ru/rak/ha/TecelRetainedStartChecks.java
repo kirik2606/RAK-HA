@@ -20,7 +20,79 @@ final class TecelRetainedStartChecks {
  static JSONObject stopped(long stamp)throws Exception{
   return frame(stamp,"EnabledNormalStop",0,"On","Disconnected").put("ignition_switch","EngineOffNoKey").put("hood","Closed");
  }
+ static JSONObject anchor(long at)throws Exception{
+  return new JSONObject().put("last_device_exchange_time",Instant.ofEpochMilli(at).toString())
+      .put("autolaunch","EnabledNormalStop");
+ }
+ static JSONObject rest()throws Exception{return new JSONObject().put("autolaunch_ready","On").put("rpm",0);}
+ static void splitFrames()throws Exception{
+  TecelRetainedStart ordered=new TecelRetainedStart();
+  ordered.observe(1,anchor(W),W);
+  ordered.observe(1,new JSONObject().put("autolaunch_ready","On"),W+400);
+  require(ordered.offer(1)==0,"phase and readiness alone do not prove physical OFF");
+  ordered.observe(1,new JSONObject().put("rpm",0),W+900);
+  require(ordered.offer(1)==W,"ordered stamped phase then unstamped readiness/RPM must form one scoped offer");
+  ordered.observe(1,new JSONObject().put("last_device_exchange_time",Instant.ofEpochMilli(W+900000).toString())
+      .put("accum_voltage",12.5),W+900000);
+  require(ordered.offer(1)==W,"an unrelated later exchange never re-dates the observed OFF");
+  require(ordered.consume(1,W,W+900001,at->true),"the manual offer may be spent once");
+  ordered.observe(1,anchor(W+900002),W+900002);
+  ordered.observe(1,rest(),W+900003);
+  require(ordered.offer(1)==0,"split OFF must not rearm an attempted Start without a genuine subsequent cycle");
+  TecelRetainedStart same=new TecelRetainedStart();
+  same.observe(1,anchor(W),W);
+  same.observe(1,rest().put("last_device_exchange_time",Instant.ofEpochMilli(W).toString()),W+500);
+  require(same.offer(1)==W,"same exchange timestamp may be repeated on complementary packets");
+  for(String scenario:new String[]{"unanchored","late","newer-stamp","malformed","older","future","reconnect","hood","link","unknown","rpm-running","ambiguous-ready","replay"}){
+   TecelRetainedStart no=new TecelRetainedStart();
+   if(!"unanchored".equals(scenario))no.observe(1,anchor(W),W);
+   int session=1;long end=W+900;
+   if("late".equals(scenario))end=W+120001;
+   if("reconnect".equals(scenario))session=2;
+   if("newer-stamp".equals(scenario))no.observe(1,new JSONObject().put("last_device_exchange_time",Instant.ofEpochMilli(W+300).toString()),W+300);
+   if("malformed".equals(scenario))no.observe(1,new JSONObject().put("last_device_exchange_time","invalid"),W+320);
+   if("older".equals(scenario))no.observe(1,anchor(W-100),W+320);
+   if("future".equals(scenario))no.observe(1,anchor(W+6000),W+320);
+   if("hood".equals(scenario))no.observe(1,new JSONObject().put("hood","Open"),W+320);
+   if("link".equals(scenario))no.observe(1,new JSONObject().put("connection_state","ConnectFailed").put("connected",true),W+320);
+   if("unknown".equals(scenario))no.observe(1,new JSONObject().put("rpm",JSONObject.NULL),W+320);
+   if("rpm-running".equals(scenario))no.observe(1,new JSONObject().put("rpm",900),W+320);
+   if("ambiguous-ready".equals(scenario))no.observe(1,new JSONObject().put("autolaunch_ready","unknown"),W+320);
+   if("replay".equals(scenario)){no.observe(1,new JSONObject().put("hood","Open"),W+100);no.observe(1,anchor(W),W+200);}
+   no.observe(session,rest(),end);
+   require(no.offer(session)==0,"reject split case: "+scenario);
+  }
+  for(int age:new int[]{4999,5000,5001}){
+   TecelRetainedStart timed=new TecelRetainedStart();
+   timed.observe(1,anchor(W),W,E);
+   timed.observe(1,new JSONObject().put("autolaunch_ready","On"),W+50,E+100);
+   timed.observe(1,new JSONObject().put("rpm",0),W+100,E+age);
+   require((timed.offer(1)==W)==(age<=5000),"receipt envelope boundary, not wall-clock drift: "+age);
+  }
+  TecelRetainedStart expiredAnchor=new TecelRetainedStart();
+  expiredAnchor.observe(1,anchor(W),W+119000,E);
+  expiredAnchor.observe(1,rest(),W+120001,E+1001);
+  require(expiredAnchor.offer(1)==0,"each added fragment still requires a recent original source stamp");
+  TecelRetainedStart rewatch=new TecelRetainedStart();
+  rewatch.observe(1,anchor(W),W,E);
+  rewatch.endGroup();
+  rewatch.observe(1,rest().put("last_device_exchange_time",Instant.ofEpochMilli(W).toString()),W+100,E+100);
+  require(rewatch.offer(1)==0,"renewed WatchDevice cannot join earlier pending facts, even if it replays the exchange");
+  TecelRetainedStart backward=new TecelRetainedStart();
+  backward.observe(1,anchor(W),W,E);
+  backward.observe(1,new JSONObject().put("rpm",0),W+100,E+300);
+  backward.observe(1,new JSONObject().put("autolaunch_ready","On"),W+200,E+200);
+  require(backward.offer(1)==0,"regressed receive clock cannot combine different deliveries");
+  TecelRetainedStart readinessFirst=new TecelRetainedStart();
+  readinessFirst.observe(1,rest().put("last_device_exchange_time",Instant.ofEpochMilli(W).toString()),W,E);
+  readinessFirst.observe(1,new JSONObject().put("autolaunch","EnabledNormalStop"),W+100,E+100);
+  require(readinessFirst.offer(1)==W,"a qualifying readiness/physical-OFF anchor can also be followed by the phase");
+  TecelRetainedStart a=new TecelRetainedStart(), b=new TecelRetainedStart();
+  a.observe(1,anchor(W),W);b.observe(1,rest(),W+100);
+  require(a.offer(1)==0&&b.offer(1)==0,"fragments from different vehicle/profile accumulators cannot combine");
+ }
  static void run()throws Exception{
+  splitFrames();
   AutostartState.TecelObservation sample=new AutostartState.TecelObservation();
   sample.observe("EnabledNormalStop",E,W,W);
   require(live(sample,E)==AutostartState.START,"fresh same-vehicle Start unchanged");
@@ -107,7 +179,7 @@ final class TecelRetainedStartChecks {
   cold.observe(1,partial,W);
   cold.observe(1,new JSONObject().put("rpm",0).put("autolaunch_ready","On")
       .put("last_device_exchange_time",Instant.ofEpochMilli(W+1000).toString()),W+1000);
-  require(cold.offer(1)==0,"different packets cannot create an initial coherent witness");
+  require(cold.offer(1)==0,"distinct provider exchanges cannot create an initial coherent witness");
   JSONObject one=stopped(W+2000);one.remove("ignition_switch");
   cold.observe(1,one,W+2000);
   require(cold.offer(1)==W+2000,"one valid explicit stopped signal plus same-frame OFF is sufficient");
@@ -132,5 +204,5 @@ final class TecelRetainedStartChecks {
       &&!TecelRetainedStart.privateBinding("p1","42").equals(TecelRetainedStart.privateBinding("p1","43")),
       "receipt belongs to the exact profile/device without exposing it in preferences");
  }
- public static void main(String[] args)throws Exception{run();System.out.println("PASS: direct Tecel retained Start age, exact native capability, one attempt, reconnect, transition and denials");}
+ public static void main(String[] args)throws Exception{run();System.out.println("PASS: direct Tecel retained Start bounded split proof, age, exact native capability, one attempt, reconnect, transition and denials");}
 }

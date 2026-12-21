@@ -26,7 +26,7 @@ final class TecelClient {
  static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
  static final class AuthCache{private String token="",identity="";private long at,generation;private final Handler timer=new Handler(Looper.getMainLooper());private final Runnable expire=this::clear; synchronized long generation(){return generation;}synchronized String get(String id){if(!identity.equals(id)||SystemClock.elapsedRealtime()-at>=43200000L){clear();return "";}return token;}synchronized void set(String t,String id,long expected){if(expected!=generation)return;timer.removeCallbacks(expire);token=t;identity=id;at=SystemClock.elapsedRealtime();timer.postDelayed(expire,43200000L);}synchronized void clear(){generation++;timer.removeCallbacks(expire);token="";identity="";at=0;}}
  static final AuthCache SHARED_AUTH=new AuthCache();
- interface Listener{void devices(JSONArray list);void event(String device,JSONObject state);void completion(int id,boolean ok);void failure(String reason,boolean credentials);default void subscriptionConfirmed(){}}
+ interface Listener{void devices(JSONArray list);void event(String device,JSONObject state);void completion(int id,boolean ok);void failure(String reason,boolean credentials);default void subscriptionConfirmed(){}default void watchRequested(){}}
  private static TecelClient owner;
  static synchronized boolean inUse(){return owner!=null;}
  private static synchronized boolean acquire(TecelClient client){if(owner!=null)return false;owner=client;return true;}
@@ -276,6 +276,7 @@ final class TecelClient {
   if(watchRequest>=0)return;
   int request=++seq;watchRequest=request;
   ui.postDelayed(()->{if(!closed&&watchRequest==request){watchRequest=-1;fail("Tecel не подтвердил подписку на автомобиль",false);}},15000);
+  listener.watchRequested();
   invokeAsync("WatchDevice",json("device_ids",watched),result->{
    if(watchRequest!=request)return;watchRequest=-1;
    if(Boolean.FALSE.equals(result.opt("success"))){watchConfirmed=false;fail("Tecel отклонил подписку на автомобиль",false);}
@@ -290,6 +291,7 @@ final class TecelClient {
   if(commandRefreshBusy||commandRefreshAt>0&&now-commandRefreshAt<10000||!startupRefreshEligible(device))return;
   commandRefreshBusy=true;commandRefreshAt=now;
   try{
+   listener.watchRequested();
    invokeAsync("WatchDevice",json("device_ids",watched),result->{if(commandRefreshAt==now)commandRefreshBusy=false;},error->{if(commandRefreshAt==now)commandRefreshBusy=false;});
    ui.postDelayed(()->{if(commandRefreshAt==now)commandRefreshBusy=false;},10000);
   }catch(Exception ignored){commandRefreshBusy=false;}

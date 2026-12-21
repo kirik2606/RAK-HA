@@ -499,6 +499,7 @@ final class CloudScreen {
     for(int i=0;i<list.length();i++){JSONObject d=list.optJSONObject(i);long n=d==null?-1:d.optLong("device_id",-1);if(n<=0)continue;String id=String.valueOf(n);devices.put(id,obj("id",id,"name",d.optString("name","Автомобиль")));for(String[] m:TecelModel.SENSORS)tecelEntity("sensor",id,m[0]);for(String[] m:TecelModel.BINARY)tecelEntity("binary_sensor",id,m[0]);for(String key:KEYS){tecelEntity("button",id,key);tecelState("button",id,key,"unknown","",tecelTimestamp());}}
     ArrayList<String> ids=cars();if(selected.isEmpty()&&ids.size()==1)selected=ids.get(0);p.edit().putString("cloud_device",selected).apply();initialTecelDevice=ids.contains(selected)?selected:"";ready=true;attempt=0;message=ids.isEmpty()?"Tecel: автомобили не найдены":!selected.isEmpty()&&!ids.contains(selected)?"Выбранный автомобиль недоступен":"Tecel · ожидание данных";if(ids.isEmpty())finishManual(false,"Автомобили не найдены");queue();
    }catch(Exception e){failed("Некорректный список автомобилей Tecel");}}
+   public void watchRequested(){if(current())for(TecelRetainedStart state:tecelRetainedStarts.values())state.endGroup();}
    public void subscriptionConfirmed(){if(current())initialTecelAcknowledged(session);}
    public void event(String device,JSONObject patch){if(!current()||!devices.containsKey(device))return;try{
     JSONObject full=tecelRaw.get(device);if(full==null){full=new JSONObject();tecelRaw.put(device,full);}
@@ -521,7 +522,7 @@ final class CloudScreen {
     long wall=System.currentTimeMillis();observeTecelAutostart(device,patch,now,wall);
     if(device.equals(selected)){
      TecelRetainedStart proof=retainedStartState(device);long previous=proof.pendingAttempt();
-     proof.observe(session,patch,wall);
+     proof.observe(session,patch,wall,now);
      if(previous>0&&proof.pendingAttempt()==0)retainedStartAttempts().edit().remove(retainedStartKey(device)).apply();
     }
     updateTecelExtras(device,full,patch,fields,now);

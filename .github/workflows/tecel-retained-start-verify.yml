@@ -1,11 +1,13 @@
 name: Verify coordinated Tecel manual start
 on:
   push:
-    branches: ['feature/tecel-retained-start-verify-20261221']
+    branches: ['feature/tecel-retained-start-verify-20261221', 'fix/tecel-split-observations-20261221']
 permissions:
   contents: read
 jobs:
   integrations:
+    # This pinned pair is the previous retained-start baseline, not the new split candidate.
+    if: github.ref == 'refs/heads/feature/tecel-retained-start-verify-20261221'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
