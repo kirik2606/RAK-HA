@@ -29,8 +29,8 @@ final class HaVehicleLink {
         private static final View EMPTY=new View(Phase.EMPTY,0);
         String label(){
             switch(phase){
-                case CHECKING:return "Получаем данные авто…";
                 case OFFLINE:return "Поставщик сообщает: авто не в сети";
+                case CHECKING:
                 case EMPTY:return "Пока нет данных от авто";
                 case UNCONFIRMED:return "Связь с авто не подтверждена";
                 default:return "";
@@ -93,9 +93,10 @@ final class HaVehicleLink {
         if(!haConnected||!permitted||!matches(key))return View.HIDDEN;
         if(fieldCurrent(key,latestAt,wall))return new View(Phase.LIVE,latestAt);
         if(offlineAt>=latestAt&&currentStamp(offlineAt,wall))return View.OFFLINE;
+        // An in-flight read does not replace valid last-known presentation.
+        if(latestAt>0)return new View(Phase.QUIET,latestAt);
         if(within(opened,elapsed,OPEN_GRACE_MS)||(manualScope.equals(key)&&within(manualStarted,elapsed,MANUAL_GRACE_MS)))
             return View.CHECKING;
-        if(latestAt>0)return new View(Phase.QUIET,latestAt);
         return nativeSeen?View.EMPTY:View.UNCONFIRMED;
     }
 }

@@ -75,5 +75,28 @@ final class HaVehicleLinkChecks {
         a.accept(B,samples(true,off+16_000,0),E+170_000);
         phase(a,B,true,true,off+16_000,E+170_000,HaVehicleLink.Phase.LIVE,"later true provider evidence upgrades ambiguity");
     }
-    public static void main(String[] args){run();System.out.println("PASS: vehicle scope, cold/pull deadlines, expiry, replay, permissions and transport separation");}
+    static void quietReadPresentation(){
+        HaVehicleLink link=new HaVehicleLink();
+        long old=W-2*AutostartState.SAMPLE_MS;
+        link.accept(A,samples(true,old,0),E);
+        HaVehicleLink.View last=link.view(A,true,true,W,E);
+        require(last.phase==HaVehicleLink.Phase.QUIET&&last.at==old&&last.label().isEmpty(),
+            "a background opening keeps the last measurement and has no progress label");
+        link.beginManual(A,E+1000);
+        last=link.view(A,true,true,W+1000,E+1000);
+        require(last.phase==HaVehicleLink.Phase.QUIET&&last.at==old&&last.label().isEmpty(),
+            "a pending pull must not erase the last measurement");
+        link.accept(A,samples(true,old,W+1000),E+1000);
+        require(link.view(A,true,true,W+1000,E+1000).label().equals("Поставщик сообщает: авто не в сети"),
+            "a real provider offline report is not muted");
+        link.finishManual();
+        link.accept(B,samples(true,0,0),E+2000);
+        HaVehicleLink.View empty=link.view(B,true,true,W+2000,E+2000);
+        require(empty.phase==HaVehicleLink.Phase.CHECKING&&empty.label().equals("Пока нет данных от авто"),
+            "cold opening shows a true empty state, not polling progress");
+        link.accept(A,samples(false,0,0),E+3000);
+        require(link.view(A,true,true,W+3000+HaVehicleLink.OPEN_GRACE_MS,E+3000+HaVehicleLink.OPEN_GRACE_MS)
+            .label().equals("Связь с авто не подтверждена"),"genuine no-data outcome remains visible");
+    }
+    public static void main(String[] args){run();quietReadPresentation();System.out.println("PASS: vehicle scope, cold/pull deadlines, expiry, replay, permissions and quiet presentation");}
 }

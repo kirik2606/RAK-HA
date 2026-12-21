@@ -123,6 +123,47 @@ final class HaVehicleLinkProbe {
                 "clear the hint on newer ignition, provider denial, phase clear, or unavailable connectivity");
             require(RakApiVehicle.tecelStartUiProof(new JSONObject(stopped.toString()).put("rpm",current(0).put("last_known",true)),caps,NOW)==0,
                 "previous RPM is not an authoritative current stop");
+            long oldAt=NOW-121_000;
+            String proof="5ffcddeb-6ec1-483f-a520-2fca2f559a8a",replacement="8a5ae27f-4fa2-4c12-8d61-332366170de1";
+            JSONObject positiveStart=new JSONObject(caps.toString())
+                .put("commands_available",false).put("manual_command_actions",new org.json.JSONArray())
+                .put("native_retained_start",new JSONObject().put("action","start").put("phase","off")
+                    .put("session",false).put("basis",RakApiVehicle.RETAINED_START_BASIS).put("observed_at",time(oldAt)).put("proof_generation",proof));
+            JSONObject oldOff=new JSONObject().put("remote_start_phase",missingRow)
+                .put("remote_start_session",missingRow).put("engine_running",row(false,oldAt,JSONObject.NULL));
+            require(RakApiVehicle.tecelStartUiProof(oldOff,positiveStart,NOW)==0
+                &&RakApiVehicle.tecelAdvertisedFixedAction(oldOff,positiveStart,NOW)==AutostartState.START,
+                "additive retained permission authorizes only the fixed start even though canonical phase is unavailable");
+            require(RakApiVehicle.tecelAdvertisedFixedAction(oldOff,caps,NOW)==AutostartState.NONE
+                &&RakApiVehicle.tecelAdvertisedFixedAction(oldOff,new JSONObject(positiveStart.toString())
+                    .put("native_retained_start",JSONObject.NULL),NOW)==AutostartState.NONE
+                &&RakApiVehicle.tecelAdvertisedFixedAction(oldOff,new JSONObject(positiveStart.toString())
+                    .put("vehicle_data_available",false),NOW)==AutostartState.NONE
+                &&RakApiVehicle.tecelAdvertisedFixedAction(oldOff,new JSONObject(positiveStart.toString())
+                    .put("permissions",new org.json.JSONArray().put("vehicle.read")),NOW)==AutostartState.NONE
+                &&RakApiVehicle.tecelAdvertisedFixedAction(oldOff,new JSONObject(caps.toString())
+                    .put("native_cached_autostart_actions",new org.json.JSONArray().put("start")),NOW)==AutostartState.NONE,
+                "withdrawn, revoked and old basis cannot create retained authority");
+            require(RakApiVehicle.tecelAdvertisedFixedAction(new JSONObject(oldOff.toString())
+                    .put("engine_running",current(true)),positiveStart,NOW)==AutostartState.NONE
+                &&RakApiVehicle.tecelAdvertisedFixedAction(new JSONObject(oldOff.toString())
+                    .put("rpm",current(800)),positiveStart,NOW)==AutostartState.NONE
+                &&RakApiVehicle.tecelAdvertisedFixedAction(new JSONObject(oldOff.toString())
+                    .put("engine_running",current(JSONObject.NULL).put("quality","unknown")),positiveStart,NOW)==AutostartState.NONE
+                &&RakApiVehicle.tecelAdvertisedFixedAction(new JSONObject(oldOff.toString())
+                    .put("remote_start_session",current(false)),positiveStart,NOW)==AutostartState.NONE
+                &&RakApiVehicle.tecelAdvertisedFixedAction(new JSONObject(oldOff.toString())
+                    .put("remote_start_readiness",row("blocked",oldAt,JSONObject.NULL)),positiveStart,NOW)==AutostartState.NONE,
+                "explicit running/unknown, an unmatched phase and a denial cannot be ignored");
+            NativeCachedAutostart shown=NativeCachedAutostart.captureRetainedStart(NOW,proof);
+            NativeCachedAutostart restored=NativeCachedAutostart.captureRetainedStart(NOW+1,proof);
+            NativeCachedAutostart replaced=NativeCachedAutostart.captureRetainedStart(NOW+1,replacement);
+            require(!shown.current(restored,NOW+1)&&!shown.current(replaced.continuing(shown,NOW+1),NOW+1)
+                &&shown.current(restored.continuing(shown,NOW+1),NOW+1)
+                &&!shown.current(NativeCachedAutostart.capture(AutostartState.START,NOW+1,NOW+1,true)
+                      .continuing(shown,NOW+1),NOW+1),
+                "revocation or switching bases cannot revive an old confirmation");
+
             JSONObject active=new JSONObject().put("remote_start_phase",current("on")).put("remote_start_session",current(true))
                 .put("remote_start_remaining_minutes",current(19).put("unit","min"));
             require(Integer.valueOf(19).equals(RakApiVehicle.autostart(active,caps,NOW).minutes),

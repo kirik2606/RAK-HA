@@ -73,6 +73,19 @@ final class RakPresentationProbe {
     private static void lastKnownDirect(MainActivity a)throws Exception {
         SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p);a.cloud.pause();
         String id=java.util.UUID.randomUUID().toString();require(VehicleProfiles.swap(p,id,"Synthetic cache","tecel"),"isolated cache profile");
+        String receipt=TecelRetainedStart.privateBinding(id,"123");
+        SharedPreferences ledger=TecelStartAttempts.prefs(a);
+        require(!TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"123",AutostartState.START),"normal widget gate without a receipt is untouched");
+        try{
+            require(ledger.edit().putLong(receipt,1234).commit(),"fixture can store the unresolved restrictive receipt");
+            require(TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"123",AutostartState.START)
+                    &&!TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"123",AutostartState.STOP)
+                    &&!TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"124",AutostartState.START)
+                    &&!TecelStartAttempts.blocksWidgetStart(a,"tecel",original,"123",AutostartState.START)
+                    &&!TecelStartAttempts.blocksWidgetStart(a,"ha",id,"123",AutostartState.START),
+                    "only the same Tecel device/profile Start is denied on either widget surface");
+            require(ledger.getLong(receipt,0)==1234,"widgets must not reset or consume the receipt");
+        }finally{ledger.edit().remove(receipt).commit();}
         CloudScreen c=new CloudScreen(a);c.selected="123";c.ready=true;c.devices.put("123",c.obj("id","123","name","Synthetic"));
         c.tecelEntity("binary_sensor","123","guard");String key=c.tecelId("binary_sensor","123","guard");
         c.tecelState("binary_sensor","123","guard","on","",java.time.Instant.now().toString());c.syncDisplay();

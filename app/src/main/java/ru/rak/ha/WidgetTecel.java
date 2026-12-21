@@ -14,7 +14,7 @@ import java.util.Map;
 final class WidgetTecel implements TecelClient.Listener {
  interface ReadResult { void complete(boolean ok); }
  final Context c;
- final SharedPreferences settings,cache;final String vehicleProfile;
+ final SharedPreferences settings,cache;final String vehicleProfile,vehicleProfileId;
  final String device,cipher,iv;
  final WidgetCommand.Grant grant;
  final long ticket;
@@ -37,7 +37,7 @@ final class WidgetTecel implements TecelClient.Listener {
  }};
  private WidgetTecel(Context c,WidgetCommand.Grant grant,long ticket,Runnable done,ReadResult readResult){
   this.c=c.getApplicationContext();this.grant=grant;this.ticket=ticket;this.done=done;this.readResult=readResult;
-  settings=this.c.getSharedPreferences("settings",0);vehicleProfile=VehicleProfiles.token(settings);cache=this.c.getSharedPreferences(VehicleWidgets.CACHE,0);
+  settings=this.c.getSharedPreferences("settings",0);vehicleProfile=VehicleProfiles.token(settings);vehicleProfileId=VehicleProfiles.active(settings);cache=this.c.getSharedPreferences(VehicleWidgets.CACHE,0);
   device=grant==null?settings.getString("cloud_device",""):grant.device;
   cipher=settings.getString("tecel_cipher","");iv=settings.getString("tecel_iv","");
  }
@@ -134,6 +134,9 @@ final class WidgetTecel implements TecelClient.Listener {
   if(!client.confirmedCommandAvailable(device,key)){finish("Tecel не разрешает команду",false);return;}
   synchronized(WidgetCommand.lock){
    if(ticket!=WidgetCommand.generation||!authorized()){finish("Команда отменена до отправки",false);return;}
+   if(TecelStartAttempts.blocksWidgetStart(c,"tecel",vehicleProfileId,device,i)){
+    finish("Нет подтверждённого состояния автозапуска",false);return;
+   }
    sentAt=SystemClock.elapsedRealtime();long started=System.currentTimeMillis();deadline=started+20000;elapsedDeadline=sentAt+20000;
    cache.edit().putLong("command_until",deadline).putLong("command_started",started).putString("command_action",grant.action)
     .putString("command_device",device).putString("command_baseline",value(i<2?"guard":"rpm")).putBoolean("command_sent",true).apply();

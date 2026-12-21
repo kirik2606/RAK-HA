@@ -285,6 +285,9 @@ assert "geometry(hiddenContent,17)" in startup and "now-stableSince>=LAYOUT_STAB
 assert "addOnPreDrawListener(layoutObserver)" in startup and "removeOnPreDrawListener(layoutObserver)" in startup
 assert "removeCallbacks(tick);removeLayoutObserver();" in startup
 assert "if(reload)showStartup();" in cloud
+assert "now-pausedAt>=RESUME_COVER_IDLE_MS)&&!hasDisplayCache()" in cloud
+assert 'direct(p)?ready?"":"Подключение "' in cloud
+assert "Получение данных" not in cloud
 assert "showStartup();startupSeen=startup!=null&&!startup.disposed;" in cloud
 assert 'if(a.demo()||startupSeen)return;' in cloud and "RESUME_COVER_IDLE_MS=30000" in cloud
 # Last-known snapshots are display-only and do not enter command state.

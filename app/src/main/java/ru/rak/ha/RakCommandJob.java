@@ -45,19 +45,25 @@ final class RakCommandJob implements AutoCloseable {
             return "Не удалось подтвердить, что двигатель выключен";
         return "Состояние автозапуска изменилось";
     }
+    private void readAfterDispatch(){
+        c.ui.post(()->{if(c.rakCommand==this&&c.pendingAction!=null&&valid()&&c.rakLive!=null)c.startBurst();});
+    }
     private void run(){
         String message="Команда отменена до отправки";boolean executing=false;
         try(RakApiSession s=access.connect()){
             session=s;if(!valid())return;
             JSONObject caps=s.capabilities();
-            if(!RakApiVehicle.permittedCommand(caps,action)||!RakApiVehicle.available(caps,"vehicle_data_available")){message="Нет разрешения на команду";return;}
+            boolean retained=nativeIntent!=null&&nativeIntent.retained;
+            if(!(retained?nativeIntent.proofGeneration.equals(RakApiVehicle.retainedStartGeneration(caps,System.currentTimeMillis())):
+                    RakApiVehicle.permittedCommand(caps,action))
+                ||!RakApiVehicle.available(caps,"vehicle_data_available")){message="Действие недоступно";return;}
             boolean extra=RakApiVehicle.extraAction(key);
             boolean nativeCached=nativeIntent!=null;
             JSONObject fields=null;
             if(nativeCached){
                 // The exact provider-backed offer replaces projection-only revalidation.
                 // A failed or revoked opt-in must not downgrade to another method.
-                if(!nativeChoiceCurrent()||!RakApiVehicle.nativeCachedAutostart(caps,action)){
+                if(!nativeChoiceCurrent()||!retained&&!RakApiVehicle.nativeCachedAutostart(caps,action)){
                     message="Текущая проверка не разрешила автозапуск";return;
                 }
             }else if(extra){if(!RakApiVehicle.additionalCatalog(caps,key,true)){message="Действие недоступно";return;}}
@@ -83,7 +89,8 @@ final class RakCommandJob implements AutoCloseable {
             }
             if(!nativeCached&&!Boolean.TRUE.equals(s.commandCheck(action).opt("available"))){message="Сервер не разрешает команду";return;}
             if(!valid()||!nativeChoiceCurrent())return;
-            RakApiSession.Offer offer=s.prepareConfirmedCommand(action,true,nativeCached);
+            RakApiSession.Offer offer=retained?s.prepareConfirmedRetainedStart(action,true,nativeIntent.proofGeneration):
+                s.prepareConfirmedCommand(action,true,nativeCached);
             if(!valid())return;
             if("autolaunch_extend".equals(key)&&!RakApiVehicle.autostartExtend(RakApiVehicle.fields(s.state()),caps,System.currentTimeMillis())){
                 message="Нет подтверждённого времени для продления";return;
@@ -93,8 +100,9 @@ final class RakCommandJob implements AutoCloseable {
             // The retained observation authorizes no result. Require a later
             // received remote-phase observation to confirm a cached-route action.
             executing=true;mayHaveExecuted=true;status="unknown";
-            // Start the read-only dashboard observation while the single command is in flight.
-            c.ui.post(()->{if(c.rakCommand==this&&c.pendingAction!=null&&valid()&&c.rakLive!=null)c.startBurst();});
+            // Existing ordinary path is unchanged. The fixed native offer
+            // schedules its read-only follow-up only after execute was attempted.
+            if(!nativeCached)readAfterDispatch();
             attemptedWall=System.currentTimeMillis();
             if(nativeCached)baseline=java.time.Instant.ofEpochMilli(attemptedWall).toString();
             JSONObject result=s.executeConfirmedCommand(offer,true);
@@ -105,6 +113,7 @@ final class RakCommandJob implements AutoCloseable {
             }
         }catch(Exception e){message=executing?"Результат неизвестен · не повторяйте команду":"Команда не отправлена · проверьте подключение";}
         finally{
+            if(executing&&nativeIntent!=null)readAfterDispatch();
             session=null;final String result=message;
             c.ui.post(()->c.rakCommandFinished(this,result));
         }

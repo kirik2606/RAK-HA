@@ -1,21 +1,28 @@
 package ru.rak.ha;
 
-/** Original foreground observation, not a command, transport grant or state refresh. */
+/** Scoped in-app confirmation choice; never a command, transport grant or vehicle measurement. */
 final class NativeCachedAutostart {
     final int action;
+    final boolean retained;
+    final String proofGeneration;
     private final long observed;
     private final Object uninterruptedChoice;
-    private NativeCachedAutostart(int action,long observed,Object uninterruptedChoice){
-        this.action=action;this.observed=observed;this.uninterruptedChoice=uninterruptedChoice;
+    private NativeCachedAutostart(int action,long observed,Object uninterruptedChoice,boolean retained,String proofGeneration){
+        this.action=action;this.observed=observed;this.uninterruptedChoice=uninterruptedChoice;this.retained=retained;
+        this.proofGeneration=proofGeneration;
     }
     static NativeCachedAutostart capture(int action,long at,long now,boolean advertised){
         return advertised&&(action==AutostartState.START||action==AutostartState.STOP)&&fresh(at,now)
-            ?new NativeCachedAutostart(action,at,new Object()):null;
+            ?new NativeCachedAutostart(action,at,new Object(),false,""):null;
     }
-    /** A later matching observation cannot revive a choice cleared by any intervening blocker. */
+    /** Current gateway capability time is not a timestamp for any vehicle field. */
+    static NativeCachedAutostart captureRetainedStart(long capabilityReadAt,String proofGeneration){
+        return new NativeCachedAutostart(AutostartState.START,capabilityReadAt,new Object(),true,proofGeneration);
+    }
+    /** A matching later proof cannot revive a choice cleared by any intervening blocker. */
     NativeCachedAutostart continuing(NativeCachedAutostart prior,long now){
-        return prior!=null&&prior.action==action&&observed>=prior.observed&&fresh(prior.observed,now)
-            ?new NativeCachedAutostart(action,observed,prior.uninterruptedChoice):this;
+        return prior!=null&&prior.action==action&&prior.retained==retained&&proofGeneration.equals(prior.proofGeneration)&&observed>=prior.observed&&fresh(prior.observed,now)
+            ?new NativeCachedAutostart(action,observed,prior.uninterruptedChoice,retained,proofGeneration):this;
     }
     /** Only complete projection omission, never an explicit blocked/unknown row. */
     NativeCachedAutostart keepAcrossEmpty(long now,boolean scopedActionStillAdvertised){

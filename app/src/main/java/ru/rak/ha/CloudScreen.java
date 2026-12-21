@@ -38,12 +38,15 @@ final class CloudScreen {
  final HashMap<Integer,String> requests=new HashMap<>();
  RakDashboard rakLive; RakCommandJob rakCommand; JSONObject rakCaps=new JSONObject(); TecelClient tecel;ExternalCloudSession external;final TecelClient.AuthCache tecelAuth=TecelClient.SHARED_AUTH;final HashMap<String,JSONObject> tecelRaw=new HashMap<>();final HashMap<String,Long> tecelSeen=new HashMap<>();final HashMap<String,HashMap<String,Long>> tecelFields=new HashMap<>();String freshnessSignature="";long tecelClock;int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,tecelRateLimited;
  final HashMap<String,AutostartState.TecelObservation> tecelAutostart=new HashMap<>();
+ // Per-profile/device attempt history survives a foreground reconnect; its authorization does not.
+ private final HashMap<String,TecelRetainedStart> tecelRetainedStarts=new HashMap<>();
  LinkStatus.InitialObservation initialTecel;String initialTecelDevice="";Runnable initialTecelRetry,initialTecelDeadline;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute; boolean routeMonitorRegistered; ConnectivityManager.NetworkCallback routeCallback;
  JSONObject rakAutostartFields=new JSONObject();final AutostartState.DisplayClock haAutostartClock=new AutostartState.DisplayClock();
  final HaVehicleLink haVehicleLink=new HaVehicleLink();TextView vehicleLinkStatus;
  final HaVehicleLink.StartHint haStartHint=new HaVehicleLink.StartHint();
  volatile NativeCachedAutostart rakNativeAutostart;
+ NativeCachedAutostart renderedNativeAutostart;
  LinearLayout autostartReadout,autostartHero,autostartShelf;TextView ignitionStatus,engineStatus,remoteStatus;
  AutostartLayout.Mode autostartLayout;
  final Runnable autostartTick=this::tickAutostart;
@@ -73,12 +76,12 @@ final class CloudScreen {
   if(OnlineSettings.direct(p))return !OnlineSettings.saved(p)||ready&&(selected.isEmpty()||(!directStartupPending()&&tecelSeen.containsKey(selected)));
   return !RakApiProfiles.configured(p)||ready;
  }
- String startupStage(){return startupResolved()?"Подготовка экрана":OnlineSettings.direct(p)?ready?"Получение данных":"Подключение "+OnlineSettings.label(OnlineSettings.source(p)):"Подключение RAK HA";}
+ String startupStage(){return startupResolved()?"Подготовка экрана":OnlineSettings.direct(p)?ready?"":"Подключение "+OnlineSettings.label(OnlineSettings.source(p)):"Подключение RAK HA";}
  void stopStartup(){if(startup!=null){startup.stop();startup=null;}}
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;final ReadRecovery.Manual manualRead=new ReadRecovery.Manual();boolean rakOptionalRecovering,rakProviderManual;int refreshRequest=-1;java.util.function.BiConsumer<Boolean,String> settingsReadResult;
  static final class PendingAction {
-  final String key,device,entity,baseline;final int session;final long deadline;final long started=SystemClock.elapsedRealtime();volatile long sentWall,starlineBefore;int request=-1;boolean accepted,manualGuard,rakManualSession,directManualSession;String rakBaseline="",rakStatus="";
+  final String key,device,entity,baseline;final int session;final long deadline;final long started=SystemClock.elapsedRealtime();volatile long sentWall,starlineBefore;int request=-1;boolean accepted,manualGuard,rakManualSession,rakRetainedStart,directManualSession;String rakBaseline="",rakStatus="";
   PendingAction(String k,String d,String e,String b,int s){key=k;device=d;entity=e;baseline=b;session=s;deadline=SystemClock.elapsedRealtime()+ACTION_WAIT_MS;}
  }
  PendingAction pendingAction;
@@ -143,7 +146,8 @@ final class CloudScreen {
   }
   boolean rak=!a.demo()&&!OnlineSettings.direct(p);
   if(rak){
-   if(!RakApiVehicle.permittedCommand(rakCaps,RakApiVehicle.action(action.key))||!RakApiVehicle.available(rakCaps,"vehicle_data_available"))return;
+   if(!(action.rakRetainedStart?RakApiVehicle.permitted(rakCaps,"command.start"):
+        RakApiVehicle.permittedCommand(rakCaps,RakApiVehicle.action(action.key)))||!RakApiVehicle.available(rakCaps,"vehicle_data_available"))return;
    if(!action.accepted||!RakApiVehicle.phaseMatchesCommand(rakAutostartFields,action.key,System.currentTimeMillis())
      ||!RakCommandObservation.confirmed(action.key,action.rakBaseline,state.optString("last_changed",""),state.isNull("vehicle_measured_at")?"":state.optString("vehicle_measured_at",""),action.sentWall,evidence,state.optString("state","")))return;
    endAction(true,"Состояние изменилось",RakCommandObservation.label(action.key,evidence)+" · по показаниям HA");return;
@@ -257,7 +261,7 @@ final class CloudScreen {
   if(!LegalScreen.accepted(p))return;
   if(attached){ui.removeCallbacks(serviceTick);ui.post(serviceTick);}
   if(a.demo()){active=true;DemoSession.load(this);queue();return;}
-  long now=SystemClock.elapsedRealtime();boolean reload=interruptedStartup||pausedAt>=0&&now-pausedAt>=RESUME_COVER_IDLE_MS;pausedAt=-1;interruptedStartup=false;if(reload)showStartup();
+  long now=SystemClock.elapsedRealtime();boolean reload=(interruptedStartup||pausedAt>=0&&now-pausedAt>=RESUME_COVER_IDLE_MS)&&!hasDisplayCache();pausedAt=-1;interruptedStartup=false;if(reload)showStartup();
   boolean wasActive=active;active=true;if(wasActive)checkRoute();else routeKey=networkKey();
   startRouteMonitor();ui.removeCallbacks(networkWatch);ui.post(networkWatch);
   if(blocked)return;
@@ -369,7 +373,11 @@ final class CloudScreen {
    NativeCachedAutostart start=NativeCachedAutostart.capture(AutostartState.START,
        haStartHint.originalObservation(received,startGranted),received,RakApiVehicle.nativeCachedAutostart(caps,"start"));
    NativeCachedAutostart previous=rakNativeAutostart;
-   if(start!=null)rakNativeAutostart=start.continuing(previous,received);
+   int advertised=RakApiVehicle.tecelAdvertisedFixedAction(state,caps,received);
+   if(advertised!=AutostartState.NONE)
+    rakNativeAutostart=NativeCachedAutostart.captureRetainedStart(received,RakApiVehicle.retainedStartGeneration(caps,received))
+        .continuing(previous,received);
+   else if(start!=null)rakNativeAutostart=start.continuing(previous,received);
    else if(canRead&&state.length()==0&&previous!=null&&previous.action==AutostartState.STOP)
     rakNativeAutostart=previous.keepAcrossEmpty(received,RakApiVehicle.nativeCachedAutostart(caps,"stop"));
    else{
@@ -389,7 +397,8 @@ final class CloudScreen {
     states.put(sensor.id,sensor.presentation());
    }
    // These are view-model keys only; the server receives logical action names, never button/entity IDs.
-   for(String key:KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key))){
+   for(String key:KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key))
+       ||"autolaunch_on".equals(key)&&advertised==AutostartState.START){
     String id="button.rak_v1_"+key;entities.put(id,obj("entity_id",id,"unique_id",id,"device_id",selected,"platform","rak_v1"));states.put(id,obj("entity_id",id,"state","available"));
    }
    last=received;ready=true;rakOptionalRecovering=false;attempt=0;message="RAK HA · показания HA";syncDisplay();serviceOdometer();checkAction();
@@ -509,7 +518,12 @@ final class CloudScreen {
      Object raw=TecelModel.raw(full,m[1]);fields.put(m[0],now);
      tecelState("binary_sensor",device,m[0],TecelModel.binary(m[0],raw instanceof String?(String)raw:""),"",stamp);
     }
-    observeTecelAutostart(device,patch,now,System.currentTimeMillis());
+    long wall=System.currentTimeMillis();observeTecelAutostart(device,patch,now,wall);
+    if(device.equals(selected)){
+     TecelRetainedStart proof=retainedStartState(device);long previous=proof.pendingAttempt();
+     proof.observe(session,patch,wall);
+     if(previous>0&&proof.pendingAttempt()==0)retainedStartAttempts().edit().remove(retainedStartKey(device)).apply();
+    }
     updateTecelExtras(device,full,patch,fields,now);
     if(device.equals(selected)){last=System.currentTimeMillis();serviceOdometer();syncDisplay();checkAction();if(!directStartupPending()||patch.has("connection_state"))finishManual(true,null);}queue();
    }catch(Exception e){failed("Неподдерживаемые данные Tecel");}}
@@ -572,18 +586,53 @@ final class CloudScreen {
   return observation==null?new AutostartState(ignition,running,null,null,AutostartState.Phase.UNKNOWN,
     AutostartState.Readiness.LEGACY,connected,false,null,null):observation.state(ignition,running,connected,elapsed,OnlineSettings.tecelMinutes(p,selected));
  }
+ private String retainedStartKey(String device){return TecelRetainedStart.privateBinding(VehicleProfiles.active(p),device);}
+ private SharedPreferences retainedStartAttempts(){return TecelStartAttempts.prefs(a);}
+ private TecelRetainedStart retainedStartState(String device){
+  String key=retainedStartKey(device);long attempt=retainedStartAttempts().getLong(key,0);
+  TecelRetainedStart proof=tecelRetainedStarts.computeIfAbsent(key,k->new TecelRetainedStart(attempt));
+  proof.syncAttempt(attempt);return proof;
+ }
+ private boolean storeRetainedStartAttempt(String device,long at){
+  SharedPreferences attempts=retainedStartAttempts();String key=retainedStartKey(device);
+  if(attempts.contains(key))return false;
+  boolean stored=attempts.edit().putLong(key,at).commit();
+  // A failed local write may still update the process preference cache; no RPC followed it.
+  if(!stored&&attempts.getLong(key,0)==at)attempts.edit().remove(key).apply();
+  return stored;
+ }
+ long directRetainedStartOffer(){
+  if(!OnlineSettings.direct(p)||!independentTecel()||!manualDirectAction(AutostartState.START)
+      ||tecel==null||!tecel.retainedStartSupported(selected))return 0;
+  String id=command("autolaunch_on");if(id==null||!available(id))return 0;
+  return retainedStartState(selected).offer(gen);
+ }
  int engineCommand(){
   int live=liveEngineCommand();
+  if(OnlineSettings.direct(p)&&independentTecel())return TecelRetainedStart.select(live,
+      live==AutostartState.NONE?directRetainedStartOffer():0);
+  NativeCachedAutostart nativeOffer=visibleNativeAutostart();
+  if(live==AutostartState.NONE&&nativeOffer!=null)return nativeOffer.action;
   if(live==AutostartState.NONE&&ready&&!a.demo()&&!OnlineSettings.direct(p)&&!rakOptionalRecovering&&rakLive!=null
       &&rakLive.current()&&haStartHint.available(System.currentTimeMillis(),RakApiVehicle.hasTecelStartUiPermission(rakCaps)))
    return AutostartState.START;
   return live;
  }
+ NativeCachedAutostart visibleNativeAutostart(){
+  NativeCachedAutostart offer=rakNativeAutostart;
+  return offer!=null&&ready&&!a.demo()&&!OnlineSettings.direct(p)&&!rakOptionalRecovering&&rakLive!=null
+      &&rakLive.current()&&offer.current(offer,System.currentTimeMillis())
+      &&(offer.retained?offer.proofGeneration.equals(RakApiVehicle.retainedStartGeneration(rakCaps,System.currentTimeMillis())):
+         RakApiVehicle.nativeCachedAutostart(rakCaps,offer.action==AutostartState.START?"start":"stop"))?offer:null;
+ }
  int liveEngineCommand(){
   if(!ready)return -1;
   AutostartState state=autostartStatus();
   if(!state.connected&&OnlineSettings.direct(p)&&independentTecel())return AutostartState.NONE;
-  if(independentTecel())return state.action(OnlineSettings.direct(p)||RakApiVehicle.explicitManualAction(rakCaps,"start"));
+  if(independentTecel()){
+   int action=state.action(OnlineSettings.direct(p)||RakApiVehicle.explicitManualAction(rakCaps,"start"));
+   return OnlineSettings.direct(p)&&action==AutostartState.START?retainedStartState(selected).ordinary(action):action;
+  }
   return state.action();
  }
  int guardCommand(){if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))return -1;String guard=independentTecel()?displayValue("binary_sensor","guard"):stateOf("binary_sensor","guard");return "on".equals(guard)?1:"off".equals(guard)?0:-1;}
@@ -600,41 +649,61 @@ final class CloudScreen {
  String dynamicLabel(int group,int index){if(group==0)return index==2?"Автозапуск":index==3?"Отменить запуск":"Двигатель";return index==0?"Закрыть":index==1?"Открыть":"Открыть / закрыть";}
  boolean haSessionClosed(){return ready&&!a.demo()&&!OnlineSettings.direct(p)&&"off".equals(stateOf("binary_sensor","connection"))&&RakApiVehicle.available(rakCaps,"tecel_session_closed");}
  boolean haRecentSession(){if(!haSessionClosed())return false;JSONObject s=states.get(RakApiVehicle.id("connection"));try{return s!=null&&LinkStatus.recentClosedSession(java.time.Instant.parse(s.optString("last_updated")).toEpochMilli(),System.currentTimeMillis());}catch(RuntimeException invalid){return false;}}
- boolean manualHaAction(int i){return i>=0&&i<KEYS.length&&ready&&!a.demo()&&!OnlineSettings.direct(p)&&RakApiVehicle.explicitManualAction(rakCaps,RakApiVehicle.action(KEYS[i]))&&!VehicleProfiles.drafting(p)&&active&&a.resumed&&a.gate!=null&&!a.gate.locked&&!selected.isEmpty()&&rakLive!=null&&rakCommand==null&&!WidgetCommand.busy(a)&&!WidgetCommand.appCommand.get()&&pendingAction==null&&!requests.containsValue("command");}
+ boolean manualHaAction(int i){return i>=0&&i<KEYS.length&&ready&&!a.demo()&&!OnlineSettings.direct(p)&&(RakApiVehicle.explicitManualAction(rakCaps,RakApiVehicle.action(KEYS[i]))
+    ||i==AutostartState.START&&visibleNativeAutostart()!=null&&visibleNativeAutostart().retained)&&!VehicleProfiles.drafting(p)&&active&&a.resumed&&a.gate!=null&&!a.gate.locked&&!selected.isEmpty()&&rakLive!=null&&rakCommand==null&&!WidgetCommand.busy(a)&&!WidgetCommand.appCommand.get()&&pendingAction==null&&!requests.containsValue("command");}
  boolean directSessionClosed(){JSONObject raw=tecelRaw.get(selected);return ready&&!a.demo()&&"tecel".equals(OnlineSettings.source(p))&&tecel!=null&&raw!=null&&"Disconnected".equals(TecelModel.value(raw,"connection_state"));}
  boolean directRecentSession(){return directSessionClosed()&&LinkStatus.recentClosedSession(fieldAt(selected,"@connection"),SystemClock.elapsedRealtime());}
  boolean manualDirectAction(int i){return i>=0&&i<KEYS.length&&ready&&!a.demo()&&OnlineSettings.direct(p)&&"tecel".equals(OnlineSettings.source(p))&&tecel!=null&&!VehicleProfiles.drafting(p)&&active&&a.resumed&&a.gate!=null&&!a.gate.locked&&!selected.isEmpty()&&!WidgetCommand.busy(a)&&!WidgetCommand.appCommand.get()&&pendingAction==null&&!requests.containsValue("command")&&tecel.manualSessionAvailable(selected,KEYS[i]);}
  boolean manualClosedAction(int i){return manualHaAction(i)||manualDirectAction(i);}
- void invoke(String key,String label,boolean direct,int group,int expected){invoke(key,label,direct,group,expected,true);}
- void invoke(String key,String label,boolean direct,int group,int expected,boolean allowCached){if(VehicleProfiles.drafting(p)||!LegalScreen.accepted(p)||a.gate==null||a.gate.locked||!a.resumed)return;if(a.demo()){Runnable simulate=()->simulateWaiting(key,label,group,expected);if(direct)simulate.run();else new UiDialog(a).setTitle(label+"?").setMessage("Имитация команды · без обращения к автомобилю").setNegativeButton("Отмена",null).setPositiveButton("Подтвердить",(d,k)->simulate.run()).show();return;}if(WidgetCommand.busy(a)){a.notice("Дождитесь обновления после команды виджета");return;}checkRoute();final boolean independent=independentTecel();String id=command(key);if(expected<0||expected>=KEYS.length||!key.equals(KEYS[expected])||!usableCommand(expected)||!ready||!independent&&!"on".equals(stateOf("binary_sensor","connection"))||id==null||!available(id)||(pendingAction!=null||requests.containsValue("command"))||dynamicCommand(group)!=expected){a.notice("Состояние изменилось или команда недоступна");queue();return;}
-  final int session=gen;final String device=selected;
-  NativeCachedAutostart visible=rakNativeAutostart;
-  final NativeCachedAutostart nativeIntent=allowCached&&!OnlineSettings.direct(p)&&independent
-      &&visible!=null&&visible.action==expected&&visible.current(visible,System.currentTimeMillis())?visible:null;
+ void invoke(String key,String label,boolean direct,int group,int expected,boolean allowCached,NativeCachedAutostart nativeIntent){if(VehicleProfiles.drafting(p)||!LegalScreen.accepted(p)||a.gate==null||a.gate.locked||!a.resumed)return;if(a.demo()){Runnable simulate=()->simulateWaiting(key,label,group,expected);if(direct)simulate.run();else new UiDialog(a).setTitle(label+"?").setMessage("Имитация команды · без обращения к автомобилю").setNegativeButton("Отмена",null).setPositiveButton("Подтвердить",(d,k)->simulate.run()).show();return;}if(WidgetCommand.busy(a)){a.notice("Дождитесь обновления после команды виджета");return;}checkRoute();final boolean independent=independentTecel();String id=command(key);if(expected<0||expected>=KEYS.length||!key.equals(KEYS[expected])||!usableCommand(expected)||!ready||!independent&&!"on".equals(stateOf("binary_sensor","connection"))||id==null||!available(id)||(pendingAction!=null||requests.containsValue("command"))||dynamicCommand(group)!=expected){a.notice("Состояние изменилось или команда недоступна");queue();return;}
+  final int session=gen;final String device=selected;final String profile=VehicleProfiles.token(p);
+  final boolean tecelStart=independent&&OnlineSettings.direct(p)&&expected==AutostartState.START;
+  final boolean retainedTecelStart=tecelStart&&liveEngineCommand()!=AutostartState.START;
+  final long tecelStartProof=allowCached&&retainedTecelStart?directRetainedStartOffer():0;
+  if(retainedTecelStart&&tecelStartProof==0){a.notice("Состояние изменилось или команда недоступна");queue();return;}
+  // A rendered native choice must not become an ordinary command if revoked
+  // between the initial tap/hold and the confirmation.
+  if(nativeIntent!=null&&(nativeIntent.action!=expected
+      ||!nativeIntent.current(visibleNativeAutostart(),System.currentTimeMillis()))){
+   a.notice("Состояние изменилось. Выберите действие заново.");queue();return;
+  }
   Runnable sendNow=()->{
    if(!LegalScreen.accepted(p)||a.gate==null||a.gate.locked||!a.resumed)return;
    checkRoute();
    boolean unchanged=nativeIntent==null?usableCommand(expected)&&dynamicCommand(group)==expected:
-       !OnlineSettings.direct(p)&&manualHaAction(expected)&&nativeIntent.current(rakNativeAutostart,System.currentTimeMillis());
+       !OnlineSettings.direct(p)&&manualHaAction(expected)&&nativeIntent.current(visibleNativeAutostart(),System.currentTimeMillis());
+   if(tecelStart&&(!VehicleProfiles.current(p,profile)||(retainedTecelStart?directRetainedStartOffer()!=tecelStartProof:
+       liveEngineCommand()!=AutostartState.START)))unchanged=false;
    if(independent!=independentTecel()||!unchanged||session!=gen||!device.equals(selected)||!ready||!independent&&!"on".equals(stateOf("binary_sensor","connection"))||!id.equals(command(key))||!available(id)||(pendingAction!=null||requests.containsValue("command"))){a.notice("Состояние изменилось. Выберите действие заново.");queue();return;}
    try{
     if(OnlineSettings.external(p)){synchronized(WidgetCommand.lock){if(WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||external==null||external.busy)return;beginAction(key);}external.command(device,key);}
-    else if(OnlineSettings.direct(p)){synchronized(WidgetCommand.lock){if(WidgetCommand.busy(a)||WidgetCommand.appCommand.get())return;beginAction(key);}if(tecel==null)throw new IllegalStateException();pendingAction.directManualSession=independent;pendingAction.request=tecel.command(device,key);}
+    else if(OnlineSettings.direct(p)){synchronized(WidgetCommand.lock){
+     if(WidgetCommand.busy(a)||WidgetCommand.appCommand.get())return;
+     if(retainedTecelStart){
+      TecelRetainedStart proof=tecelRetainedStarts.get(retainedStartKey(device));
+      if(directRetainedStartOffer()!=tecelStartProof||proof==null)return;
+      if(!proof.consume(gen,tecelStartProof,System.currentTimeMillis(),
+          at->storeRetainedStartAttempt(device,at))){
+       a.notice("Команда не отправлена");queue();return;
+      }
+     }
+     beginAction(key);
+    }if(tecel==null)throw new IllegalStateException();pendingAction.directManualSession=independent;pendingAction.request=tecel.command(device,key);}
     else{
      if(expected<0||rakLive==null||rakCommand!=null)return;
      if(nativeIntent!=null&&!nativeIntent.current(rakNativeAutostart,System.currentTimeMillis())){
       a.notice("Состояние изменилось. Выберите действие заново.");queue();return;
      }
      RakCommandJob job=new RakCommandJob(this,key,expected,independent,nativeIntent);
-     synchronized(WidgetCommand.lock){if(WidgetCommand.busy(a)||!WidgetCommand.appCommand.compareAndSet(false,true))return;rakCommand=job;beginAction(key);pendingAction.rakManualSession=independent;}
+     synchronized(WidgetCommand.lock){if(WidgetCommand.busy(a)||!WidgetCommand.appCommand.compareAndSet(false,true))return;rakCommand=job;beginAction(key);pendingAction.rakManualSession=independent;pendingAction.rakRetainedStart=nativeIntent!=null&&nativeIntent.retained;}
      job.start();
     }
     queue();
    }catch(Exception e){if(rakCommand!=null){rakCommand.close();rakCommand=null;WidgetCommand.appCommand.set(false);}if(pendingAction!=null)endAction(false,"Выполнение не подтверждено","Проверьте автомобиль перед повторной командой.");else a.notice("Команда не отправлена");}
   };
-  if(direct)sendNow.run();else new UiDialog(a).setTitle(label+"?").setMessage(display(selected)+" · "+OnlineSettings.name(p)+("autolaunch_on".equals(key)?"\nНе запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->sendNow.run()).show();
+  if(direct)sendNow.run();else new UiDialog(a).setTitle(label+"?").setMessage(display(selected)+" · "+OnlineSettings.name(p)+("autolaunch_on".equals(key)?"\nНе запускайте двигатель в закрытом помещении.":"")+(retainedTecelStart?"\nПо последним показаниям. Tecel может отклонить команду.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->sendNow.run()).show();
  }
- void widgetCommand(String action){int desired;switch(action){case "open":desired=1;break;case "close":desired=0;break;case "start":desired=2;break;case "stop":desired=3;break;default:return;}int group=desired>=2?0:1,current=group==0?liveEngineCommand():guardCommand();if(current!=desired||!usableCommand(desired)){if(current>=0&&current!=desired)a.notice(group==0?"Двигатель уже в нужном состоянии":"Охрана уже в нужном состоянии");else a.notice("Команда виджета недоступна: проверьте состояние автомобиля");return;}invoke(KEYS[desired],LABELS[desired],false,group,desired,false);}
+ void widgetCommand(String action){int desired;switch(action){case "open":desired=1;break;case "close":desired=0;break;case "start":desired=2;break;case "stop":desired=3;break;default:return;}int group=desired>=2?0:1,current=group==0?liveEngineCommand():guardCommand();if(current!=desired||!usableCommand(desired)){if(current>=0&&current!=desired)a.notice(group==0?"Двигатель уже в нужном состоянии":"Охрана уже в нужном состоянии");else a.notice("Команда виджета недоступна: проверьте состояние автомобиля");return;}invoke(KEYS[desired],LABELS[desired],false,group,desired,false,null);}
  void queue(){if(attached&&!queued){queued=true;ui.postDelayed(redraw,300);}}
  int rank(JSONObject e){String id=e.optString("unique_id").toLowerCase(Locale.ROOT);String[] keys={"guard","engine","battery","fuel","temperature","gsm","door","gps"};for(int i=0;i<keys.length;i++)if(id.contains(keys[i]))return i;return 99;}
  String label(JSONObject e,JSONObject s){JSONObject at=s==null?null:s.optJSONObject("attributes");String id=e.optString("entity_id"),n=e.optString("name","");if(!valid(n))n=e.optString("original_name","");if(!valid(n))n=at==null?id:at.optString("friendly_name",id);return valid(n)?n:id;}
@@ -1060,12 +1129,19 @@ final class CloudScreen {
   final int engineAction=engineCommand(),guardAction=guardCommand();signature.append("|").append(manualClosedAction(0)).append("|").append(manualClosedAction(1)).append("|").append(manualClosedAction(2)).append("|").append(manualClosedAction(3));signature.append("|").append(WidgetCommand.busy(a)).append("|").append(manualTecelGuard(0)).append("|").append(manualTecelGuard(1)).append("|").append(engineAction).append("|").append(guardAction).append("|").append(stateOf("binary_sensor","central_lock")).append("|").append(stateOf("binary_sensor","connection"));
   for(String key:KEYS){String id=command(key);signature.append("|").append(id).append(":").append(id!=null&&available(id));}
   signature.append(ExtraVehicleActions.signature(this));
-  boolean rebuild=!signature.toString().equals(actionSignature);if(rebuild){actionSignature=signature.toString();actions.removeAllViews();compactPrimaryActions.removeAllViews();compactPrimaryActions.setVisibility(View.GONE);ArrayList<String> ids=cars();if(selected.isEmpty()&&ids.size()>1){Button choose=a.button("Выбрать автомобиль из учётной записи",false);actions.addView(choose);choose.setOnClickListener(v->{if(!OnlineSettings.canSwitch(a))return;String[] names=new String[ids.size()];for(int i=0;i<names.length;i++)names[i]=display(ids.get(i));new UiDialog(a).setTitle("Автомобиль").setItems(names,(d,k)->{if(!OnlineSettings.canSwitch(a)||!selected.isEmpty())return;closeHistory();if(serviceScreen!=null){serviceScreen.close();serviceScreen=null;}if(serviceBanner!=null)serviceBanner.hide();clearAction();resetWaitingVisual();selected=ids.get(k);displayedMetrics.clear();p.edit().putString("cloud_device",selected).apply();if(OnlineSettings.direct(p)){Long at=tecelSeen.get(selected);last=at==null?0:VehicleSafety.wallTime(at,SystemClock.elapsedRealtime(),System.currentTimeMillis());}VehicleWidgets.clear(a);render();}).show();});}
+  NativeCachedAutostart offered=visibleNativeAutostart();
+  final NativeCachedAutostart engineOffer=offered!=null&&offered.action==engineAction?offered:null;
+  boolean nativeChanged=renderedNativeAutostart==null?engineOffer!=null:
+      !renderedNativeAutostart.current(engineOffer,System.currentTimeMillis());
+  boolean rebuild=nativeChanged||!signature.toString().equals(actionSignature);if(rebuild){renderedNativeAutostart=engineOffer;actionSignature=signature.toString();actions.removeAllViews();compactPrimaryActions.removeAllViews();compactPrimaryActions.setVisibility(View.GONE);ArrayList<String> ids=cars();if(selected.isEmpty()&&ids.size()>1){Button choose=a.button("Выбрать автомобиль из учётной записи",false);actions.addView(choose);choose.setOnClickListener(v->{if(!OnlineSettings.canSwitch(a))return;String[] names=new String[ids.size()];for(int i=0;i<names.length;i++)names[i]=display(ids.get(i));new UiDialog(a).setTitle("Автомобиль").setItems(names,(d,k)->{if(!OnlineSettings.canSwitch(a)||!selected.isEmpty())return;closeHistory();if(serviceScreen!=null){serviceScreen.close();serviceScreen=null;}if(serviceBanner!=null)serviceBanner.hide();clearAction();resetWaitingVisual();selected=ids.get(k);displayedMetrics.clear();p.edit().putString("cloud_device",selected).apply();if(OnlineSettings.direct(p)){Long at=tecelSeen.get(selected);last=at==null?0:VehicleSafety.wallTime(at,SystemClock.elapsedRealtime(),System.currentTimeMillis());}VehicleWidgets.clear(a);render();}).show();});}
   boolean hold=p.getBoolean("hold_to_send",true);LinearLayout row=new LinearLayout(a);row.setBaselineAligned(false);normalPrimaryIndex=actions.getChildCount();actions.addView(row);primaryActionRow=row;primaryActionLayout=PrimaryActionLayout.STANDARD;
   for(int n=0;n<2;n++){final int group=n;final int k=n==0?engineAction:guardAction;final int fallback=n==0?2:0;Button b=a.tile(k>=0?k:fallback);b.setText(dynamicLabel(group,k));b.setContentDescription(k>=0?LABELS[k]:(group==0?"Состояние двигателя неизвестно":"Состояние охраны неизвестно"));boolean enabled=k>=0&&usableCommand(k);b.setEnabled(enabled);b.setAlpha(enabled?1f:.45f);
    android.graphics.drawable.Drawable icon=b.getCompoundDrawables()[1];if(icon!=null)icon.setTint(k<0?MainActivity.MUTED:MainActivity.ACCENT);if(enabled&&k>=0){int tone=MainActivity.ACCENT;android.graphics.drawable.GradientDrawable surface=a.panel(DesignTokens.tint(MainActivity.PANEL,tone,12),DesignTokens.BUTTON);surface.setStroke(a.dp(1),DesignTokens.tint(MainActivity.BORDER,tone,30));b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(a.ripple()),surface,null));}
    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN));row.addView(b,lp);int previous=n==0?animatedEngine:animatedGuard;if((startup==null||startup.disposed)&&previous>=0&&k>=0&&previous!=k&&enabled&&(n!=completionGroup||SystemClock.uptimeMillis()-completionAt>=HoldButton.COMPLETION_MS))MotionUi.state(b);if(n==0)animatedEngine=k;else animatedGuard=k;
-   HoldButton tile=(HoldButton)b;if(k<0)tile.configure(false,()->{},()->{});else tile.configure(hold,()->invoke(KEYS[k],LABELS[k],false,group,k),()->invoke(KEYS[k],LABELS[k],true,group,k));
+   HoldButton tile=(HoldButton)b;NativeCachedAutostart confirmedChoice=group==0?engineOffer:null;
+   if(k<0)tile.configure(false,()->{},()->{});
+   else tile.configure(hold,()->invoke(KEYS[k],LABELS[k],false,group,k,true,confirmedChoice),
+      ()->invoke(KEYS[k],LABELS[k],true,group,k,true,confirmedChoice));
    if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f);tile.setText(waitingLabel(waiting));tile.setTextColor(MainActivity.ACCENT);tile.setContentDescription(waitingLabel(waiting)+" Ожидаем изменения состояния автомобиля");GradientDrawable surface=a.panel(AppPalette.statusSurface(MainActivity.PANEL,MainActivity.ACCENT,12),DesignTokens.BUTTON);surface.setStroke(a.dp(1),MainActivity.ACCENT);tile.setBackground(surface);tile.showCommandWaiting(waitingSince>0?waitingSince:SystemClock.uptimeMillis());}
    else if(waitingGroup<0&&group==completionGroup)tile.showCommandCompletion(completionAt);
   }

@@ -130,6 +130,7 @@ final class DirectCloudChecks {
     &&Integer.valueOf(520).equals(RakApiVehicle.autostart(fields,nativeCaps,now).seconds));
  }
  static void run()throws Exception{
+  TecelRetainedStartChecks.run();
    haTecelPhaseChecks();
   pandoraAuthChecks();starlineAuthChecks();ProviderTransportChecks.run();
   ProviderConfig empty=ProviderConfig.parse("{}");require(empty.configured("starline")&&!empty.configured("zont")&&empty.configured("pandora"));

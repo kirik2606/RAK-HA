@@ -197,6 +197,63 @@ final class RakApiVehicle {
         if(actions==null||actions.length()!=1)return false; // Native phases are mutually exclusive.
         return action.equals(actions.opt(0));
     }
+    static final String RETAINED_START_BASIS="native_retained_start_v1";
+    private static JSONObject retainedStartOffer(JSONObject caps){
+        if(caps==null||!available(caps,"tecel_session_independent")
+            ||!available(caps,"vehicle_data_available")||!permitted(caps,"vehicle.read")
+            ||!permitted(caps,"command.start"))return null;
+        JSONObject offer=caps.optJSONObject("native_retained_start");
+        return offer!=null&&RETAINED_START_BASIS.equals(offer.opt("basis"))
+            &&"start".equals(offer.opt("action"))&&"off".equals(offer.opt("phase"))
+            &&Boolean.FALSE.equals(offer.opt("session"))?offer:null;
+    }
+    static boolean nativeRetainedStart(JSONObject caps,long now){return !retainedStartGeneration(caps,now).isEmpty();}
+    static String retainedStartGeneration(JSONObject caps,long now){
+        JSONObject offer=retainedStartOffer(caps);
+        long stamp=VehicleSafety.observedMillis(timestamp(offer,"observed_at"));
+        if(stamp<=0||stamp>now)return "";
+        String generation=offer.optString("proof_generation","");
+        return generation.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")?generation:"";
+    }
+    // This additive offer does not modify any canonical vehicle data.
+    static int tecelAdvertisedFixedAction(JSONObject fields,JSONObject caps,long now){
+        if(fields==null||!nativeRetainedStart(caps,now))return AutostartState.NONE;
+        boolean phaseMissing=absentTelemetry(fields,REMOTE_PHASE);
+        boolean sessionMissing=absentTelemetry(fields,"remote_start_session");
+        if(phaseMissing!=sessionMissing||!phaseMissing
+           &&(!"off".equals(typedRetainedNative(fields,REMOTE_PHASE,now))
+               ||!"off".equals(typedRetainedNative(fields,"remote_start_session",now))
+               ||!observed(fields.optJSONObject(REMOTE_PHASE)).equals(observed(fields.optJSONObject("remote_start_session")))))
+            return AutostartState.NONE;
+        String engine=typedRetainedNative(fields,"engine_running",now);
+        int rpm=VehicleSafety.rpm(typedRetainedNative(fields,"rpm",now));
+        if((!absentTelemetry(fields,"engine_running")&&!"off".equals(engine))
+            ||(!absentTelemetry(fields,"rpm")&&rpm!=0)
+            ||(!"off".equals(engine)&&rpm!=0))return AutostartState.NONE;
+        if(!absentTelemetry(fields,"ignition")&&!"off".equals(typedRetainedNative(fields,"ignition",now))
+            ||!absentTelemetry(fields,"remote_start")&&!"off".equals(typedRetainedNative(fields,"remote_start",now))
+            ||!absentTelemetry(fields,"remote_start_readiness")&&!"ready".equals(typedRetainedNative(fields,"remote_start_readiness",now))
+            ||!absentTelemetry(fields,"remote_start_reason")
+            ||!absentTelemetry(fields,"program_neutral")&&!"on".equals(typedRetainedNative(fields,"program_neutral",now))
+            ||!absentTelemetry(fields,"connection")&&"unknown".equals(typedRetainedNative(fields,"connection",now)))
+            return AutostartState.NONE;
+        return AutostartState.START;
+    }
+    private static String typedRetainedNative(JSONObject fields,String key,long now){
+        JSONObject row=fields.optJSONObject(key);
+        if(row==null)return "unknown";
+        Object quality=row.opt("quality");
+        boolean lastKnown=row.optBoolean("last_known",false);
+        if(!(lastKnown?"stale".equals(quality):"valid".equals(quality)||"unverified".equals(quality)))return "unknown";
+        long receipt=VehicleSafety.observedMillis(observed(row));
+        if(receipt<=0||receipt>now)return "unknown";
+        Object measurement=row.opt("vehicle_measured_at");
+        if(measurement!=null&&measurement!=JSONObject.NULL){
+            long at=VehicleSafety.observedMillis(measured(row));
+            if(at<=0||at>receipt)return "unknown";
+        }
+        return typedValue(key,row.opt("value"));
+    }
     static long tecelStopUiProof(JSONObject fields,JSONObject caps,long now){
         AutostartState auto=autostart(fields,caps,now);
         if(auto.phase!=AutostartState.Phase.ON||auto.action()!=AutostartState.STOP)return 0;

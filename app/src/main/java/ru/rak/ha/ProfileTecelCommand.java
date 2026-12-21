@@ -92,6 +92,9 @@ final class ProfileTecelCommand implements TecelClient.Listener {
   if(!client.confirmedCommandAvailable(route.device,key)){finish("Tecel не разрешает команду",false);return;}
   synchronized(WidgetCommand.lock){
    if(!authorized()){finish("Команда отменена до отправки",false);return;}
+   if(TecelStartAttempts.blocksWidgetStart(c,route.source,route.id,route.device,index)){
+    finish("Нет подтверждённого состояния автозапуска",false);return;
+   }
    sentAt=SystemClock.elapsedRealtime();deadline=sentAt+20000;attempted.set(true);
    WidgetCommand.ui.removeCallbacks(beforeTimeout);WidgetCommand.ui.postDelayed(afterTimeout,20000);
    try{request=client.command(route.device,key);}catch(Exception e){finish("Результат неизвестен · не повторяйте команду",false);}

@@ -50,6 +50,25 @@ final class TecelModel {
   // Native parking search has no optional hardware flag. Explicit denials still win.
   return allowed||"ParkingSearchOn".equals(command)||"ParkingSearchOff".equals(command);
  }
+ // The retained observation may not inherit the legacy opaque-object allowance.
+ static boolean uniqueWatchedDevice(JSONArray watched,long device){
+  if(device<=0)return false;int count=0;
+  for(int i=0;i<watched.length();i++)if(watched.optLong(i,-1)==device&&++count>1)return false;
+  return count==1;
+ }
+ static boolean affirmativeStart(Object capabilities){
+  String command="AutolaunchOn";
+  if(!manualCapability(capabilities,command))return false;
+  if(capabilities instanceof JSONArray)return true;
+  if(!extraCapability(capabilities,command))return false; // Also honor a denial in the known alias.
+  Object entry=((JSONObject)capabilities).opt(command);
+  if(Boolean.TRUE.equals(entry))return true;
+  if(!(entry instanceof JSONObject))return false;
+  JSONObject row=(JSONObject)entry;
+  for(String flag:new String[]{"enabled","allowed","available","supported"})
+   if(Boolean.TRUE.equals(row.opt(flag)))return true;
+  return false;
+ }
  static boolean manualCapability(Object capabilities,String command){
   if(!Arrays.asList("GuardOn","GuardOff","AutolaunchOn","AutolaunchOff").contains(command))return false;
   if(capabilities instanceof JSONArray){JSONArray rows=(JSONArray)capabilities;boolean found=false;for(int i=0;i<rows.length();i++){Object row=rows.opt(i);if(!(row instanceof String))return false;if(command.equals(row))found=true;}return found;}

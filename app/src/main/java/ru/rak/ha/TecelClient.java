@@ -306,6 +306,12 @@ final class TecelClient {
   try{long id=Long.parseLong(device);return watchedDevice(id)&&!controlDenied.contains(id)&&TecelModel.extraCapability(manualCapabilities.get(id),manualTarget(key));}catch(RuntimeException invalid){return false;}
  }
  boolean manualSessionAvailable(String device,String key){return !explicitCredentials&&confirmedCommandAvailable(device,key);}
+ boolean retainedStartSupported(String device){
+  if(!manualSessionAvailable(device,"autolaunch_on"))return false;
+  long id=Long.parseLong(device);
+  // The watch array is made from the same raw catalog rows, before any map deduplication.
+  return TecelModel.uniqueWatchedDevice(watched,id)&&TecelModel.affirmativeStart(manualCapabilities.get(id));
+ }
  boolean confirmedCommandAvailable(String device,String key){
   HubConnection connection=hub;long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
   return !explicitReadOnly&&(!explicitCredentials||explicitCommandGrant!=null&&explicitCommandGrant.getAsBoolean()&&device.equals(selectedOnly))&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&connection!=null&&connection.getConnectionState()==HubConnectionState.CONNECTED&&restriction(context).isEmpty()&&id>0&&watchedDevice(id)&&!controlDenied.contains(id)&&(ExtraVehicleActions.known(key)?supportsExtra(device,key):TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key)));

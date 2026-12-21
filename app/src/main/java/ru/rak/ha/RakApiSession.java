@@ -120,16 +120,25 @@ final class RakApiSession implements AutoCloseable {
     private static final String NATIVE_CACHED_BASIS="native_cached_autostart_v1";
 
     synchronized Offer prepareConfirmedCommand(String action, boolean confirmed, boolean nativeCached) throws Exception {
+        return prepareConfirmedCommand(action,confirmed,nativeCached?NATIVE_CACHED_BASIS:null,null);
+    }
+    synchronized Offer prepareConfirmedRetainedStart(String action,boolean confirmed,String proofGeneration)throws Exception{
+        if(!"start".equals(action))throw new IllegalArgumentException("Invalid retained action");
+        return prepareConfirmedCommand(action,confirmed,RakApiVehicle.RETAINED_START_BASIS,RakApiWire.uuid(proofGeneration));
+    }
+    private Offer prepareConfirmedCommand(String action,boolean confirmed,String basis,String proofGeneration)throws Exception{
         requireConfirmation(confirmed);
         action(action);
         currentOffer = null;
-        if(nativeCached&&!"start".equals(action)&&!"stop".equals(action))
+        if(basis!=null&&!"start".equals(action)&&!"stop".equals(action))
             throw new IllegalArgumentException("Invalid native cached action");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         JSONObject request=new JSONObject().put("action",action);
-        if(nativeCached)request.put("authorization_basis",NATIVE_CACHED_BASIS);
+        if(basis!=null)request.put("authorization_basis",basis);
+        if(proofGeneration!=null)request.put("proof_generation",proofGeneration);
         JSONObject result = call("command.prepare", request);
-        if ((nativeCached&&!NATIVE_CACHED_BASIS.equals(result.opt("authorization_basis")))
+        if ((basis!=null&&!basis.equals(result.opt("authorization_basis")))
+                 || (proofGeneration!=null&&!proofGeneration.equals(result.opt("proof_generation")))
                 || !action.equals(result.opt("action")) || !(result.opt("expires_in") instanceof Integer)
                 || result.getInt("expires_in") != 30) {
             close();

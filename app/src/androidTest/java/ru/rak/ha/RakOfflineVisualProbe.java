@@ -320,8 +320,8 @@ final class RakOfflineVisualProbe {
             final int existingGuard=cloud.guardCommand();
             final boolean existingGuardEnabled=cloud.usableCommand(existingGuard);
             require(cloud.status.getText().toString().contains("HA подключён")&&cloud.status.getText().toString().contains("удалённо"));
-            require(textView(a.getWindow().getDecorView(),"Получаем данные авто…")!=null);
-            require(!cloud.status.getText().toString().contains("данные авто"));
+            require(cloud.vehicleLinkStatus.getVisibility()==View.GONE);
+            require(cloud.status.getText().toString().contains("последние данные авто"));
             require(!cloud.doorSummary.getText().toString().contains("Всё закрыто"));
             long advanced=SystemClock.elapsedRealtime()+HaVehicleLink.OPEN_GRACE_MS+1000;
             HaVehicleLink.View quiet=cloud.haVehicleView(System.currentTimeMillis(),advanced);
