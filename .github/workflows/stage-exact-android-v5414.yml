@@ -498,8 +498,9 @@ jobs:
               expected, found = set(before.namelist()), set(after.namelist())
               assert len(expected) == len(before.namelist()) and len(found) == len(after.namelist())
               assert after.testzip() is None and expected <= found
-              allowed = {n for n in found - expected if n.startswith("META-INF/") and n.rsplit(".",1)[-1] in {"SF","RSA","DSA","EC"}}
-              assert (found - expected) == allowed
+              # Exact standard entries produced by apksigner for the repository's prizrak RSA alias.
+              expected_signer_entries = {"META-INF/MANIFEST.MF", "META-INF/PRIZRAK.SF", "META-INF/PRIZRAK.RSA"}
+              assert found - expected == expected_signer_entries, "unexpected signed APK ZIP entries"
               assert all(before.read(n) == after.read(n) for n in expected), "signed APK payload differs"
               assert b"25e4778cf8f6ae17cf08150e62c9f725f1697c72" in after.read("META-INF/version-control-info.textproto")
           print("Staging only: signed payload matches exact tested unsigned APK entry for entry.")
