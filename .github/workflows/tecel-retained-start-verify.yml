@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: kirik2606/RAK-Car-Integration
-          ref: 5b2f2199559a8d91845f2a68be02b3f694bfffdf
+          ref: b0b3c041fbc7a9cb3d18fdc5a2c35f4125a10aae
           path: car
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -26,7 +26,7 @@ jobs:
           python-version: '3.14.2'
       - run: |
           set -euo pipefail
-          test "$(git -C car rev-parse HEAD)" = 5b2f2199559a8d91845f2a68be02b3f694bfffdf
+          test "$(git -C car rev-parse HEAD)" = b0b3c041fbc7a9cb3d18fdc5a2c35f4125a10aae
           test "$(git -C gateway rev-parse HEAD)" = c8f28c3956c5d826f53ed73a4c984f30bff73533
           python -m pip install homeassistant==2026.12.0 websockets==16.0
           (cd car && python -B -m unittest discover -s tests -v)
