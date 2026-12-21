@@ -168,10 +168,22 @@ final class CloudScreen {
 
  final Runnable retry=()->connect(), redraw=()->{queued=false;render();};
  final Runnable burstTick=new Runnable(){public void run(){if(!active||SystemClock.elapsedRealtime()>=burstUntil){burstUntil=0;queue();return;}if(ready)readStates();ui.postDelayed(this,POLL_MS);}};
- final Runnable manualTimeout=()->finishManual(false,rakProviderManual&&ready?"Новых данных пока нет":"Не удалось обновить данные · проверьте соединение");
+ final HaVehicleRefresh.ManualFeedback haManualFeedback=new HaVehicleRefresh.ManualFeedback();
+ final Runnable expireHaManualFeedback=()->queue();
+ final Runnable manualTimeout=()->{
+  long ticket=haManualTicket();
+  HaVehicleRefresh.Outcome admitted=haManualFeedback.timeout(ticket,haVehicleScope());
+  if(rakProviderManual&&admitted!=null&&ready){
+   if(!RakApiVehicle.permitted(rakCaps,"vehicle.read")||!RakApiVehicle.available(rakCaps,"vehicle_data_available"))
+    rakProviderRefreshFinished(ticket,HaVehicleRefresh.Outcome.NO_READ);
+   else if(!RakApiVehicle.available(rakCaps,"vehicle_refresh_available"))
+    rakProviderRefreshFinished(ticket,HaVehicleRefresh.Outcome.UNAVAILABLE);
+   else rakProviderRefreshFinished(ticket,admitted);
+  }else finishManual(false,rakProviderManual&&ready?"Новых данных пока нет":"Не удалось обновить данные · проверьте соединение");
+ };
  void startBurst(){if(a.demo()||!active)return;burstUntil=SystemClock.elapsedRealtime()+BURST_MS;ui.removeCallbacks(burstTick);if(rakLive!=null&&!OnlineSettings.direct(p))rakLive.fastReadFor(20000);else ui.post(burstTick);queue();}
  void stopBurst(){burstUntil=0;ui.removeCallbacks(burstTick);if(rakLive!=null)rakLive.stopFastRead();}
- void finishManual(boolean ok,String error){if(!manualRefresh)return;manualRefresh=false;haVehicleLink.finishManual();manualRead.complete(ok);if(rakProviderManual&&rakLive!=null)rakLive.cancelProviderRefresh();rakProviderManual=false;if(OnlineSettings.direct(p))refreshRequest=-1;ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);java.util.function.BiConsumer<Boolean,String> result=settingsReadResult;settingsReadResult=null;
+ void finishManual(boolean ok,String error){if(!manualRefresh)return;manualRefresh=false;haVehicleLink.finishManual();manualRead.complete(ok);if(rakProviderManual&&rakLive!=null)rakLive.cancelProviderRefresh();rakProviderManual=false;haManualFeedback.end();if(OnlineSettings.direct(p))refreshRequest=-1;ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);java.util.function.BiConsumer<Boolean,String> result=settingsReadResult;settingsReadResult=null;
   if(result!=null)result.accept(ok,error==null?(ok?a.vehicleConnectionSummary():"Проверка прервана"):error);
   else if(attached&&!ok&&error!=null)a.notice(error);queue();}
  void checkConnection(java.util.function.BiConsumer<Boolean,String> result){
@@ -181,17 +193,35 @@ final class CloudScreen {
   if(!active){result.accept(false,"Подключение недоступно");return;}
   settingsReadResult=result;manualUpdate();
  }
- void manualUpdate(){if(a.demo()){DemoSession.load(this);queue();return;}if((!attached&&settingsReadResult==null)||!active||manualRefresh)return;checkRoute();manualRefresh=true;manualRead.request();
+ void manualUpdate(){if(a.demo()){DemoSession.load(this);queue();return;}if((!attached&&settingsReadResult==null)||!active||manualRefresh)return;checkRoute();clearHaManualFeedback();manualRefresh=true;manualRead.request();
   if(!OnlineSettings.direct(p)&&settingsReadResult==null)haVehicleLink.beginManual(haVehicleScope(),SystemClock.elapsedRealtime());
   if(!OnlineSettings.external(p))startManualFeedback();
   if(OnlineSettings.external(p)){if(external!=null)external.manualRefresh();else{blocked=false;connect();}return;}if(OnlineSettings.direct(p)){if(ready){readStates();return;}String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){finishManual(false,restriction);return;}if(blocked&&tecelRateLimited){blocked=false;tecelRateLimited=false;}if(blocked){finishManual(false,message);return;}if(tecel==null){ui.removeCallbacks(retry);attempt=0;connect();}return;}
-  rakProviderManual=settingsReadResult==null;
-  if(rakLive!=null){if(rakProviderManual)rakLive.requestProviderRefresh();else rakLive.refresh();return;}
+  long ticket=settingsReadResult==null?haManualFeedback.begin(haVehicleScope()):0;
+  rakProviderManual=ticket>0;
+  if(rakLive!=null){if(rakProviderManual)rakLive.requestProviderRefresh(ticket);else rakLive.refresh();return;}
   if(!RakApiProfiles.configured(p)){finishManual(false,"Сначала подключите RAK HA по QR");return;}blocked=false;ui.removeCallbacks(retry);attempt=0;connect();}
- void rakProviderRefreshFinished(boolean allowed,String feedback){
-  if(!rakProviderManual)return;
-  if(!allowed){finishManual(false,"Нет разрешения на чтение автомобиля");return;}
-  finishManual(true,null);if(feedback!=null&&attached)a.notice(feedback);
+ long haManualTicket(){return haManualFeedback.ticket(haVehicleScope());}
+ void clearHaManualFeedback(){haManualFeedback.clear();ui.removeCallbacks(expireHaManualFeedback);}
+ boolean haManualFeedbackEligible(){return ready&&active&&attached&&a.resumed&&a.gate!=null&&!a.gate.locked
+         &&"cloud".equals(a.page)&&!a.demo()&&!OnlineSettings.direct(p)
+         &&RakApiVehicle.permitted(rakCaps,"vehicle.read")&&RakApiVehicle.available(rakCaps,"vehicle_data_available")
+         &&RakApiVehicle.available(rakCaps,"vehicle_refresh_available");}
+ void rakProviderRefreshAdmitted(long ticket,HaVehicleRefresh.Status status){
+  if(rakProviderManual)haManualFeedback.admitted(ticket,haVehicleScope(),status);
+ }
+ void rakProviderRefreshFinished(long ticket,HaVehicleRefresh.Outcome outcome){
+  String scope=haVehicleScope();
+  if(outcome==HaVehicleRefresh.Outcome.OBSERVED&&haManualFeedback.observed(ticket,scope))queue();
+  if(!rakProviderManual||!haManualFeedback.waiting(ticket,scope))return;
+  if(outcome==HaVehicleRefresh.Outcome.NO_READ){finishManual(false,outcome.message());return;}
+  if(outcome.inline()){
+   if(haManualFeedbackEligible()&&haManualFeedback.show(ticket,scope,outcome,SystemClock.elapsedRealtime())){
+    ui.removeCallbacks(expireHaManualFeedback);ui.postDelayed(expireHaManualFeedback,HaVehicleRefresh.ManualFeedback.SHOW_MS);
+   }
+   finishManual(true,null);return;
+  }
+  finishManual(true,null);if(outcome.message()!=null&&attached)a.notice(outcome.message());
  }
  void deferExternalManual(long delay,boolean limited){
   if(!manualRefresh||!manualRead.defer(delay,limited))return;
@@ -258,7 +288,7 @@ final class CloudScreen {
  }
  void switchHero(){if(hero!=null)hero.setPage(metricsPage?1:0);updateHeroDots();}
  void updateHeroDots(){if(heroDots==null)return;heroDots.setText(metricsPage?"•  ━  Датчики":"━  •  Автомобиль");heroDots.setContentDescription((metricsPage?"Датчики":"Автомобиль")+" · следующая карточка, свайп в любую сторону");}
- void detach(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();closeService();cancelMetricHolds();heroLayoutKey="";heroCards.clear();heroIcons.clear();heroValues.clear();heroLabels.clear();heroAge=null;stopStartup();displayedMetrics.clear();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);ui.removeCallbacks(autostartTick);autostartHero=null;autostartReadout=null;autostartShelf=null;autostartLayout=null;ignitionStatus=null;engineStatus=null;remoteStatus=null;vehicleLinkStatus=null;queued=false;data=null;actions=null;compactPrimaryActions=null;primaryActionRow=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
+ void detach(){resetWaitingVisual();clearHaManualFeedback();pairing.cancel();scenarios.close();closeHistory();closeService();cancelMetricHolds();heroLayoutKey="";heroCards.clear();heroIcons.clear();heroValues.clear();heroLabels.clear();heroAge=null;stopStartup();displayedMetrics.clear();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);ui.removeCallbacks(autostartTick);autostartHero=null;autostartReadout=null;autostartShelf=null;autostartLayout=null;ignitionStatus=null;engineStatus=null;remoteStatus=null;vehicleLinkStatus=null;queued=false;data=null;actions=null;compactPrimaryActions=null;primaryActionRow=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
  void resume(){
   if(!LegalScreen.accepted(p))return;
   if(attached){ui.removeCallbacks(serviceTick);ui.post(serviceTick);}
@@ -343,7 +373,7 @@ final class CloudScreen {
   if(activeNetwork()!=null)connect();
  }
  void close(){pause();}
- void disconnect(String m){rakOptionalRecovering=false;rakAutostartFields=new JSONObject();haVehicleLink.detach();haStartHint.clear();rakNativeAutostart=null;haAutostartClock.clear();ui.removeCallbacks(autostartTick);clearInitialTecel();closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;tecelAutostart.clear();refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}if(external!=null){external.close();external=null;}ready=false;requests.clear();message=m;queue();}
+ void disconnect(String m){clearHaManualFeedback();rakOptionalRecovering=false;rakAutostartFields=new JSONObject();haVehicleLink.detach();haStartHint.clear();rakNativeAutostart=null;haAutostartClock.clear();ui.removeCallbacks(autostartTick);clearInitialTecel();closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;tecelAutostart.clear();refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}if(external!=null){external.close();external=null;}ready=false;requests.clear();message=m;queue();}
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));if((type&InputType.TYPE_MASK_VARIATION)==InputType.TYPE_TEXT_VARIATION_PASSWORD){SecretField entry=SecretField.themed(a,hint,false);entry.input.setText(value);a.root.addView(entry);return entry.input;}EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  final RakPairingScreen pairing=new RakPairingScreen(this);
  final RakScenarioScreen scenarios=new RakScenarioScreen(this);
@@ -368,6 +398,7 @@ final class CloudScreen {
    devices.clear();entities.clear();states.clear();rakCaps=caps;backupRoute=external;
    devices.put(selected,obj("id",selected,"name","Автомобиль"));
    boolean canRead=RakApiVehicle.available(caps,"vehicle_data_available");
+   if(!canRead||!RakApiVehicle.permitted(caps,"vehicle.read")||!RakApiVehicle.available(caps,"vehicle_refresh_available"))haManualFeedback.hide();
    rakAutostartFields=canRead?state:new JSONObject();
    boolean startGranted=canRead&&RakApiVehicle.hasTecelStartUiPermission(caps);
    haStartHint.accept(received,startGranted,startGranted&&RakApiVehicle.tecelStartUiProjectionMissing(state,received),
@@ -1181,15 +1212,31 @@ final class CloudScreen {
       :dotColor==LinkStatus.OFFLINE?ready?link:(message.isEmpty()?link:message):"";
   connectionHelp.setVisibility(connectionIssue.isEmpty()?View.GONE:View.VISIBLE);
   boolean haHeader=!a.demo()&&!direct;
-  HaVehicleLink.View vehicleView=haVehicleView(System.currentTimeMillis(),SystemClock.elapsedRealtime());
+  long elapsed=SystemClock.elapsedRealtime();
+  HaVehicleLink.View vehicleView=haVehicleView(System.currentTimeMillis(),elapsed);
+  String inlineRefresh=haManualFeedbackEligible()&&vehicleView.phase!=HaVehicleLink.Phase.OFFLINE?
+          haManualFeedback.label(haVehicleScope(),elapsed):"";
   renderHaVehicleLink(vehicleView);
+  if(!inlineRefresh.isEmpty()&&(vehicleView.phase==HaVehicleLink.Phase.CHECKING||vehicleView.phase==HaVehicleLink.Phase.EMPTY))
+   vehicleLinkStatus.setVisibility(View.GONE);
   long shownTime=haHeader?vehicleView.at:last>0?last:snapshot.time;String time="";
   if(shownTime>0){java.text.SimpleDateFormat day=new java.text.SimpleDateFormat("yyyyMMdd",Locale.ROOT);boolean today=day.format(new Date(shownTime)).equals(day.format(new Date()));time=new java.text.SimpleDateFormat(today?"HH:mm":"dd.MM.yyyy HH:mm",Locale.getDefault()).format(new Date(shownTime));}
   String pendingRead=manualRead.phase==ReadRecovery.ManualPhase.LIMITED?" · обновление после ограничения":
    manualRead.phase==ReadRecovery.ManualPhase.DEFERRED?" · обновление в очереди":rakOptionalRecovering?" · переподключение":"";
   if(pendingRead.isEmpty()&&OnlineSettings.external(p)&&DirectCloudApi.cooldown(OnlineSettings.source(p))>0)pendingRead=" · обновления ограничены";
-  String statusText=a.demo()?"Деморежим · имитация данных":link+pendingRead+(time.isEmpty()?"":(haHeader?(vehicleView.phase==HaVehicleLink.Phase.QUIET?" · последние данные авто ":" · данные авто "):" · ")+time)+(lanMissing?" · нет доступа к локальной сети":"");
-  if(!statusText.contentEquals(status.getText())){status.setText(statusText);status.setContentDescription(statusText);}
+  String statusBase=link+pendingRead;
+  String statusText=a.demo()?"Деморежим · имитация данных":!inlineRefresh.isEmpty()?
+          statusBase+" · "+inlineRefresh+(time.isEmpty()?"":" · "+time):
+          statusBase+(time.isEmpty()?"":(haHeader?(vehicleView.phase==HaVehicleLink.Phase.QUIET?" · последние данные авто ":" · данные авто "):" · ")+time)+(lanMissing?" · нет доступа к локальной сети":"");
+  if(!statusText.contentEquals(status.getText())){
+   if(inlineRefresh.isEmpty())status.setText(statusText);
+   else{
+    android.text.SpannableString tone=new android.text.SpannableString(statusText);
+    tone.setSpan(new android.text.style.ForegroundColorSpan(MainActivity.MUTED),statusBase.length(),statusText.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    status.setText(tone);
+   }
+   status.setContentDescription(statusText);
+  }
   int statusTone=ready&&dotColor==LinkStatus.ONLINE?MainActivity.ACCENT:MainActivity.MUTED;if(lanMissing)statusTone=MainActivity.WARN;
   if(statusPaletteTone!=statusTone){statusPaletteTone=statusTone;status.setTextColor(statusTone);status.setBackground(a.panel(AppPalette.statusSurface(MainActivity.BG,statusTone),DesignTokens.CARD));}
   if(connectionProgress!=null)connectionProgress.setVisibility(!a.demo()&&dotColor==LinkStatus.CONNECTING?View.VISIBLE:View.GONE);

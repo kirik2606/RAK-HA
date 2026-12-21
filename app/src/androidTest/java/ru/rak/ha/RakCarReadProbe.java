@@ -157,11 +157,22 @@ final class RakCarReadProbe {
         i.runOnMainSync(()->{try{check.run();}catch(Throwable e){error.set(e);}});
         if(error.get()!=null)throw new AssertionError("RAK Car UI",error.get());
     }
-    void pull(MainActivity a)throws Exception{
+    void pull(MainActivity a,boolean requireInline)throws Exception{
         ui(()->{a.cloud.manualUpdate();require(a.cloud.manualRefresh,"manual refresh entered");a.cloud.manualUpdate();});
         long limit=SystemClock.elapsedRealtime()+17_000;
         AtomicBoolean finished=new AtomicBoolean();
-        while(SystemClock.elapsedRealtime()<limit){ui(()->finished.set(!a.cloud.manualRefresh));if(finished.get())return;Thread.sleep(150);}
+        while(SystemClock.elapsedRealtime()<limit){
+            ui(()->{
+                finished.set(!a.cloud.manualRefresh);
+                if(finished.get()&&requireInline){
+                    a.cloud.render();
+                    require(a.cloud.status.getText().toString().contains("Новых данных нет"),"accepted quiet provider read is visible inline");
+                    require(a.actionBanner==null,"no alert overlay for an admitted quiet read");
+                }
+            });
+            if(finished.get())return;
+            Thread.sleep(150);
+        }
         throw new AssertionError("manual refresh did not settle");
     }
     void run(boolean stale,String server)throws Exception{
@@ -220,11 +231,11 @@ final class RakCarReadProbe {
             if(!stale){
                 // Same dashboard handler as the gesture. Synthetic Car does not advance field clocks.
                 long outsideThrottle=SystemClock.elapsedRealtime()+12_000;
-                pull(a); // Joins the cold request if supported; legacy Gateway only reads its snapshot.
+                pull(a,false); // Joins the cold request if supported; legacy Gateway only reads its snapshot.
                 if(modern(server)){
                     long wait=outsideThrottle-SystemClock.elapsedRealtime();if(wait>0)Thread.sleep(wait);
                     ui(()->a.cloud.resume()); // Same foreground; a reconnect check is not a new cold request.
-                    pull(a);
+                    pull(a,true);
                 }
             }
             ui(()->{

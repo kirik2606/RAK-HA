@@ -45,7 +45,7 @@ final class RakFoldLayoutProbe {
             cloud.selected="rak-v1:synthetic-fold-layout";
             boolean timer="timer".equals(state),old="stale".equals(state);
             String at=Instant.now().minusSeconds(old?180:1).toString();
-            JSONObject caps=new JSONObject().put("vehicle_data_available",true)
+            JSONObject caps=new JSONObject().put("vehicle_data_available",true).put("vehicle_refresh_available",true)
                 .put("permissions",new JSONArray().put("vehicle.read"));
             JSONObject data=new JSONObject().put("connection",field(true,"",at))
                 .put("battery_voltage",field(14.2,"V",at)).put("rpm",field(timer?1450:0,"RPM",at))
@@ -157,6 +157,26 @@ final class RakFoldLayoutProbe {
                 recordBitmap(screenshot+"-"+state);
                 helper.ui("fold-"+state+"-geometry",()->geometry(a,state,center,expandedText));
             }
+            helper.ui("fold-inline-refresh-apply",()->{
+                CloudScreen cloud=a.cloud;
+                require(cloud.rakLive==null,"no vehicle connection in geometry test");
+                long ticket=cloud.haManualFeedback.begin(cloud.haVehicleScope());
+                require(ticket>0,"mocked HA presentation scope");
+                cloud.manualRefresh=true;cloud.rakProviderManual=true;
+                cloud.rakProviderRefreshFinished(ticket,HaVehicleRefresh.Outcome.ACCEPTED_NO_DATA);
+                cloud.render();
+            });
+            instrumentation.waitForIdleSync();
+            helper.ui("fold-inline-refresh-accessible",()->{
+                TextView subtitle=a.cloud.status;
+                String shown=subtitle.getText().toString();
+                require(shown.contains("Новых данных нет")&&shown.matches(".*\\d{2}:\\d{2}$"),"inline lab status includes the real field time");
+                require(shown.contentEquals(subtitle.getContentDescription())&&a.actionBanner==null,"accessible inline text, no modal or banner");
+                android.text.Layout layout=subtitle.getLayout();
+                require(layout!=null&&layout.getLineCount()<=2&&layout.getEllipsisCount(layout.getLineCount()-1)==0,"inline text is not clipped or ellipsized");
+                require(a.navigation!=null,"navigation remains present");
+                a.cloud.clearHaManualFeedback();
+            });
             helper.ui(()->{
                 require(p.edit().putBoolean(DemoSession.FLAG,true).remove("online_source").commit(),"restore demo");
                 DemoSession.load(a.cloud);a.cloud.render();

@@ -1,7 +1,7 @@
 name: RAK HA v5.4.15 Android candidate verification (no publishing or distribution signing)
 on:
   push:
-    branches: ['fix/tecel-manual-start-request-20261221']
+    branches: ['fix/tecel-manual-start-request-20261221', 'fix/ha-manual-refresh-inline-20261221']
 permissions:
   contents: read
 concurrency:
@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   exact-candidate:
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/fix/tecel-manual-start-request-20261221' && github.event_name == 'push'
+    if: github.repository == 'kirik2606/RAK-HA' && (github.ref == 'refs/heads/fix/tecel-manual-start-request-20261221' || github.ref == 'refs/heads/fix/ha-manual-refresh-inline-20261221') && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -23,7 +23,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [ "$GITHUB_REF" = 'refs/heads/fix/ha-manual-refresh-inline-20261221' ]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fix/ha-manual-refresh-inline-20261221" --jq .object.sha)" = "$GITHUB_SHA"
+            git merge-base --is-ancestor 1b3f666e894db0e814d69b5f62b7cacf982a1a66 HEAD
+          else
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fix/tecel-manual-start-request-20261221" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
           git merge-base --is-ancestor eeb735373442fd815732f05105ed2cd77307ac09 HEAD
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v5.4.14" --jq .object.sha)" = 25e4778cf8f6ae17cf08150e62c9f725f1697c72
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/v5.4.14" | jq -e \
@@ -267,7 +272,7 @@ jobs:
             exit 1
           fi
   dependency-review:
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/fix/tecel-manual-start-request-20261221' && github.event_name == 'push'
+    if: github.repository == 'kirik2606/RAK-HA' && (github.ref == 'refs/heads/fix/tecel-manual-start-request-20261221' || github.ref == 'refs/heads/fix/ha-manual-refresh-inline-20261221') && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

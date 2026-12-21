@@ -10,7 +10,50 @@ final class HaVehicleRefresh {
  enum Status {
   ACCEPTED,REUSED,DEFERRED,UNAVAILABLE;
   boolean observes(){return this==ACCEPTED||this==REUSED;}
-  String noObservation(){return this==REUSED?"Обновление уже выполняется · новых данных пока нет":"Запрос принят · новых данных пока нет";}
+  Outcome missing(){return this==ACCEPTED?Outcome.ACCEPTED_NO_DATA:this==REUSED?Outcome.REUSED_NO_DATA:
+          this==DEFERRED?Outcome.DEFERRED:Outcome.UNAVAILABLE;}
+ }
+ enum Outcome {
+  OBSERVED,ACCEPTED_NO_DATA,REUSED_NO_DATA,DEFERRED,UNAVAILABLE,NO_READ,LEGACY;
+  boolean inline(){return this==ACCEPTED_NO_DATA||this==REUSED_NO_DATA;}
+  String message(){
+   if(inline())return "Новых данных нет";
+   switch(this){
+    case DEFERRED:return "Поставщик пока ограничивает обновление · показаны последние данные";
+    case UNAVAILABLE:return "Запрос новых данных недоступен · показаны последние данные";
+    case NO_READ:return "Нет разрешения на чтение автомобиля";
+    default:return null;
+   }
+  }
+ }
+ // UI-owned. A gesture token is local, scoped, and never sent to HA.
+ static final class ManualFeedback {
+  static final long SHOW_MS=4_000;
+  private long sequence,waiting,visible,visibleUntil;
+  private String scope="";
+  private Status admitted;
+  private Outcome hint;
+  long begin(String key){
+   clear();scope=key==null?"":key;
+   if(scope.isEmpty())return 0;
+   return waiting=++sequence;
+  }
+  boolean waiting(long ticket,String key){return ticket>0&&ticket==waiting&&scope.equals(key);}
+  long ticket(String key){return waiting(waiting,key)?waiting:0;}
+  void admitted(long ticket,String key,Status status){if(waiting(ticket,key)&&status.observes())admitted=status;}
+  Outcome timeout(long ticket,String key){return waiting(ticket,key)&&admitted!=null?admitted.missing():null;}
+  boolean show(long ticket,String key,Outcome outcome,long elapsed){
+   if(!waiting(ticket,key)||!outcome.inline())return false;
+   visible=ticket;visibleUntil=elapsed+SHOW_MS;hint=outcome;return true;
+  }
+  void end(){waiting=0;admitted=null;}
+  void hide(){visible=visibleUntil=0;hint=null;}
+  void clear(){end();hide();scope="";}
+  boolean observed(long ticket,String key){
+   if(ticket==0||ticket!=visible||!scope.equals(key))return false;
+   hide();return true;
+  }
+  String label(String key,long elapsed){return visible>0&&scope.equals(key)&&elapsed<visibleUntil?hint.message():"";}
  }
  static Status status(String raw){
   if(raw==null)return null;
@@ -55,11 +98,11 @@ final class HaVehicleRefresh {
   private final Map<String,Sample> before;
   private final long requested,deadline;
   private int polls;
-  boolean manual;
-  Wait(Map<String,Sample> before,long requested,long mono,boolean manual){
+  long manual;
+  Wait(Map<String,Sample> before,long requested,long mono,long manual){
    this.before=before;this.requested=requested;this.deadline=mono+WAIT_MS;this.manual=manual;
   }
-  void joinManual(){manual=true;}
+  void joinManual(long ticket){if(ticket>0)manual=ticket;}
   boolean observe(Map<String,Sample> readings){
    for(Map.Entry<String,Sample> entry:readings.entrySet()){
     Sample sample=entry.getValue(),old=before.get(entry.getKey());

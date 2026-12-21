@@ -47,6 +47,62 @@ final class RakManualTecelDashboardProbe {
             if(containsText(group.getChildAt(i),expected))return true;}
         return false;
     }
+    private static void refreshOnly(MainActivity a)throws Exception{
+        CloudScreen c=a.cloud;
+        long measured=System.currentTimeMillis()-180_000;
+        JSONObject sensor=new JSONObject().put("battery_voltage",fields(13.1,measured));
+        JSONObject support=manualCaps(true).put("vehicle_refresh_available",true);
+        c.haVehicleLink.clear();
+        snapshot(a,support,sensor);
+        a.dismissBanner();
+        String baseline=c.status.getText().toString();
+        require(c.haVehicleView(System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime()).at==measured,"old scoped reading is shown, never new receipt time");
+        String oldClock=baseline.substring(baseline.lastIndexOf(' ')+1);
+        // Same start path as swipe-to-refresh. Fixture feed was instantiated but not started.
+        a.dashboardPanes.onRefresh.run();long first=c.haManualTicket();
+        require(first>0&&c.manualRefresh,"real manual UI handler arms its own scope");
+        c.rakProviderRefreshAdmitted(first,HaVehicleRefresh.Status.ACCEPTED);
+        c.rakProviderRefreshFinished(first,HaVehicleRefresh.Outcome.ACCEPTED_NO_DATA);c.render();
+        require(!c.manualRefresh&&a.actionBanner==null&&c.status.getText().toString().contains("Новых данных нет")
+                &&c.status.getText().toString().endsWith(oldClock),"neutral result preserves the real previously displayed time");
+        c.rakProviderRefreshFinished(first,HaVehicleRefresh.Outcome.OBSERVED);c.render();
+        require(!c.status.getText().toString().contains("Новых данных нет"),"a later observation clears the same hint");
+        a.dashboardPanes.onRefresh.run();long second=c.haManualTicket();
+        c.rakProviderRefreshFinished(first,HaVehicleRefresh.Outcome.REUSED_NO_DATA);
+        require(second>first&&c.manualRefresh&&c.haManualTicket()==second,"late first result cannot stop second gesture");
+        c.rakProviderRefreshAdmitted(second,HaVehicleRefresh.Status.REUSED);
+        c.manualTimeout.run();c.render();
+        require(!c.manualRefresh&&a.actionBanner==null&&c.status.getText().toString().contains("Новых данных нет"),"known admitted UI deadline is neutral");
+        c.rakProviderRefreshFinished(first,HaVehicleRefresh.Outcome.OBSERVED);c.render();
+        require(c.status.getText().toString().contains("Новых данных нет"),"old gesture cannot hide newer result");
+        for(String provider:new String[]{"tecel","starline","pandora","zont"}){
+            require(a.prefs.edit().putString("online_source",provider).commit(),"switch UI route fixture");
+            require(!c.haManualFeedbackEligible(),"direct "+provider+" stays outside HA inline feedback");
+        }
+        require(a.prefs.edit().putString("online_source","ha").commit(),"restore HA fixture");
+        String priorSelected=c.selected;c.selected="rak-v1:"+UUID.randomUUID();c.render();
+        require(!c.status.getText().toString().contains("Новых данных нет"),"other vehicle sees neither feedback nor timestamp from this vehicle");
+        c.selected=priorSelected;c.clearHaManualFeedback();
+        c.haVehicleLink.clear();
+        c.rakSnapshot(support,new JSONObject(),new JSONObject(),true,System.currentTimeMillis(),true);
+        a.dashboardPanes.onRefresh.run();long empty=c.haManualTicket();
+        c.rakProviderRefreshFinished(empty,HaVehicleRefresh.Outcome.REUSED_NO_DATA);c.render();
+        require(c.status.getText().toString().endsWith("Новых данных нет")&&c.status.getText().toString().contains("удалённо")
+                &&a.actionBanner==null,"remote HA with no vehicle measurements has no invented timestamp");
+        c.clearHaManualFeedback();
+        a.dashboardPanes.onRefresh.run();long loss=c.haManualTicket();
+        c.rakProviderRefreshAdmitted(loss,HaVehicleRefresh.Status.ACCEPTED);
+        snapshot(a,manualCaps(true),sensor);
+        c.manualTimeout.run();c.render();
+        require(a.actionBanner!=null&&!c.status.getText().toString().contains("Новых данных нет"),"loss of refresh capability remains genuinely unavailable");
+        a.dismissBanner();
+        final java.util.concurrent.atomic.AtomicBoolean settingsRead=new java.util.concurrent.atomic.AtomicBoolean();
+        c.settingsReadResult=(ok,info)->settingsRead.set(ok);
+        c.manualUpdate();require(c.manualRefresh&&c.haManualTicket()==0,"Settings read has no provider or quiet-UI ticket");
+        snapshot(a,support,sensor);
+        require(settingsRead.get()&&a.actionBanner==null&&!c.status.getText().toString().contains("Новых данных нет"),"Settings gets its own comparison result, never the dashboard hint");
+        c.clearHaManualFeedback();
+    }
     static void run(MainActivity a){
         CloudScreen c=a.cloud;
         SharedPreferences p=a.prefs;
@@ -133,6 +189,7 @@ final class RakManualTecelDashboardProbe {
                 fields(true,old).put("quality","stale").put("last_known",true)));
             start(a,true,"older replay cannot restore a veto after newer explicit engine OFF");
             require(!shown.current(c.visibleNativeAutostart(),System.currentTimeMillis()),"same generation after revocation does not revive prior intent");
+            refreshOnly(a);
             require(c.rakCommand==null&&!c.rakLive.running(),"no dispatch and no real feed");
         }catch(Exception e){throw new AssertionError(e);}
         finally{

@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** One foreground live feed. Each renewed channel is authenticated and starts with a new snapshot. */
 final class RakDashboard implements AutoCloseable {
@@ -15,10 +16,11 @@ final class RakDashboard implements AutoCloseable {
     private volatile boolean running;
     private volatile RakApiSession session;
     private final AtomicBoolean refresh=new AtomicBoolean();
-    private final AtomicBoolean providerManual=new AtomicBoolean();
+    private final AtomicLong providerManual=new AtomicLong();
     private final long foreground;
     private final String refreshScope;
-    private HaVehicleRefresh.Wait providerWait;
+    private HaVehicleRefresh.Wait providerWait,lateProviderWait;
+    private long lateProviderUntil;
     private final HaVehicleRefresh.DeferredTecel deferredTecel=new HaVehicleRefresh.DeferredTecel();
     private HaVehicleRefresh.Status providerStatus;
     private volatile long fastUntil;
@@ -29,15 +31,15 @@ final class RakDashboard implements AutoCloseable {
         this.c=c;access=new RakApiVehicle.Access(c.a,c.selected);
         foreground=MainActivity.haRefreshForeground.ticket();
         refreshScope=VehicleProfiles.active(access.prefs)+"\n"+access.selected;
-        providerManual.set(c.rakProviderManual);
+        providerManual.set(c.haManualTicket());
     }
     void start() {
         running = true;
         new Thread(() -> { try { run(); } finally { running = false; } }, "rak-live").start();
     }
     void refresh() { refresh.set(true); }
-    void requestProviderRefresh(){providerManual.set(true);refresh();}
-    void cancelProviderRefresh(){providerManual.set(false);}
+    void requestProviderRefresh(long ticket){providerManual.set(ticket);refresh();}
+    void cancelProviderRefresh(){providerManual.set(0);}
     boolean current() { return !cancelled && access.current(); }
     boolean running() { return running && !cancelled; }
     private void check() throws IOException { if(!current())throw new IOException("RAK feed cancelled"); }
@@ -47,8 +49,11 @@ final class RakDashboard implements AutoCloseable {
         long received=System.currentTimeMillis();
         c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakSnapshot(cp,st,lo,extras,external,received,full);});
     }
-    private void finishProvider(boolean allowed,String feedback){
-        c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakProviderRefreshFinished(allowed,feedback);});
+    private void admitProvider(long ticket,HaVehicleRefresh.Status status){
+        if(ticket>0)c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakProviderRefreshAdmitted(ticket,status);});
+    }
+    private void finishProvider(long ticket,HaVehicleRefresh.Outcome outcome){
+        if(ticket>0)c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakProviderRefreshFinished(ticket,outcome);});
     }
     static Map<String,HaVehicleRefresh.Sample> observations(JSONObject state,long now,boolean currentOnly){
         Map<String,HaVehicleRefresh.Sample> readings=new HashMap<>();
@@ -67,18 +72,32 @@ final class RakDashboard implements AutoCloseable {
     }
     /** Called only after a primary snapshot was offered to the UI; no extra polling cadence. */
     private boolean refreshProviderAfterSnapshot(RakApiSession s,JSONObject caps,JSONObject state,boolean stateAllowed)throws Exception{
-        boolean manual=providerManual.getAndSet(false);
+        long manual=providerManual.getAndSet(0);
         boolean canRead=stateAllowed&&RakApiVehicle.permitted(caps,"vehicle.read");
         boolean supported=canRead&&RakApiVehicle.available(caps,"vehicle_refresh_available");
         boolean bound=current()&&MainActivity.haRefreshForeground.current(foreground);
         if(!bound)return false;
         long wall=System.currentTimeMillis(),mono=SystemClock.elapsedRealtime();
+        if(lateProviderWait!=null){
+            if(!supported||mono>=lateProviderUntil||manual>0)lateProviderWait=null;
+            else if(lateProviderWait.observe(observations(state,wall,true))){
+                finishProvider(lateProviderWait.manual,HaVehicleRefresh.Outcome.OBSERVED);
+                lateProviderWait=null;
+            }
+        }
         if(providerWait!=null){
-            if(manual)providerWait.joinManual();
+            if(manual>0){providerWait.joinManual(manual);if(supported)admitProvider(manual,providerStatus);}
             boolean expired=providerWait.expired(mono);
-            boolean observed=!expired&&supported&&providerWait.observe(observations(state,wall,true));
+            boolean observed=supported&&providerWait.observe(observations(state,wall,true));
             if(observed||expired||!supported||providerWait.pollLimitReached()){
-                if(providerWait.manual)finishProvider(canRead,observed?null:providerStatus.noObservation());
+                HaVehicleRefresh.Outcome outcome=!canRead?HaVehicleRefresh.Outcome.NO_READ:
+                        !supported?HaVehicleRefresh.Outcome.UNAVAILABLE:
+                        observed?HaVehicleRefresh.Outcome.OBSERVED:providerStatus.missing();
+                finishProvider(providerWait.manual,outcome);
+                if(providerWait.manual>0&&outcome.inline()){
+                    lateProviderWait=providerWait;
+                    lateProviderUntil=mono+HaVehicleRefresh.ManualFeedback.SHOW_MS;
+                }
                 providerWait=null;providerStatus=null;
             }
             return false;
@@ -86,18 +105,18 @@ final class RakDashboard implements AutoCloseable {
         boolean cold=MainActivity.haRefreshForeground.claimCold(foreground,refreshScope,supported,bound);
         boolean nativeTecel=supported&&RakApiVehicle.available(caps,"tecel_session_independent");
         boolean fresh=nativeTecel&&HaVehicleLinkSnapshot.read(caps,state,wall).coreAt>0;
-        boolean deferredRetry=deferredTecel.retry(mono,nativeTecel,fresh,manual);
-        if(!manual&&!cold&&!deferredRetry)return false;
-        if(!supported){if(manual)finishProvider(stateAllowed,null);return false;} // legacy HA snapshot only
+        boolean deferredRetry=deferredTecel.retry(mono,nativeTecel,fresh,manual>0);
+        if(manual==0&&!cold&&!deferredRetry)return false;
+        if(!supported){finishProvider(manual,canRead?HaVehicleRefresh.Outcome.LEGACY:HaVehicleRefresh.Outcome.NO_READ);return false;}
         check();if(!MainActivity.haRefreshForeground.current(foreground))return false;
         providerStatus=s.refreshVehicle();
-        if(cold&&!manual&&nativeTecel&&!fresh&&providerStatus==HaVehicleRefresh.Status.DEFERRED)
+        if(cold&&manual==0&&nativeTecel&&!fresh&&providerStatus==HaVehicleRefresh.Status.DEFERRED)
             deferredTecel.deferred(SystemClock.elapsedRealtime());
-        if(providerStatus.observes())providerWait=new HaVehicleRefresh.Wait(observations(state,wall,false),wall,mono,manual);
-        else{
-            if(manual)finishProvider(true,providerStatus==HaVehicleRefresh.Status.DEFERRED?
-                    "Поставщик пока ограничивает обновление · показаны последние данные":
-                    "Запрос новых данных недоступен · показаны последние данные");
+        if(providerStatus.observes()){
+            providerWait=new HaVehicleRefresh.Wait(observations(state,wall,false),wall,mono,manual);
+            admitProvider(manual,providerStatus);
+        }else{
+            finishProvider(manual,providerStatus.missing());
             providerStatus=null;
         }
         return true;

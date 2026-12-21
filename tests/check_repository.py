@@ -482,7 +482,10 @@ elif is_autostart_stable:
                 assert "Verify the exact reviewed Android product bytes" in autostart_stable_workflow
                 assert "Package exact unsigned release and inventory" in autostart_stable_workflow
                 assert "gh release create" not in autostart_stable_workflow and "contents: write" not in autostart_stable_workflow
-                assert f"branches: ['{feature}']" in autostart_stable_workflow
+                checks_only_refs = f"['{feature}']"
+                if is_manual_tecel_stable:
+                    checks_only_refs = f"['{feature}', 'fix/ha-manual-refresh-inline-20261221']"
+                assert f"branches: {checks_only_refs}" in autostart_stable_workflow
                 for name, script in (("native-fold","test_fold_layout_ci.sh"),("native-rail","test_short_navigation_ci.sh"),("native-mechanics","test_android_mechanics_evidence.sh fixed")):
                     body=autostart_stable_workflow.split("\n  "+name+":\n",1)[1]
                     body=re.split(r"\n  [a-z][a-z-]+:\n",body,maxsplit=1)[0]
