@@ -71,7 +71,9 @@ final class RakManualTecelDashboardProbe {
             snapshot(a,legacy,new JSONObject());
             start(a,false,"old Gateway without telemetry cannot invent Start");
 
-            JSONObject legacyOff=new JSONObject().put("engine_running",fields(false,now))
+            // The previous Gateway uses fresh RPM to establish physical OFF.
+            // Keep the independent engine_running field unobserved before its older blocked sample.
+            JSONObject legacyOff=new JSONObject().put("rpm",fields(0,now))
                 .put("remote_start_phase",fields("off",now)).put("remote_start_session",fields(false,now))
                 .put("remote_start_readiness",fields("ready",now)).put("connection",fields(true,now));
             JSONObject legacyGranted=caps(true).put("commands_available",true)
@@ -127,6 +129,9 @@ final class RakManualTecelDashboardProbe {
             snapshot(a,manualCaps(true),new JSONObject().put("remote_start_readiness",
                 fields("ready",System.currentTimeMillis())));
             start(a,true,"newer explicit ready clears its own veto");
+            snapshot(a,manualCaps(true),new JSONObject().put("engine_running",
+                fields(true,old).put("quality","stale").put("last_known",true)));
+            start(a,true,"older replay cannot restore a veto after newer explicit engine OFF");
             require(!shown.current(c.visibleNativeAutostart(),System.currentTimeMillis()),"same generation after revocation does not revive prior intent");
             require(c.rakCommand==null&&!c.rakLive.running(),"no dispatch and no real feed");
         }catch(Exception e){throw new AssertionError(e);}

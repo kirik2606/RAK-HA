@@ -657,6 +657,18 @@ public final class RakApiProbe extends Instrumentation {
                     }
                 }
             }
+            if(failure instanceof AssertionError){
+                Throwable nested=failure;
+                manualUi: for(int depth=0;nested!=null&&depth<4;depth++,nested=nested.getCause()){
+                    for(StackTraceElement frame:nested.getStackTrace()){
+                        if(RakManualTecelDashboardProbe.class.getName().equals(frame.getClassName())
+                                && !"require".equals(frame.getMethodName()) && !"start".equals(frame.getMethodName())){
+                            failureCode+="_MANUAL_UI_L"+frame.getLineNumber();
+                            break manualUi;
+                        }
+                    }
+                }
+            }
             RakConnectionLog.Diagnostic diagnostic=RakConnectionLog.diagnostic(failure);
             if(diagnostic!=null)failureCode+="_"+diagnostic.stage.name()+"_"+diagnostic.error.name()+"_HTTP"+diagnostic.http;
             if(failure instanceof RakApiProfiles.AddressFailure){
