@@ -38,18 +38,17 @@ final class TecelManualStart {
  private static int flag(Object v,Object deny,Object clear){return deny.equals(v)?1:clear.equals(v)?0:-1;}
  private static int number(Object v){return v instanceof Number||v instanceof String&&((String)v).matches("[0-9]{1,8}(\\.[0-9]{1,6})?")?VehicleSafety.rpm(String.valueOf(v)):-1;}
  private static int reason(Object v){
-  if(!(v instanceof String))return -1;String value=((String)v).trim();
-  if(value.isEmpty())return 0;
-  if("unknown".equalsIgnoreCase(value)||"null".equalsIgnoreCase(value)||"unavailable".equalsIgnoreCase(value)||"none".equalsIgnoreCase(value))return -1;
-  return 1;
+  // Settings/diagnostic strings are not action permissions. Recognize only the verified enum.
+  return "NotReady".equals(v)?1:"".equals(v)?0:-1;
  }
  private static int rawFact(int i,Object v){
   switch(i){
-   case 0:return "EnabledStarted".equals(v)||"EnabledStarting".equals(v)||"Disabled".equals(v)?1:"EnabledNormalStop".equals(v)?0:-1;
+   case 0:return "EnabledStarted".equals(v)||"EnabledStarting".equals(v)?1:"EnabledNormalStop".equals(v)?0:-1;
    case 1:return flag(v,Boolean.TRUE,Boolean.FALSE);
    case 2:case 6:return number(v);
-   case 3:return "EngineStarted".equals(v)||"EngineOn".equals(v)?1:"EngineOffNoKey".equals(v)||"EngineOff".equals(v)?0:-1;
-   case 4:case 7:return Boolean.FALSE.equals(v)||"Off".equals(v)?1:Boolean.TRUE.equals(v)||"On".equals(v)?0:-1;
+   case 3:return "EngineStarted".equals(v)?1:"EngineOffNoKey".equals(v)||"EngineOff".equals(v)?0:-1;
+   case 7:return flag(v,Boolean.FALSE,Boolean.TRUE);
+   case 4:return Boolean.FALSE.equals(v)||"Off".equals(v)?1:Boolean.TRUE.equals(v)||"On".equals(v)?0:-1;
    case 5:return "Open".equals(v)?1:"Closed".equals(v)||"Close".equals(v)?0:-1;
    case 8:return reason(v);
    default:return -1;
@@ -80,6 +79,7 @@ final class TecelManualStart {
    switch(i){
     case 0:fact="starting".equals(value)||"on".equals(value)?1:"off".equals(value)?0:-1;break;
     case 2:case 6:fact=number(value);break;
+    case 3:fact=-1;break; // HA ignition alone never establishes physical engine operation.
     case 4:fact=flag(value,"blocked","ready");break;
     case 7:fact=flag(value,Boolean.FALSE,Boolean.TRUE);break;
     case 8:fact=reason(value);break;

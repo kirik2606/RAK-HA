@@ -22,6 +22,9 @@ final class TecelHumanStartChecks {
   s.direct(1,new JSONObject().put("connection_state","ConnectFailed").put("connected",true).put("autolaunch",JSONObject.NULL)
       .put("autolaunch_ready","unknown").put("rpm","not a number").put("hood",JSONObject.NULL),W,false);
   ok(s.choice(1,true,false)==rendered,"missing/malformed/partial/vehicle link failure alone is not a veto");
+  s.direct(1,new JSONObject().put("autolaunch_not_ready_code","new_unknown_enum").put("ignition_switch","EngineOn")
+      .put("program_neutral","Off").put("autolaunch","Disabled"),W+1,true);
+  ok(!s.blocked(),"ignition-only and unsupported provider enums aren't explicit start denials");
   for(Object[] test:new Object[][]{{"rpm",750,0},{"rpm","902","0"},{"engine_running",true,false},
       {"ignition_switch","EngineStarted","EngineOffNoKey"},{"hood","Open","Closed"},{"speed",25,0},
       {"program_neutral",false,true},{"autolaunch_ready","Off","On"},{"autolaunch_not_ready_code","NotReady",""},
