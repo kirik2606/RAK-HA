@@ -1,0 +1,313 @@
+name: Stage exact production-signed RAK HA 5.4.15 (not a release)
+# An explicit, owner-authorized push of the reviewed direct child to this unused
+# staging ref is the manual activation. Never push this patch on preparation.
+# A new workflow_dispatch file cannot be dispatched absent registration on main.
+on:
+  push:
+    branches: ['staging/5.4.15-exact-signed-artifact']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rak-5.4.15-exact-production-staging
+  cancel-in-progress: false
+
+env:
+  # Review all six pins together on any successor, never derive them from a ref or dispatch input.
+  CANDIDATE_SHA: '1b3f666e894db0e814d69b5f62b7cacf982a1a66'
+  CANDIDATE_TREE: 'ce363aebac3c9204b5158454d46c40305220bbbd'
+  CANDIDATE_BRANCH: 'fix/tecel-manual-start-request-20261221'
+  CANDIDATE_RUN: '50761549758'
+  CANDIDATE_WORKFLOW: '462229507'
+  CANDIDATE_ATTEMPT: '2'
+  STAGING_BRANCH: 'staging/5.4.15-exact-signed-artifact'
+  BASELINE_SHA: '25e4778cf8f6ae17cf08150e62c9f725f1697c72'
+  BASELINE_APK_SHA256: 'c6d41b27da27a955930da79fdb2e5a2ebfb463b6fc7397ed2dadfa9786a4788e'
+  EXPECTED_SIGNER: '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef'
+
+jobs:
+  verify-review:
+    if: >-
+      github.repository == 'kirik2606/RAK-HA' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/staging/5.4.15-exact-signed-artifact' &&
+      github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm reviewed workflow-only direct child and successful evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git log -1 --format=%P)" = "$CANDIDATE_SHA"
+          test "$(git rev-parse HEAD^^{tree})" = "$CANDIDATE_TREE"
+          diff -u <(printf '%s\n' '.github/workflows/stage-exact-android-v5415.yml' 'tests/check_exact_android_staging_v5415.py') \
+            <(git diff --name-only HEAD^ HEAD)
+          python3 tests/check_exact_android_staging_v5415.py
+
+  exact-signed-upgrade:
+    needs: verify-review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - name: Verify the exact clean product and download the actual untouched public baseline
+        run: |
+          set -euo pipefail
+          test "$(git -C product rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C product rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+          test -z "$(git -C product status --porcelain --untracked-files=all)"
+          jq -e --arg baseline "$BASELINE_SHA" '
+            .releases["5.4.14"].apk_revision==$baseline and
+            (.releases["5.4.15"] | .version_code==155 and .channel=="stable" and .previous_apk=="5.4.14"
+              and .stable_integration=={"version":"2.0.12","revision":"fa4e0c8305a3b344c302753fe6942665beae9eac"}
+              and any(.rak_car[]; .version=="2.0.9" and .revision=="b2564b6db9db27ebd58b0ca6320597f817478064"))
+          ' product/COMPATIBILITY.json >/dev/null
+          curl --retry 3 --fail --location --silent --show-error \
+            https://github.com/kirik2606/RAK-HA/releases/download/v5.4.14/RAK-HA-v5.4.14.apk \
+            --output "$RUNNER_TEMP/rak-previous.apk"
+          printf '%s  %s\n' "$BASELINE_APK_SHA256" "$RUNNER_TEMP/rak-previous.apk" | sha256sum --check
+          if [[ ! -d "$ANDROID_HOME/platforms/android-37.0" || ! -d "$ANDROID_HOME/build-tools/36.0.0" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
+          fi
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$RUNNER_TEMP/rak-previous.apk" > "$RUNNER_TEMP/prior-badging.txt"
+          grep -Eq "^package: name='ru\.rak\.ha' versionCode='154' versionName='5\.4\.14'( |$)" "$RUNNER_TEMP/prior-badging.txt"
+          "$tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/rak-previous.apk" > "$RUNNER_TEMP/prior-apksigner.txt"
+          test "$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' "$RUNNER_TEMP/prior-apksigner.txt")" = "$EXPECTED_SIGNER"
+      - name: Generate the distribution configuration (never use the fixture APK)
+        working-directory: product
+        env:
+          ZONT_CLIENT_EMAIL: ${{ secrets.ZONT_CLIENT_EMAIL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 tests/generate_provider_config.py app/src/release/assets/rak_provider_config.json
+      - name: Build unsigned production APK and unsigned instrumentation from the exact source
+        working-directory: product
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          trap 'rm -f app/src/release/assets/rak_provider_config.json' EXIT
+          bash tests/gradle_ci.sh :app:lintRelease :app:assembleRelease
+          bash tests/gradle_ci.sh -PrakUpgradeTest=true :app:assembleReleaseAndroidTest
+          original=app/build/outputs/apk/release/app-release-unsigned.apk
+          mapfile -t probes < <(find app/build/outputs/apk/androidTest/release -name '*.apk' -type f)
+          test "${#probes[@]}" -eq 1
+          cp "$original" "$RUNNER_TEMP/rak-product-unsigned.apk"
+          cp "${probes[0]}" "$RUNNER_TEMP/rak-probe-unsigned.apk"
+          mkdir "$RUNNER_TEMP/stage-only"
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md "$RUNNER_TEMP/stage-only/RAK-HA-v5.4.15-licenses.md"
+          cp app/build/reports/rak/sbom.json "$RUNNER_TEMP/stage-only/RAK-HA-v5.4.15-sbom.json"
+          python3 - <<'PY'
+          import json, os, re, zipfile
+          from pathlib import Path
+          p = Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(p / "rak-product-unsigned.apk") as apk:
+              source = os.environ["CANDIDATE_SHA"].encode()
+              assert source in apk.read("META-INF/version-control-info.textproto")
+              payload = apk.read("assets/rak_provider_config.json")
+              assert payload == Path("app/src/release/assets/rak_provider_config.json").read_bytes()
+              values = json.loads(payload)
+              assert list(values) == ["ZONT_CLIENT_EMAIL"]
+              identity = values["ZONT_CLIENT_EMAIL"]
+              assert isinstance(identity, str) and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", identity)
+              assert identity != "dev@example.invalid" and not identity.lower().endswith((".invalid", ".example", ".test"))
+              notices = p / "stage-only/RAK-HA-v5.4.15-licenses.md"
+              assert apk.read("assets/DEPENDENCY_NOTICES.md") == notices.read_bytes()
+              assert b"REVIEW REQUIRED" not in notices.read_bytes()
+              for f in ("DISCLAIMER.md", "PRIVACY.md", "SECURITY.md"):
+                  assert apk.read("assets/"+f) == Path(f).read_bytes()
+          sbom = json.loads((p / "stage-only/RAK-HA-v5.4.15-sbom.json").read_bytes())
+          assert sbom["bomFormat"] == "CycloneDX" and sbom["components"]
+          assert sbom["metadata"]["component"]["version"] == "5.4.15"
+          print("PASS: exact candidate source and distribution configuration present, values withheld")
+          PY
+      - name: Recheck all mutable guards immediately before staging with the existing signer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tests/check_exact_android_staging_v5415.py
+      - name: Sign release APK and probe once on this trusted runner
+        env:
+          SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          command -v keytool >/dev/null
+          ks="$(mktemp "$RUNNER_TEMP/rak-stage.XXXXXXXX.p12")"
+          trap 'rm -f "$ks" "$RUNNER_TEMP/rak-aligned.apk"; unset SIGNING_PW' EXIT
+          test -n "$SIGNING_SECRET" && [[ "$SIGNING_SECRET" == *:* ]]
+          export SIGNING_PW="${SIGNING_SECRET%%:*}"
+          printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
+          unset SIGNING_SECRET
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          sign() {
+            "$tools/zipalign" -f -p 4 "$1" "$RUNNER_TEMP/rak-aligned.apk"
+            "$tools/apksigner" sign --v4-signing-enabled false --ks "$ks" --ks-type PKCS12 \
+              --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out "$2" "$RUNNER_TEMP/rak-aligned.apk"
+          }
+          sign "$RUNNER_TEMP/rak-product-unsigned.apk" "$RUNNER_TEMP/rak-candidate.apk"
+          sign "$RUNNER_TEMP/rak-probe-unsigned.apk" "$RUNNER_TEMP/rak-probe.apk"
+          unset SIGNING_PW
+          for kind in previous candidate probe; do
+            "$tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/rak-$kind.apk" > "$RUNNER_TEMP/$kind-certs.txt"
+            test "$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' "$RUNNER_TEMP/$kind-certs.txt")" = "$EXPECTED_SIGNER"
+          done
+          "$tools/aapt" dump badging "$RUNNER_TEMP/rak-candidate.apk" > "$RUNNER_TEMP/candidate-badging.txt"
+          grep -Eq "^package: name='ru\.rak\.ha' versionCode='155' versionName='5\.4\.15'( |$)" "$RUNNER_TEMP/candidate-badging.txt"
+          (cd "$RUNNER_TEMP"; sha256sum rak-previous.apk rak-candidate.apk rak-probe.apk > signed-upgrade-inputs.sha256)
+      - name: Keep build and signer payload identical and prepare isolated emulator
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          folder = Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(folder/"rak-product-unsigned.apk") as before, zipfile.ZipFile(folder/"rak-candidate.apk") as after:
+              base, signed = set(before.namelist()), set(after.namelist())
+              assert len(base) == len(before.namelist()) and len(signed) == len(after.namelist())
+              assert after.testzip() is None and base <= signed
+              assert signed-base == {"META-INF/MANIFEST.MF", "META-INF/PRIZRAK.SF", "META-INF/PRIZRAK.RSA"}
+              assert all(before.read(n) == after.read(n) for n in base)
+          PY
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare API29 system image
+        working-directory: product
+        run: bash tests/prepare_android_emulator.sh 29 default
+      - name: Signed in-place upgrade of untouched v5.4.14 on API29
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          working-directory: product
+          api-level: 29
+          target: default
+          arch: x86_64
+          disable-animations: true
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash -o pipefail -c 'cd "$RUNNER_TEMP" && sha256sum --check signed-upgrade-inputs.sha256'
+            bash tests/check_emulator_ready.sh 29
+            bash -o pipefail -c 'RAK_PREVIOUS_VERSION=5.4.14 RAK_DISPOSABLE_SIGNER=0 bash tests/test_signed_upgrade.sh | tee "$RUNNER_TEMP/api29-upgrade.txt"'
+            grep -q '^INSTRUMENTATION_RESULT: legacy_verifier=PASS' "$RUNNER_TEMP/api29-upgrade.txt"
+      - name: Prepare API37 system image
+        working-directory: product
+        run: bash tests/prepare_android_emulator.sh 37.0 google_apis
+      - name: Signed in-place upgrade of untouched v5.4.14 on API37
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          working-directory: product
+          api-level: '37.0'
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash -o pipefail -c 'cd "$RUNNER_TEMP" && sha256sum --check signed-upgrade-inputs.sha256'
+            bash tests/check_emulator_ready.sh 37.0
+            bash -o pipefail -c 'RAK_PREVIOUS_VERSION=5.4.14 RAK_DISPOSABLE_SIGNER=0 bash tests/test_signed_upgrade.sh | tee "$RUNNER_TEMP/api37-upgrade.txt"'
+            grep -q '^INSTRUMENTATION_RESULT: legacy_verifier=PASS' "$RUNNER_TEMP/api37-upgrade.txt"
+      - name: Verify the tested signed bytes again and stage final files only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/stage-only"
+          python3 tests/check_exact_android_staging_v5415.py --write-android-evidence "$out/android-ci-job-evidence.json"
+          (cd "$RUNNER_TEMP"; sha256sum --check signed-upgrade-inputs.sha256)
+          cp "$RUNNER_TEMP/rak-candidate.apk" "$out/RAK-HA-v5.4.15.apk"
+          cmp "$out/RAK-HA-v5.4.15.apk" "$RUNNER_TEMP/rak-candidate.apk"
+          (cd "$out"; sha256sum RAK-HA-v5.4.15.apk RAK-HA-v5.4.15-licenses.md RAK-HA-v5.4.15-sbom.json > RAK-HA-v5.4.15-SHA256SUMS)
+          cp "$RUNNER_TEMP/candidate-badging.txt" "$out/aapt.txt"
+          cp "$RUNNER_TEMP/candidate-certs.txt" "$out/apksigner.txt"
+          python3 - <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+          import json, os
+          e = os.environ
+          p = Path(e["RUNNER_TEMP"])
+          out = p / "stage-only"
+          tested = (p / "signed-upgrade-inputs.sha256").read_text().splitlines()
+          tested = dict((line.split()[1], line.split()[0]) for line in tested)
+          apk = sha256((out/"RAK-HA-v5.4.15.apk").read_bytes()).hexdigest()
+          assert tested["rak-candidate.apk"] == apk
+          proofs = {}
+          for label in ("api29", "api37"):
+              log = (p/(label+"-upgrade.txt")).read_text()
+              assert log.count("INSTRUMENTATION_RESULT: probe=PASS") == 3
+              assert log.count("INSTRUMENTATION_RESULT: legacy_verifier=PASS") == 1
+              proofs[label] = {"tested_apk_sha256": apk, "production_updater_verified": True,
+                               "migration_probe_passes": 3}
+          evidence = (out/"android-ci-job-evidence.json").read_bytes()
+          ci = json.loads(evidence)
+          assert ci["run"] == int(e["CANDIDATE_RUN"]) and ci["final_attempt"] == int(e["CANDIDATE_ATTEMPT"])
+          assert ci["source"] == e["CANDIDATE_SHA"] and ci["workflow_id"] == int(e["CANDIDATE_WORKFLOW"])
+          assert len(ci["jobs"]) == 42 and len(ci["replacements"]) == 1
+          (out/"staging-receipt.json").write_text(json.dumps({
+              "repository": e["GITHUB_REPOSITORY"], "staging_commit": e["GITHUB_SHA"],
+              "staging_run": int(e["GITHUB_RUN_ID"]), "source_commit": e["CANDIDATE_SHA"],
+              "source_tree": e["CANDIDATE_TREE"], "reviewed_run": int(e["CANDIDATE_RUN"]),
+              "reviewed_attempt": int(e["CANDIDATE_ATTEMPT"]), "apk_sha256": apk,
+              "android_ci_job_evidence_sha256": sha256(evidence).hexdigest(),
+              "android_ci_replacements": ci["replacements"], "android_ci_carried_verified": 41,
+              "previous_apk_sha256": e["BASELINE_APK_SHA256"], "signer_sha256": e["EXPECTED_SIGNER"],
+              "version": "5.4.15", "version_code": 155, "upgrade": proofs
+          }, indent=2, sort_keys=True)+"\n")
+          PY
+          (cd "$out"; sha256sum RAK-HA-v5.4.15.apk RAK-HA-v5.4.15-licenses.md RAK-HA-v5.4.15-sbom.json \
+            RAK-HA-v5.4.15-SHA256SUMS android-ci-job-evidence.json staging-receipt.json aapt.txt apksigner.txt > STAGING-SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: stage
+        with:
+          name: rak-android-5.4.15-signed-staging-${{ github.run_id }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stage-only/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Record final artifact ID and digest for review, not promotion
+        env:
+          ARTIFACT_ID: ${{ steps.stage.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.stage.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          printf 'Signed staging only: artifact %s, archive SHA-256 %s\n' "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/stage-only/staging-receipt.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove non-distributable instrumentation files
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/rak-probe.apk" "$RUNNER_TEMP/rak-probe-unsigned.apk" "$RUNNER_TEMP/rak-product-unsigned.apk" \
+            "$RUNNER_TEMP/rak-candidate.apk" "$RUNNER_TEMP/rak-previous.apk" "$RUNNER_TEMP/api29-upgrade.txt" "$RUNNER_TEMP/api37-upgrade.txt" \
+            product/app/src/release/assets/rak_provider_config.json
