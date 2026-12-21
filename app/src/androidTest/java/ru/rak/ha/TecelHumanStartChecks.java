@@ -61,6 +61,18 @@ final class TecelHumanStartChecks {
   ok(!cycle.newCycle(frame("autolaunch","EnabledNormalStop",W+20).put("rpm",0),W+20,W),"OFF by itself cannot rearm uncertain request");
   ok(!cycle.newCycle(frame("autolaunch","EnabledStarted",W+30).put("rpm",800),W+30,W),"positive ON is not by itself a retry grant");
   ok(cycle.newCycle(frame("autolaunch","EnabledNormalStop",W+40).put("rpm",0),W+40,W),"subsequent stamped stopped cycle may clear exact bound receipt");
+  TecelManualStart phaseOnly=new TecelManualStart("");
+  ok(!phaseOnly.newCycle(frame("autolaunch","EnabledStarted",W+11),W+11,W), "phase marker is no dispatch");
+  ok(phaseOnly.newCycle(frame("autolaunch","EnabledNormalStop",W+22),W+22,W),
+      "later provider-stamped completed remote cycle does not require the unrelated physical engine to be returned again");
+  TecelManualStart replay=new TecelManualStart("");
+  ok(!replay.newCycle(frame("autolaunch","EnabledStarted",W+11),W+11,W,false)
+      &&!replay.newCycle(frame("autolaunch","EnabledNormalStop",W+22).put("rpm",0),W+22,W,true),
+      "Watch snapshot ON cannot seed an uncertain-attempt cycle");
+  TecelManualStart physicalCycle=new TecelManualStart("");
+  ok(!physicalCycle.newCycle(frame("engine_running",true,W+11),W+11,W)
+      &&physicalCycle.newCycle(frame("autolaunch","EnabledNormalStop",W+22).put("rpm",0),W+22,W),
+      "genuine separately stamped physical cycle plus explicit inactive phase qualifies");
   TecelRetainedStart receipt=new TecelRetainedStart();
   ok(receipt.reserveHuman(W,t->true)&&!receipt.reserveHuman(W+100,t->true)&&receipt.ordinary(AutostartState.START)==AutostartState.NONE,
       "persist before I/O, no blind repeat from same/different control");

@@ -13,7 +13,7 @@ final class TecelManualStart {
  private int blocks,generation=-1;
  private boolean corrupt;
  private Object choice=new Object();
- private long cycle;
+ private long cycle,physicalCycle,completedPhase;
  TecelManualStart(String saved){
   if(saved==null||saved.isEmpty())return;
   try{
@@ -25,10 +25,10 @@ final class TecelManualStart {
  }
  String saved(){StringBuilder s=new StringBuilder().append(blocks);for(long at:seen)s.append(',').append(at);return corrupt?"invalid":s.toString();}
  boolean blocked(){return corrupt||blocks!=0;}
- void session(int next){if(next==generation)return;generation=next;newWatch();cycle=0;}
+ void session(int next){if(next==generation)return;generation=next;newWatch();cycle=physicalCycle=completedPhase=0;}
  void newWatch(){choice=new Object();}
  Object choice(int session,boolean authorized,boolean pending){session(session);return authorized&&!pending&&!blocked()?choice:null;}
- void consumed(){choice=new Object();cycle=0;}
+ void consumed(){choice=new Object();cycle=physicalCycle=completedPhase=0;}
  static boolean authoritativeRow(JSONObject row,long id){
   if(row==null||id<=0)return false;Object device=row.opt("device_id");JSONObject rights=row.optJSONObject("permissions");
   return (device instanceof Integer||device instanceof Long)&&((Number)device).longValue()==id
@@ -90,15 +90,23 @@ final class TecelManualStart {
   }
  }
  /** A timeout/ACK cannot lift a receipt. A stamped actual post-attempt ON and later stopped observation can. */
- boolean newCycle(JSONObject frame,long wall,long spent){
-  if(spent<=0){cycle=0;return false;}
+ boolean newCycle(JSONObject frame,long wall,long spent){return newCycle(frame,wall,spent,true);}
+ boolean newCycle(JSONObject frame,long wall,long spent,boolean ordinaryStream){
+  if(spent<=0){cycle=physicalCycle=completedPhase=0;return false;}
+  if(!ordinaryStream)return false; // Neither a Watch snapshot nor its ACK is a qualifying post-send cycle.
   long at=VehicleSafety.observedMillis(TecelModel.value(frame,"last_device_exchange_time"));
-  if(at<=spent||at>wall||at<=cycle||!AutostartState.recent(at,wall,AutostartState.SAMPLE_MS))return false;
+  if(at<=spent||at>wall||!AutostartState.recent(at,wall,AutostartState.SAMPLE_MS))return false;
   Object phase=TecelModel.raw(frame,"autolaunch");int rpm=number(TecelModel.raw(frame,"rpm"));
-  Object physical=TecelModel.raw(frame,"engine_running");
-  int ign=rawFact(3,TecelModel.raw(frame,"ignition_switch"));
-  if("EnabledStarted".equals(phase)&&rpm!=0&&!Boolean.FALSE.equals(physical)&&ign!=0){cycle=at;return false;}
-  if(cycle!=0&&"EnabledNormalStop".equals(phase)&&!blocked()&&(rpm==0||Boolean.FALSE.equals(physical)||ign==0)){cycle=0;return true;}
+  Object physical=TecelModel.raw(frame,"engine_running");int ign=rawFact(3,TecelModel.raw(frame,"ignition_switch"));
+  boolean stopped=rpm==0||Boolean.FALSE.equals(physical)||ign==0;
+  boolean running=rpm>0||Boolean.TRUE.equals(physical)||ign==1;
+  if(running&&stopped)return false;
+  if("EnabledStarted".equals(phase)&&!stopped&&at>cycle)cycle=at;
+  if(running&&at>physicalCycle)physicalCycle=at;
+  if("EnabledNormalStop".equals(phase)&&!running&&at>cycle&&cycle>spent)completedPhase=at;
+  boolean remoteComplete=completedPhase>cycle&&cycle>spent&&(completedPhase==at||at>completedPhase&&stopped);
+  boolean physicalComplete="EnabledNormalStop".equals(phase)&&stopped&&physicalCycle>spent&&at>physicalCycle;
+  if(!blocked()&&(remoteComplete||physicalComplete)){cycle=physicalCycle=completedPhase=0;return true;}
   return false;
  }
 }

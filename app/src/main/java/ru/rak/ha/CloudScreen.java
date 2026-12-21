@@ -535,9 +535,13 @@ final class CloudScreen {
      TecelManualStart manual=manualInterlocks(false);
      String was=manual.saved();manual.direct(session,patch,wall,tecel.ordinaryManualStream(now));saveManualInterlocks(false,manual,was);
      String key=retainedStartKey(device);long human=retainedStartAttempts().getLong("manual:"+key,0);
-     if(human>0&&human==previous&&manual.newCycle(patch,wall,human))clearHumanReceipt(device,proof,human);
+     boolean humanPending=human>0&&human==previous;
+     if(humanPending&&manual.newCycle(patch,wall,human,tecel.ordinaryManualStream(now)))clearHumanReceipt(device,proof,human);
      proof.observe(session,patch,wall,now,tecel.splitTelemetryAllowed(now));
-     if(previous>0&&proof.pendingAttempt()==0)retainedStartAttempts().edit().remove(retainedStartKey(device)).apply();
+     if(previous>0&&proof.pendingAttempt()==0){
+      if(!humanPending)retainedStartAttempts().edit().remove(key).apply();
+      else proof.syncAttempt(retainedStartAttempts().getLong(key,0)); // cached-proof rearm cannot bypass a manual receipt
+     }
     }
     updateTecelExtras(device,full,patch,fields,now);
     if(device.equals(selected)){last=System.currentTimeMillis();serviceOdometer();syncDisplay();checkAction();if(!directStartupPending()||patch.has("connection_state"))finishManual(true,null);}queue();

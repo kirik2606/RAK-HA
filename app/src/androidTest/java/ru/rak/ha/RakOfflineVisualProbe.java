@@ -441,6 +441,7 @@ final class RakOfflineVisualProbe {
             ui("vehicle-rpm-freshness",()->haRpmTileUsesFreshEvidence(a));
             ui("HA-vehicle-evidence-matrix",HaVehicleLinkProbe::run);
             ui("separate-HA-and-vehicle-freshness",()->haRouteMustNotMaskMissingVehicleEvidence(a));
+            ui("HA-human-only-Tecel-Start",()->RakManualTecelDashboardProbe.run(a));
             ui("additional-button-editor",()->{
                 DemoSession.engine(false);DemoSession.load(a.cloud);a.cloud.render();
                 View editor=described(a.getWindow().getDecorView(),"Настройка кнопок управления");
