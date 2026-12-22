@@ -10,9 +10,9 @@ RAK — Remote Access Key (ключ удалённого доступа). HA —
 
 ## Стабильная версия
 
-[Скачать подписанный APK 5.4.15](https://github.com/kirik2606/RAK-HA/releases/download/v5.4.15/RAK-HA-v5.4.15.apk) · [Описание выпуска и контрольная сумма](https://github.com/kirik2606/RAK-HA/releases/tag/v5.4.15)
+[Скачать подписанный APK 5.4.16](https://github.com/kirik2606/RAK-HA/releases/download/v5.4.16/RAK-HA-v5.4.16.apk) · [Описание выпуска и контрольная сумма](https://github.com/kirik2606/RAK-HA/releases/tag/v5.4.16)
 
-При подключении через Home Assistant обновляйте в таком порядке: [RAK Car Integration 2.0.9](https://github.com/kirik2606/RAK-Car-Integration/releases/tag/v2.0.9) (если это ваш автомобильный источник), затем [RAK HA Integration 2.0.12](https://github.com/kirik2606/RAK-HA-Integration/releases/tag/v2.0.12) и последним [Android 5.4.15](https://github.com/kirik2606/RAK-HA/releases/tag/v5.4.15). Для прямого подключения телефона к сигнализации интеграции Home Assistant не нужны.
+При подключении через Home Assistant обновляйте в таком порядке: [RAK Car Integration 2.0.9](https://github.com/kirik2606/RAK-Car-Integration/releases/tag/v2.0.9) (если это ваш автомобильный источник), затем [RAK HA Integration 2.0.12](https://github.com/kirik2606/RAK-HA-Integration/releases/tag/v2.0.12) и последним [Android 5.4.16](https://github.com/kirik2606/RAK-HA/releases/tag/v5.4.16). Для прямого подключения телефона к сигнализации интеграции Home Assistant не нужны.
 
 С версии 5.4.0 доступны: единый мастер добавления автомобиля, выбор источника Home Assistant, Tecel, Pandora, StarLine, ZONT или «Только SMS», отдельные настройки и безопасная замена подключения без потери рабочего профиля. SMS можно добавить к онлайн-профилю; номер выбирается из контактов без общего разрешения READ_CONTACTS. Виджеты следуют активному автомобилю или закрепляются за выбранным профилем. Справка доступна по значку ⓘ в форме подключения. Все прямые подключения экспериментальны. См. [заметки выпуска 5.4.0](docs/RELEASE_5.4.0.md).
 Поддерживаемые способы подключения зависят от источника и модели сигнализации; SMS остаётся самостоятельным резервным способом.
@@ -35,7 +35,7 @@ Android 10+ (API 29). Для Android 6–9 последняя совместим
 
 ## Совместимость с Home Assistant
 
-Для стабильных Android 5.2.4 и 5.3.0 проверенная версия шлюза — [RAK HA Integration 2.0.1](https://github.com/kirik2606/RAK-HA-Integration/releases/tag/v2.0.1). Для Android 5.4.15 используйте текущий комплект выше. [Историческая таблица совместимости для 5.4.14](https://github.com/kirik2606/RAK-HA/blob/v5.4.14/COMPATIBILITY.json).
+Для стабильных Android 5.2.4 и 5.3.0 проверенная версия шлюза — [RAK HA Integration 2.0.1](https://github.com/kirik2606/RAK-HA-Integration/releases/tag/v2.0.1). Для Android 5.4.16 используйте текущий комплект выше. [Историческая таблица совместимости для 5.4.14](https://github.com/kirik2606/RAK-HA/blob/v5.4.14/COMPATIBILITY.json).
 
 API 1.x и QR v1 не поддерживаются.
 
@@ -98,7 +98,7 @@ Android 10+; обязательные проверки API29/35/36/37. Суще�
 
 ## Установка и первый запуск
 
-1. Для Android 10 и новее скачайте [подписанный APK 5.4.15](https://github.com/kirik2606/RAK-HA/releases/download/v5.4.15/RAK-HA-v5.4.15.apk). Для Android 6–9 см. раздел о совместимости выше.
+1. Для Android 10 и новее скачайте [подписанный APK 5.4.16](https://github.com/kirik2606/RAK-HA/releases/download/v5.4.16/RAK-HA-v5.4.16.apk). Для Android 6–9 см. раздел о совместимости выше.
 2. Установите APK. При необходимости разрешите установку из выбранного источника в Android.
 3. Ознакомьтесь с условиями использования и политикой конфиденциальности, явно примите условия. При отказе управление и подключения недоступны. Затем выберите Home Assistant, Tecel напрямую или SMS. Приложение сразу откроет соответствующие настройки. Остальные способы можно настроить позднее.
 
