@@ -9,7 +9,7 @@ final class TecelModel {
   {"battery_voltage","accum_voltage","V"},{"fuel_level","fuel_level",""},{"temperature","inside_temp","°C"},{"outside_temperature","outside_temp","°C"},{"engine_temperature","engine_temp","°C"},{"speed","speed","km/h"},{"rpm","rpm","RPM"},{"odometer","route","km"},{"gsm_level","gsm_level","%"},{"sim_vendor","sim_1_vendor",""},{"sim_balance","balance.value",""},
   {"driver_seat_heating","driver_seat_heating_state",""},{"front_pass_seat_heating","front_pass_seat_heating_state",""},{"rear_left_seat_heating","rear_left_seat_heating_state",""},{"rear_right_seat_heating","rear_right_seat_heating_state",""},{"front_window_heating","front_window_heating_state",""},{"rear_window_heating","rear_window_heating_state",""},{"mirror_heating","mirror_heating_state",""},{"wheel_heating","wheel_heating_state",""}
  };
- static final String[][] BINARY={{"driver_door","driver_door"},{"front_pass_door","front_pass_door"},{"rear_left_door","rear_left_door"},{"rear_right_door","rear_right_door"},{"trunk","trunk"},{"hood","hood"},{"central_lock","central_lock"},{"connection","connection_state"},{"guard","guard"},{"alarm","alarm"},{"ignition","ignition_switch"},{"parking_brake","parking_brake"},{"gps","geo.gps_state"}};
+ static final String[][] BINARY={{"driver_door","driver_door"},{"front_pass_door","front_pass_door"},{"rear_left_door","rear_left_door"},{"rear_right_door","rear_right_door"},{"trunk","trunk"},{"hood","hood"},{"central_lock","central_lock"},{"connection","connection_state"},{"guard","guard"},{"alarm","alarm"},{"ignition","ignition_switch"},{"engine_running","ignition_switch"},{"parking_brake","parking_brake"},{"gps","geo.gps_state"}};
  static final Set<String> MERGE_OBJECTS=new HashSet<>(Arrays.asList("geo","geo_ext","balance","balance_sim2"));
  static Object raw(JSONObject data,String path){Object v=data;for(String key:path.split("\\.")){if(!(v instanceof JSONObject))return null;v=((JSONObject)v).opt(key);}return v==JSONObject.NULL?null:v;}
  /** Missing nested key is not a new observation. Explicit null/replacement of its parent is. */
@@ -31,11 +31,21 @@ final class TecelModel {
   switch(key){case "connection":return "Connected".equals(value)?"on":Arrays.asList("Disconnected","ConnectFailed","WaitingForConnect").contains(value)?"off":"unknown";
    case "guard":return VehicleSafety.guard(value);
    case "alarm":return "Off".equals(value)?"off":"on";
-   case "ignition":return "EngineOffNoKey".equals(value)||"EngineOff".equals(value)?"off":"on";
+   case "engine_running":return VehicleSafety.tecelEngine(value);
+   case "ignition":return "EngineOffNoKey".equals(value)||"EngineOff".equals(value)?"off":"EngineOn".equals(value)||"EngineStarted".equals(value)?"on":"unknown";
    case "parking_brake":return "On".equals(value)?"on":"Off".equals(value)?"off":"unknown";
    case "gps":return "Actual".equals(value)?"on":"NotActual".equals(value)||"Invalid".equals(value)?"off":"unknown";
    default:return "Open".equals(value)?"on":"Closed".equals(value)||"Close".equals(value)?"off":"unknown";
   }}
+ static boolean extendRevoked(JSONObject row){
+  if(row==null)return false;
+  JSONObject rights=row.optJSONObject("permissions");Object caps=row.opt("possible_commands");
+  if(rights!=null&&rights.has("Control")&&!Boolean.TRUE.equals(rights.opt("Control")))return true;
+  if(caps instanceof JSONArray)return !extraCapability(caps,"AutolaunchProlongate");
+  if(caps instanceof JSONObject){JSONObject x=(JSONObject)caps;
+   if(x.has("AutolaunchProlongate")||x.has("autolaunchProlongate"))return !extraCapability(x,"AutolaunchProlongate");}
+  return false;
+ }
  static boolean extraCapability(Object capabilities,String command){
   if(command.isEmpty())return false;
   if(capabilities instanceof JSONArray){JSONArray rows=(JSONArray)capabilities;boolean found=false;for(int i=0;i<rows.length();i++){Object row=rows.opt(i);if(!(row instanceof String))return false;if(command.equals(row))found=true;}return found;}
@@ -49,10 +59,47 @@ final class TecelModel {
   // Native parking search has no optional hardware flag. Explicit denials still win.
   return allowed||"ParkingSearchOn".equals(command)||"ParkingSearchOff".equals(command);
  }
+ // The retained observation may not inherit the legacy opaque-object allowance.
+ static boolean uniqueWatchedDevice(JSONArray watched,long device){
+  if(device<=0)return false;int count=0;
+  for(int i=0;i<watched.length();i++)if(watched.optLong(i,-1)==device&&++count>1)return false;
+  return count==1;
+ }
+ static boolean affirmativeStart(Object capabilities){
+  String command="AutolaunchOn";
+  if(!manualCapability(capabilities,command))return false;
+  if(capabilities instanceof JSONArray)return true;
+  if(!extraCapability(capabilities,command))return false; // Also honor a denial in the known alias.
+  Object entry=((JSONObject)capabilities).opt(command);
+  if(Boolean.TRUE.equals(entry))return true;
+  if(!(entry instanceof JSONObject))return false;
+  JSONObject row=(JSONObject)entry;
+  for(String flag:new String[]{"enabled","allowed","available","supported"})
+   if(Boolean.TRUE.equals(row.opt(flag)))return true;
+  return false;
+ }
+ // Distinct from affirmativeStart: this known schema describes settings, not an action grant.
+ // Only the ordinary, explicit user-initiated provider RPC may decide this case.
+ static boolean serverDecidedStartRow(JSONObject row,long selected){
+  if(row==null||selected<=0)return false;
+  Object exact=row.opt("device_id");
+  if(!(exact instanceof Integer||exact instanceof Long)||((Number)exact).longValue()!=selected)return false;
+  JSONObject rights=row.optJSONObject("permissions"),caps=row.optJSONObject("possible_commands");
+  return rights!=null&&Boolean.TRUE.equals(rights.opt("Control"))&&caps!=null
+      &&!caps.has("AutolaunchOn")&&!caps.has("autolaunchOn")
+      &&caps.opt("autolaunchOnSettings") instanceof Boolean&&caps.opt("autolaunchOffSettings") instanceof Boolean
+      &&manualCapability(caps,"AutolaunchOn");
+ }
  static boolean manualCapability(Object capabilities,String command){
   if(!Arrays.asList("GuardOn","GuardOff","AutolaunchOn","AutolaunchOff").contains(command))return false;
   if(capabilities instanceof JSONArray){JSONArray rows=(JSONArray)capabilities;boolean found=false;for(int i=0;i<rows.length();i++){Object row=rows.opt(i);if(!(row instanceof String))return false;if(command.equals(row))found=true;}return found;}
   if(!(capabilities instanceof JSONObject))return false;
+  if("AutolaunchOn".equals(command)){
+   Object alias=((JSONObject)capabilities).opt("autolaunchOn");
+   if(Boolean.FALSE.equals(alias))return false;
+   if(alias instanceof JSONObject)for(String key:new String[]{"enabled","allowed","available","supported"})
+      if(Boolean.FALSE.equals(((JSONObject)alias).opt(key)))return false;
+  }
   Object entry=((JSONObject)capabilities).opt(command);
   if(Boolean.FALSE.equals(entry))return false;
   if(entry instanceof JSONObject){JSONObject row=(JSONObject)entry;for(String flag:new String[]{"enabled","allowed","available","supported"})if(Boolean.FALSE.equals(row.opt(flag)))return false;}

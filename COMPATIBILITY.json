@@ -1167,7 +1167,888 @@
       "stable_integration": {
         "version": "2.0.4",
         "revision": "694c23eb0d7262e7864d2702afc0e78dc067f1c6"
+      },
+      "apk_revision": "a1cc1ee55040a2ca8c07ad7b2b036b8024488883"
+    },
+    "5.4.3": {
+      "version_code": 141,
+      "channel": "stable",
+      "integration": [
+        {
+          "version": "2.0.5",
+          "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.2",
+      "backward_compatibility": "Optional independent engine evidence; if absent, existing RPM behavior is retained. New UI timeout is ephemeral. Exact synthetic CI and signed upgrade required before publishing.",
+      "rak_car": [
+        {
+          "version": "2.0.3",
+          "revision": "c779289545a78a7a7fca258ab38df8e3b271f9c9",
+          "verification": "Published source release; no live vehicle exercised in CI."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.5",
+        "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
+      },
+      "apk_revision": "4df40da34624804803a0c1af72020b0cc13e778f"
+    },
+    "5.4.4": {
+      "version_code": 142,
+      "apk_revision": "14ee7e248bd9a3d78ba779c0f83bbbbfe451a889",
+      "channel": "stable",
+      "integration": [
+        {
+          "version": "2.0.5",
+          "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.4.3",
+      "backward_compatibility": "Android UI-only release: same HA API v2, server pins, profiles, commands and signing policy.",
+      "rak_car": [
+        {
+          "version": "2.0.3",
+          "revision": "c779289545a78a7a7fca258ab38df8e3b271f9c9",
+          "verification": "Published source release; no live vehicle exercised in CI."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.5",
+        "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
       }
+    },
+    "5.4.5-rc.1": {
+      "version_code": 143,
+      "channel": "prerelease",
+      "previous_apk": "5.4.4",
+      "integration": [
+        {
+          "version": "2.0.5",
+          "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
+        },
+        {
+          "version": "2.0.6rc1",
+          "revision": "b9291bb7da454655e86076c01289f055b205621d"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.3",
+          "revision": "c779289545a78a7a7fca258ab38df8e3b271f9c9",
+          "verification": "Published stable source; no physical vehicle in CI."
+        },
+        {
+          "version": "2.0.4-rc.1",
+          "revision": "e8112638366e263b94d090bd50e6943cc98bc688",
+          "verification": "Published review source; release gates and offline mock vehicle only."
+        }
+      ],
+      "backward_compatibility": "New HA observations are additive. Preserve the published 5.4.4 UI and upgrade profiles, PIN, commands and direct provider routes."
+    },
+    "5.4.5": {
+      "version_code": 144,
+      "channel": "stable",
+      "previous_apk": "5.4.4",
+      "integration": [
+        {
+          "version": "2.0.5",
+          "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
+        },
+        {
+          "version": "2.0.6",
+          "revision": "7e7388155f94da68c67b70fbb248db6fce2c14dd"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.3",
+          "revision": "c779289545a78a7a7fca258ab38df8e3b271f9c9",
+          "verification": "Published source; gateway backward compatibility on isolated HA."
+        },
+        {
+          "version": "2.0.4",
+          "revision": "2cad7fb356f37207adc1ff42f54e6cdf6b0aa59b",
+          "verification": "Exact stable source release; no physical vehicle exercised in CI."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.6",
+        "revision": "7e7388155f94da68c67b70fbb248db6fce2c14dd"
+      },
+      "backward_compatibility": "Additive measured telemetry. Preserves 5.4.4 UI and supports signed upgrades from published 5.4.4 and the exact 5.4.5-rc.1 review artifact.",
+      "apk_revision": "3ef1ba289161acdd6991d1ef5e37b3d328f0f592"
+    },
+    "5.4.6-rc.1": {
+      "version_code": 145,
+      "channel": "prerelease",
+      "previous_apk": "5.4.5",
+      "integration": [
+        {
+          "version": "2.0.5",
+          "revision": "6629776ea603fd1d1469a3d578d1defaaeff31f1"
+        },
+        {
+          "version": "2.0.6",
+          "revision": "7e7388155f94da68c67b70fbb248db6fce2c14dd"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.3",
+          "revision": "c779289545a78a7a7fca258ab38df8e3b271f9c9",
+          "verification": "Published source; gateway backward compatibility on isolated HA."
+        },
+        {
+          "version": "2.0.4",
+          "revision": "2cad7fb356f37207adc1ff42f54e6cdf6b0aa59b",
+          "verification": "Exact stable source release; no physical vehicle exercised in CI."
+        }
+      ],
+      "backward_compatibility": "Signed opt-in StarLine diagnostic; no provider control changes.",
+      "apk_revision": "9d3e64241a853315fe5d7c3ad32c0ef3909949b3"
+    },
+    "5.4.6": {
+      "version_code": 146,
+      "channel": "stable",
+      "previous_apk": "5.4.6-rc.1",
+      "integration": [
+        {
+          "version": "2.0.6",
+          "revision": "7e7388155f94da68c67b70fbb248db6fce2c14dd"
+        },
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.4",
+          "revision": "2cad7fb356f37207adc1ff42f54e6cdf6b0aa59b",
+          "verification": "Published previous source supported by old gateway."
+        },
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Exact candidate source; provider behavior covered by synthetic observations."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.7",
+        "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+      },
+      "backward_compatibility": "Optional typed fields via JSON API v2; older gateway retains explicit compatible actions only when evidence is sufficient. Signed upgrade from 5.4.5 and 5.4.6-rc.1.",
+      "apk_revision": "5848da6ae57de912ccb4eb9a777698e7a0d6ae1a"
+    },
+    "5.4.7": {
+      "version_code": 147,
+      "channel": "stable",
+      "previous_apk": "5.4.6",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.8",
+        "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+      },
+      "backward_compatibility": "Optional JSON API v2 phase for exact native Tecel/ZONT, with stable 2.0.7 legacy behavior. Signed upgrade from 5.4.6.",
+      "apk_revision": "2ad7d07c31fb6ad123bc05ce8742794b94d82891"
+    },
+    "5.4.8": {
+      "version_code": 148,
+      "channel": "stable",
+      "previous_apk": "5.4.7",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.8",
+        "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+      },
+      "backward_compatibility": "Android display-only: existing provider/HA protocol, commands and profiles unchanged. Both exact published Car/Gateway pairs and signed upgrade from 5.4.7 are verified.",
+      "apk_revision": "bcc99e673a8938c9cde7faf0353d55625f3e62a6"
+    },
+    "5.4.9": {
+      "version_code": 149,
+      "channel": "stable",
+      "previous_apk": "5.4.8",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.8",
+        "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+      },
+      "backward_compatibility": "Android display-only: separate HA transport and scoped vehicle freshness. Existing provider protocols, profiles, refresh pacing and commands unchanged. Both exact published Car/Gateway pairs and signed upgrade from 5.4.8 are verified.",
+      "apk_revision": "c61e4407bc0889783149df54529b46749fb465be"
+    },
+    "5.4.10": {
+      "version_code": 150,
+      "channel": "stable",
+      "previous_apk": "5.4.9",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.8",
+        "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+      },
+      "backward_compatibility": "Android-only and wire-compatible: scoped cold read retry, narrow Start presentation while permitted, and optional per-vehicle direct Tecel timer. Same exact Car/Gateway pairs; unchanged command preparation and execution.",
+      "apk_revision": "7b169287fd38c81a963e9adb569b353f96aeccea"
+    },
+    "5.4.11": {
+      "version_code": 151,
+      "channel": "stable",
+      "previous_apk": "5.4.10",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.9",
+        "revision": "171993666f8726875fd38fd8e599791e90a40337"
+      },
+      "backward_compatibility": "Native cached Tecel Start/Stop only with the explicit exact 2.0.9 offer capability; existing command path otherwise. Direct providers, widgets and Car versions are unchanged.",
+      "apk_revision": "780959d73dc4ebc02c388bcfd78584b3543fd1a6"
+    },
+    "5.4.12": {
+      "version_code": 152,
+      "channel": "stable",
+      "previous_apk": "5.4.11",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        },
+        {
+          "version": "2.0.10",
+          "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        },
+        {
+          "version": "2.0.7",
+          "revision": "410d41a2618b6f725a0e8c7732fc108dc8cadfb1",
+          "verification": "Pinned paired Car source for the Gateway 2.0.10 end-to-end protocol matrix."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.10",
+        "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+      },
+      "backward_compatibility": "Existing HTTPS v2 capabilities and commands unchanged; additional audited Gateway/Car pairing only.",
+      "apk_revision": "1f02494a341f7587a424ebe2fce0d6d70537cc6c"
+    },
+    "5.4.13": {
+      "version_code": 153,
+      "channel": "stable",
+      "previous_apk": "5.4.12",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        },
+        {
+          "version": "2.0.10",
+          "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        },
+        {
+          "version": "2.0.7",
+          "revision": "410d41a2618b6f725a0e8c7732fc108dc8cadfb1",
+          "verification": "Pinned paired Car source for the Gateway 2.0.10 end-to-end protocol matrix."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.10",
+        "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+      },
+      "backward_compatibility": "Android presentation, form recovery, and eligibility display for explicit Tecel parking actions only. Same HTTPS v2 capabilities and server pins; existing authorization, Start/Stop safety checks and command transport are unchanged.",
+      "apk_revision": "5511ade330bf9f40a7973617f2f8c1d5f8b0d77e"
+    },
+    "5.4.14": {
+      "version_code": 154,
+      "channel": "stable",
+      "previous_apk": "5.4.13",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        },
+        {
+          "version": "2.0.10",
+          "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+        },
+        {
+          "version": "2.0.11",
+          "revision": "64649504dd9752e916ddca28f3f403209c1c2acc"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        },
+        {
+          "version": "2.0.7",
+          "revision": "410d41a2618b6f725a0e8c7732fc108dc8cadfb1",
+          "verification": "Pinned paired Car source for the Gateway 2.0.10 end-to-end protocol matrix."
+        },
+        {
+          "version": "2.0.8",
+          "revision": "38ec6f9f24266bcaa590b3df373e56e5bb42d497",
+          "verification": "Exact co-versioned Car source for Gateway 2.0.11 across the Android matrix."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.11",
+        "revision": "64649504dd9752e916ddca28f3f403209c1c2acc"
+      },
+      "backward_compatibility": "The retained Tecel Start basis is additive and explicitly advertised by the Gateway; the historical v2 Gateway/Car pairs still receive their existing behavior.",
+      "apk_revision": "25e4778cf8f6ae17cf08150e62c9f725f1697c72"
+    },
+    "5.4.15": {
+      "version_code": 155,
+      "channel": "stable",
+      "previous_apk": "5.4.14",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        },
+        {
+          "version": "2.0.10",
+          "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+        },
+        {
+          "version": "2.0.11",
+          "revision": "64649504dd9752e916ddca28f3f403209c1c2acc"
+        },
+        {
+          "version": "2.0.12",
+          "revision": "fa4e0c8305a3b344c302753fe6942665beae9eac"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        },
+        {
+          "version": "2.0.7",
+          "revision": "410d41a2618b6f725a0e8c7732fc108dc8cadfb1",
+          "verification": "Pinned paired Car source for the Gateway 2.0.10 end-to-end protocol matrix."
+        },
+        {
+          "version": "2.0.8",
+          "revision": "38ec6f9f24266bcaa590b3df373e56e5bb42d497",
+          "verification": "Exact co-versioned Car source for Gateway 2.0.11 across the Android matrix."
+        },
+        {
+          "version": "2.0.9",
+          "revision": "b2564b6db9db27ebd58b0ca6320597f817478064",
+          "verification": "Exact candidate Car source for Gateway 2.0.12 in the Android matrix."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.12",
+        "revision": "fa4e0c8305a3b344c302753fe6942665beae9eac"
+      },
+      "backward_compatibility": "Additive explicit manual Tecel Start basis with Gateway 2.0.12 only. Prior v2 Gateway/Car pairs use the existing behavior; test packaging does not sign with the distribution identity.",
+      "apk_revision": "1b3f666e894db0e814d69b5f62b7cacf982a1a66"
+    },
+    "5.4.16": {
+      "version_code": 156,
+      "channel": "stable",
+      "previous_apk": "5.4.15",
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        },
+        {
+          "version": "2.0.10",
+          "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+        },
+        {
+          "version": "2.0.11",
+          "revision": "64649504dd9752e916ddca28f3f403209c1c2acc"
+        },
+        {
+          "version": "2.0.12",
+          "revision": "fa4e0c8305a3b344c302753fe6942665beae9eac"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        },
+        {
+          "version": "2.0.7",
+          "revision": "410d41a2618b6f725a0e8c7732fc108dc8cadfb1",
+          "verification": "Pinned paired Car source for the Gateway 2.0.10 end-to-end protocol matrix."
+        },
+        {
+          "version": "2.0.8",
+          "revision": "38ec6f9f24266bcaa590b3df373e56e5bb42d497",
+          "verification": "Exact co-versioned Car source for Gateway 2.0.11 across the Android matrix."
+        },
+        {
+          "version": "2.0.9",
+          "revision": "b2564b6db9db27ebd58b0ca6320597f817478064",
+          "verification": "Exact candidate Car source for Gateway 2.0.12 in the Android matrix."
+        }
+      ],
+      "stable_integration": {
+        "version": "2.0.12",
+        "revision": "fa4e0c8305a3b344c302753fe6942665beae9eac"
+      },
+      "backward_compatibility": "Android-only refresh presentation; unchanged Car and Gateway protocol and provider request budgets. Exactly reverified on Car 2.0.9/Gateway 2.0.12; prior v2 compatibility inherited from the verified identical app source and test trees.",
+      "apk_revision": "a0f196897215521df08ea58774e0dc8ee2ad86e9",
+      "runtime_verification_base": {
+        "revision": "6f1e20f8e4c0b818e548bda336a6a4a70264a246",
+        "run_id": 50891937269,
+        "attempt": 1,
+        "verified_jobs": 42,
+        "app_src_tree": "4bae4acbd73075a7cd04aec4d8f51ba50de9b4f2"
+      }
+    },
+    "5.4.17": {
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        },
+        {
+          "version": "2.0.10",
+          "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+        },
+        {
+          "version": "2.0.11",
+          "revision": "64649504dd9752e916ddca28f3f403209c1c2acc"
+        },
+        {
+          "version": "2.0.12",
+          "revision": "fa4e0c8305a3b344c302753fe6942665beae9eac"
+        },
+        {
+          "version": "2.0.13",
+          "revision": "eb46bbaa8c35e9adea39109a93acd18bf2084c84"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        },
+        {
+          "version": "2.0.7",
+          "revision": "410d41a2618b6f725a0e8c7732fc108dc8cadfb1",
+          "verification": "Pinned paired Car source for the Gateway 2.0.10 end-to-end protocol matrix."
+        },
+        {
+          "version": "2.0.8",
+          "revision": "38ec6f9f24266bcaa590b3df373e56e5bb42d497",
+          "verification": "Exact co-versioned Car source for Gateway 2.0.11 across the Android matrix."
+        },
+        {
+          "version": "2.0.9",
+          "revision": "b2564b6db9db27ebd58b0ca6320597f817478064",
+          "verification": "Exact candidate Car source for Gateway 2.0.12 in the Android matrix."
+        },
+        {
+          "version": "2.0.10",
+          "revision": "bfb95fcab4c15057c2a80ad135caf6342864458e",
+          "verification": "Same exact Car source paired with Gateway 2.0.13 in Android tests and in the real-code synthetic bridge check."
+        }
+      ],
+      "version_code": 157,
+      "channel": "stable",
+      "previous_apk": "5.4.16",
+      "stable_integration": {
+        "version": "2.0.13",
+        "revision": "eb46bbaa8c35e9adea39109a93acd18bf2084c84"
+      },
+      "backward_compatibility": "Existing Gateway/Car pairs preserve legacy behavior. Native Tecel timer and Extend use the contract of Car 2.0.10 and Gateway 2.0.13. Direct Android Tecel does not require either component.",
+      "apk_revision": "f072a9b800cbbf9412e925880edc4ebe47d79716"
+    },
+    "5.4.18": {
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        },
+        {
+          "version": "2.0.10",
+          "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+        },
+        {
+          "version": "2.0.11",
+          "revision": "64649504dd9752e916ddca28f3f403209c1c2acc"
+        },
+        {
+          "version": "2.0.12",
+          "revision": "fa4e0c8305a3b344c302753fe6942665beae9eac"
+        },
+        {
+          "version": "2.0.13",
+          "revision": "eb46bbaa8c35e9adea39109a93acd18bf2084c84"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        },
+        {
+          "version": "2.0.7",
+          "revision": "410d41a2618b6f725a0e8c7732fc108dc8cadfb1",
+          "verification": "Pinned paired Car source for the Gateway 2.0.10 end-to-end protocol matrix."
+        },
+        {
+          "version": "2.0.8",
+          "revision": "38ec6f9f24266bcaa590b3df373e56e5bb42d497",
+          "verification": "Exact co-versioned Car source for Gateway 2.0.11 across the Android matrix."
+        },
+        {
+          "version": "2.0.9",
+          "revision": "b2564b6db9db27ebd58b0ca6320597f817478064",
+          "verification": "Exact candidate Car source for Gateway 2.0.12 in the Android matrix."
+        },
+        {
+          "version": "2.0.10",
+          "revision": "bfb95fcab4c15057c2a80ad135caf6342864458e",
+          "verification": "Same exact Car source paired with Gateway 2.0.13 in Android tests and in the real-code synthetic bridge check."
+        },
+        {
+          "version": "2.0.11",
+          "revision": "4fc7568c20d33fc7d01fb0bc41507ef26b9eef41",
+          "verification": "Current Gateway 2.0.13 pair, ZONT GNSS projection and TECEL economy with unchanged timer/command semantics. Synthetic transport only."
+        }
+      ],
+      "version_code": 158,
+      "channel": "stable",
+      "previous_apk": "5.4.17",
+      "stable_integration": {
+        "version": "2.0.13",
+        "revision": "eb46bbaa8c35e9adea39109a93acd18bf2084c84"
+      },
+      "backward_compatibility": "Unchanged Gateway 2.0.13; Car 2.0.11 adds ZONT coordinates and keeps economical TECEL status monitoring. Previous integration pins remain historical/compatible. Android direct ZONT requires no Home Assistant."
     }
   }
 }

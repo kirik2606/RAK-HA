@@ -21,10 +21,13 @@ test -n "$candidate_version" && test -n "$candidate_code"
 probe() {
   local result
   stage="$1"
-  result="$(adb shell am instrument -w -e mode "$1" -e previous "${RAK_PREVIOUS_VERSION:-5.4.0}" -e previous_code "$previous_code" -e candidate_version "$candidate_version" -e candidate_code "$candidate_code" ru.rak.ha.test/ru.rak.ha.RakUpgradeProbe)"
+  result="$(adb shell am instrument -w -e mode "$1" -e disposable_signer "${RAK_DISPOSABLE_SIGNER:-0}" -e previous "${RAK_PREVIOUS_VERSION:-5.4.0}" -e previous_code "$previous_code" -e candidate_version "$candidate_version" -e candidate_code "$candidate_code" ru.rak.ha.test/ru.rak.ha.RakUpgradeProbe)"
   printf '%s\n' "$result"
   grep -q '^INSTRUMENTATION_RESULT: probe=PASS' <<< "$result"
   ! grep -q 'shortMsg=Process crashed' <<< "$result"
+  if [[ "$1" == verify && "${RAK_DISPOSABLE_SIGNER:-0}" == 1 ]]; then
+    grep -q '^INSTRUMENTATION_RESULT: legacy_verifier=disposable_signer_not_distribution' <<< "$result"
+  fi
 }
 probe seed
 adb push "$RUNNER_TEMP/rak-candidate.apk" /sdcard/Android/data/ru.rak.ha/files/rak-candidate.apk

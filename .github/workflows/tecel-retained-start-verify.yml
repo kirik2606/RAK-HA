@@ -1,0 +1,89 @@
+name: Verify coordinated Tecel manual start
+on:
+  push:
+    branches: ['feature/tecel-retained-start-verify-20261221', 'fix/tecel-split-observations-20261221', 'fix/tecel-manual-start-source-20261221']
+permissions:
+  contents: read
+jobs:
+  integrations:
+    # This pinned pair is the previous retained-start baseline, not the new split candidate.
+    if: github.ref == 'refs/heads/feature/tecel-retained-start-verify-20261221'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: kirik2606/RAK-Car-Integration
+          ref: b0b3c041fbc7a9cb3d18fdc5a2c35f4125a10aae
+          path: car
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: kirik2606/RAK-HA-Integration
+          ref: c8f28c3956c5d826f53ed73a4c984f30bff73533
+          path: gateway
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.14.2'
+      - run: |
+          set -euo pipefail
+          test "$(git -C car rev-parse HEAD)" = b0b3c041fbc7a9cb3d18fdc5a2c35f4125a10aae
+          test "$(git -C gateway rev-parse HEAD)" = c8f28c3956c5d826f53ed73a4c984f30bff73533
+          python -m pip install homeassistant==2026.12.0 websockets==16.0
+          (cd car && python -B -m unittest discover -s tests -v)
+          cd gateway
+          python -B research/release/check_wire.py
+          PYTHONPATH="$GITHUB_WORKSPACE/car:$GITHUB_WORKSPACE/gateway" python -B -m unittest research.foundation.test_bound_car_projection -v
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: true
+      - name: Validate source and compile synthetic debug packages
+        env:
+          ZONT_CLIENT_EMAIL: dev@example.invalid
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 tests/check_repository.py
+          bash tests/prepare_android_route_fixture.sh
+          python3 tests/generate_provider_config.py app/src/debug/assets/rak_provider_config.json
+          if [ ! -d "$ANDROID_HOME/platforms/android-37.0" ] || [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
+          fi
+          bash tests/gradle_ci.sh :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+          mkdir -p "$RUNNER_TEMP/rak-build/debug"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/rak-build/debug/"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/rak-build/debug/"
+      - name: Enable the isolated emulator
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          bash tests/prepare_android_emulator.sh 35 google_apis
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: bash tests/verify_tecel_retained_android.sh

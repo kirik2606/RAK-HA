@@ -14,7 +14,7 @@ import java.util.Map;
 final class WidgetTecel implements TecelClient.Listener {
  interface ReadResult { void complete(boolean ok); }
  final Context c;
- final SharedPreferences settings,cache;final String vehicleProfile;
+ final SharedPreferences settings,cache;final String vehicleProfile,vehicleProfileId;
  final String device,cipher,iv;
  final WidgetCommand.Grant grant;
  final long ticket;
@@ -37,7 +37,7 @@ final class WidgetTecel implements TecelClient.Listener {
  }};
  private WidgetTecel(Context c,WidgetCommand.Grant grant,long ticket,Runnable done,ReadResult readResult){
   this.c=c.getApplicationContext();this.grant=grant;this.ticket=ticket;this.done=done;this.readResult=readResult;
-  settings=this.c.getSharedPreferences("settings",0);vehicleProfile=VehicleProfiles.token(settings);cache=this.c.getSharedPreferences(VehicleWidgets.CACHE,0);
+  settings=this.c.getSharedPreferences("settings",0);vehicleProfile=VehicleProfiles.token(settings);vehicleProfileId=VehicleProfiles.active(settings);cache=this.c.getSharedPreferences(VehicleWidgets.CACHE,0);
   device=grant==null?settings.getString("cloud_device",""):grant.device;
   cipher=settings.getString("tecel_cipher","");iv=settings.getString("tecel_iv","");
  }
@@ -89,7 +89,11 @@ final class WidgetTecel implements TecelClient.Listener {
   SharedPreferences.Editor units=cache.edit();
   for(String[] m:TecelModel.SENSORS)if("battery_voltage".equals(m[0])||"rpm".equals(m[0])||"speed".equals(m[0])||"temperature".equals(m[0]))units.putString("unit_"+m[0],m[2]);
   units.putBoolean("tecel_session_independent",true).apply();
-  VehicleWidgets.publish(c,device,values,false,System.currentTimeMillis(),ids,criticalTimes());
+  String evidence=VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"),value("engine_running"));
+  String physical=VehicleSafety.engineState(VehicleSafety.commandValue(evidence,value(evidence)));
+  long wall=System.currentTimeMillis();
+  c.getSharedPreferences(VehicleWidgets.CACHE,0).edit().putInt("autostart_action","off".equals(physical)&&LinkStatus.observationRecent(fieldAt(evidence),SystemClock.elapsedRealtime())?AutostartState.START:AutostartState.NONE).putLong("autostart_checked",wall).apply();
+  VehicleWidgets.publish(c,device,values,false,wall,ids,criticalTimes(),physical);
  }
  @Override public void event(String id,JSONObject patch){
   if(finished||!device.equals(id))return;
@@ -103,7 +107,8 @@ final class WidgetTecel implements TecelClient.Listener {
   received=true;publish();
   String connection=value("connection");
   if(grant==null){
-   if("off".equals(connection)||"on".equals(connection)&&WidgetCommand.known(0,value("guard"))&&WidgetCommand.known(2,value("rpm")))finish(null,true);
+   String evidence=VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"),value("engine_running"));
+   if("off".equals(connection)||"on".equals(connection)&&WidgetCommand.known(0,value("guard"))&&WidgetCommand.known(2,VehicleSafety.commandValue(evidence,value(evidence))))finish(null,true);
    return;
   }
   if(attempted){checkObservation();return;}
@@ -113,18 +118,25 @@ final class WidgetTecel implements TecelClient.Listener {
  boolean acknowledged;long sentAt;
  void checkObservation(){
   if(!acknowledged||finished||!attempted)return;
-  int i=WidgetCommand.index(grant.action);String sensor=i<2?"guard":"rpm";
-  if(fieldAt(sensor)>sentAt&&WidgetCommand.target(i,value(sensor)))
+  int i=WidgetCommand.index(grant.action);String sensor=i<2?"guard":VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"),value("engine_running"));
+  if(fieldAt(sensor)>sentAt&&WidgetCommand.target(i,VehicleSafety.commandValue(sensor,value(sensor))))
    finish("Состояние получено · по данным Tecel",true);
  }
  void trySend(){
   if(finished||attempted||grant==null||client==null||!client.watchConfirmed)return;
   if(!authorized()){finish("Команда отменена до отправки",false);return;}
   int i=WidgetCommand.index(grant.action);if(i<0){finish("Команда недоступна",false);return;}
-  String key=WidgetCommand.KEYS[i];
+  String key=WidgetCommand.KEYS[i];String evidence=i<2?"guard":VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"),value("engine_running"));if(WidgetCommand.target(i,VehicleSafety.commandValue(evidence,value(evidence)))){finish("По показаниям Tecel уже в нужном состоянии",true);return;}
+  long now=SystemClock.elapsedRealtime(),at=fieldAt("engine_running"),rpmAt=fieldAt("rpm");
+  Boolean running=AutostartState.physical(LinkStatus.observationRecent(at,now)?AutostartState.flag(value("engine_running")):null,at,
+    LinkStatus.observationRecent(rpmAt,now)?value("rpm"):"",rpmAt);
+  if(i>=2&&(i!=AutostartState.START||!Boolean.FALSE.equals(running))){finish("Нет подтверждённого состояния автозапуска",false);return;}
   if(!client.confirmedCommandAvailable(device,key)){finish("Tecel не разрешает команду",false);return;}
   synchronized(WidgetCommand.lock){
    if(ticket!=WidgetCommand.generation||!authorized()){finish("Команда отменена до отправки",false);return;}
+   if(TecelStartAttempts.blocksWidgetStart(c,"tecel",vehicleProfileId,device,i)){
+    finish("Нет подтверждённого состояния автозапуска",false);return;
+   }
    sentAt=SystemClock.elapsedRealtime();long started=System.currentTimeMillis();deadline=started+20000;elapsedDeadline=sentAt+20000;
    cache.edit().putLong("command_until",deadline).putLong("command_started",started).putString("command_action",grant.action)
     .putString("command_device",device).putString("command_baseline",value(i<2?"guard":"rpm")).putBoolean("command_sent",true).apply();

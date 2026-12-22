@@ -13,12 +13,56 @@ assert (root / "LICENSE").read_text().strip() in notices
 assert (root / "THIRD_PARTY_NOTICES.md").read_text().split("MIT License", 1)[1].strip() in notices
 gradle = (app / "build.gradle").read_text()
 version = re.search(r"versionName '([^']+)'", gradle).group(1)
-workflow = (root / ".github/workflows/build.yml").read_text()
+legacy_workflow = (root / ".github/workflows/build.yml").read_text()
+is_telemetry_review = version == "5.4.5-rc.1"
+review_workflow = (root / ".github/workflows/telemetry-review.yml").read_text() if is_telemetry_review else ""
+is_telemetry_stable = version == "5.4.5"
+is_ui_ux_stable = version == "5.4.13"
+is_retained_tecel_stable = version == "5.4.14"
+is_inline_refresh_stable = version == "5.4.16"
+is_zont_gps_stable = version == "5.4.18"
+is_tecel_timer_stable = version in {"5.4.17", "5.4.18"}
+is_manual_tecel_stable = version in {"5.4.15", "5.4.16", "5.4.17", "5.4.18"}
+is_nonpublishing_full = is_ui_ux_stable or is_retained_tecel_stable or is_manual_tecel_stable
+is_telemetry_ux_stable = version == "5.4.12"
+is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18"}
+is_tecel_recovery_stable = version == "5.4.10"
+is_ha_vehicle_link_stable = version == "5.4.9"
+is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18"}
+is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18"}
+is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18"}
+autostart_workflow_name = ("zont-gps-verify-v5418.yml" if is_zont_gps_stable else "tecel-timer-verify-v5417.yml" if is_tecel_timer_stable else
+                          "ha-inline-verify-v5416.yml" if is_inline_refresh_stable else
+                          "tecel-manual-start-verify-v5415.yml" if is_manual_tecel_stable else
+                          "tecel-retained-stable-v5414.yml" if is_retained_tecel_stable else
+                          "ui-ux-stable-v5413.yml" if is_ui_ux_stable else
+                          "telemetry-ux-stable-v5412.yml" if is_telemetry_ux_stable else
+                          "native-cached-autostart-stable-v5411.yml" if is_native_cached_stable else
+                          "tecel-recovery-stable-v5410.yml" if is_tecel_recovery_stable else
+                          "ha-vehicle-availability-stable-v549.yml" if is_ha_vehicle_link_stable else
+                          "vehicle-dashboard-stable-v548.yml" if is_dashboard_freshness_stable else
+                          "tecel-autostart-stable.yml" if is_tecel_autostart_stable else "autostart-stable.yml")
+autostart_stable_workflow = (root / ".github/workflows" / autostart_workflow_name).read_text() if is_autostart_stable else ""
+telemetry_stable_workflow = (root / ".github/workflows/telemetry-stable.yml").read_text() if is_telemetry_stable else ""
+workflow = legacy_workflow + review_workflow + telemetry_stable_workflow + autostart_stable_workflow
+if is_telemetry_review:
+    assert "gh release create" not in review_workflow and "contents: write" not in review_workflow
+    assert "rak-signed-telemetry-review-5.4.5-rc.1" in review_workflow
+    assert "signed-upgrade, visual-smoke" in review_workflow and "refs/heads/rc/5.4.5-rc.1" in review_workflow
 # Stable release publication remains pinned to the existing stable train;
 # the separate owner-approved Tecel RC has its own immutable prerelease tag.
-assert "v5.4.2 " in workflow and "RAK-HA-v5.4.2.apk" in workflow
+assert "v5.4.4 " in workflow and "RAK-HA-v5.4.4.apk" in workflow
 assert "v" + version + " " in workflow
-assert "RAK-HA-v" + version + ".apk" in workflow
+if is_nonpublishing_full:
+    code = "158" if is_zont_gps_stable else "157" if is_tecel_timer_stable else "156" if is_inline_refresh_stable else "155" if is_manual_tecel_stable else "154" if is_retained_tecel_stable else "153"
+    assert "candidate.apk" in autostart_stable_workflow and f"versionCode='{code}' versionName='{version}'" in autostart_stable_workflow
+else:
+    assert "RAK-HA-v" + version + ".apk" in workflow
+# Parse the exact signed-upgrade staging block; a duplicated shell fragment must fail even without Gradle.
+import subprocess
+staging=workflow.split("- name: Package signed-upgrade inputs only when required",1)[1].split("        run: |\n",1)[1].split("\n      - ",1)[0]
+assert 'python3 tests/ci_upgrade_plan.py stage' in staging and 'sha256sum probe-unsigned.apk source-sha previous-*.apk previous-*.sha256' in staging
+subprocess.run(["bash","-n"],input=staging,text=True,check=True)
 assert "com.microsoft.signalr:signalr:11.0.1" in gradle
 tecel = (java / "TecelClient.java").read_text()
 assert "HubConnectionBuilder.create(HUB)" in tecel
@@ -100,7 +144,11 @@ assert "ACTION_CANCEL" in hold and "ACTION_POINTER_DOWN" in hold and "getScaledT
 assert "HERO_COUNT=6" in cloud and "CAR_DEFAULTS" in cloud
 assert "metric_slot:" in cloud and 'a.demo()?"demo"' in cloud
 assert "slotEntity(key)!=null" in cloud and "По умолчанию" in cloud and "Поиск датчика" in cloud
-assert "heroCards.size()!=HERO_COUNT" in cloud and "renderCarMetrics();" in cloud
+assert "heroCards.size()!=HERO_COUNT" in cloud
+if is_nonpublishing_full:
+    assert "renderCarMetrics(nativeHa,wall);" in cloud and "currentNativeDiagramField(" in cloud
+else:
+    assert "renderCarMetrics();" in cloud
 assert "metricAt(float x,float y)" in diagram and "customMetrics(" in diagram
 assert "cancelMetricHolds();if(pausedAt" in cloud and "cancelMetricHolds();heroLayoutKey" in cloud
 assert "SmsManager" not in hold and "WidgetCommand" not in hold
@@ -193,11 +241,14 @@ assert "applyPickedSmsContact();previewSmsSender()" in main and 'TextView sender
 assert 'remove(key.apply("sms_contact_number")).remove(key.apply("sms_contact_name"))' in main
 assert 'text("Демо · Призрак' not in main and 'sender=text("Призрак"' not in main
 assert "SmsSenderName.same(n,smsDraftNumber)" in main
-# Right-side wide navigation; compact bottom navigation unchanged.
-rail = main[main.index("if(rail){LinearLayout body="):main.index("bannerHost=new FrameLayout", main.index("if(rail){LinearLayout body="))]
-assert rail.index("body.addView(contentHost") < rail.index("body.addView(nav,np)")
-assert "np.leftMargin=dp(12)" in rail and "np.rightMargin" not in rail
-assert "dp(68),-2" in rail and "shell.addView(nav,np)" in rail and "np.topMargin=dp(8)" in rail
+# Right-side navigation needs room for every tab; fallback keeps ordinary bottom placement.
+rail = (java / "NavigationPane.java").read_text()
+assert "new NavigationPane(this,contentHost,nav)" in main
+assert "height>=railHeight" in rail and "navigation.setRail(rail)" in rail
+assert rail.index("addView(content)") < rail.index("addView(navigation)")
+assert "width-navWidth-owner.dp(12)" in rail and "height-navHeight-owner.dp(8)" in rail
+assert "navigation.preferredWidth()" in rail and "navigation.preferredHeight()" in rail
+assert "width-navWidth" in rail and "(height-navHeight)/2:height-navHeight" in rail
 # Visual-only command waiting and neutral completion.
 hold_button = (java / "HoldButton.java").read_text()
 assert "SPIN_MS=1000, STRIPE_MS=1500, COMPLETION_MS=1000" in hold_button
@@ -208,13 +259,13 @@ assert "if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f)" in clo
 assert "tile.showCommandWaiting(" in cloud and "tile.showCommandCompletion(completionAt)" in cloud
 assert "pendingAction=null;if(old!=null){finishWaitingVisual(old.key)" in cloud
 assert "final Runnable actionTimeout=this::onActionTimeout;" in cloud
-timeout_body = cloud.split("void onActionTimeout(){",1)[1].split("\n",1)[0]
+timeout_body = cloud.split("void expireAction(long now){",1)[1].split("\n",1)[0]
 assert "if(rakCommand!=null)rakCommand.close();" in timeout_body
 assert "clearAction();" in timeout_body and timeout_body.index("rakCommand.close()") < timeout_body.index("clearAction()")
 assert 'if(pendingAction==null)return;' in timeout_body
-assert 'forgetCommandFeedback();clearAction();' in timeout_body
+assert 'pendingAction.deadline-now' in timeout_body and 'remaining>0' in timeout_body
 assert 'a.banner("Выполнение не подтверждено"' in timeout_body
-assert "void endAction(boolean success,String title,String detail){if(pendingAction==null)return;forgetCommandFeedback();clearAction();if(active&&a.resumed&&!a.gate.locked)a.banner(title,detail,success);}" in cloud
+assert "void endAction(boolean success,String title,String detail){if(pendingAction==null)return;" in cloud and "a.banner(title,detail,success)" in cloud
 assert "ui.postDelayed(demoWaitEnd,1400)" in cloud and "void detach(){resetWaitingVisual();" in cloud
 assert "void pause(){resetWaitingVisual();" in cloud
 # Fixed semantic status colors and direct, factual progress.
@@ -245,15 +296,25 @@ assert "geometry(hiddenContent,17)" in startup and "now-stableSince>=LAYOUT_STAB
 assert "addOnPreDrawListener(layoutObserver)" in startup and "removeOnPreDrawListener(layoutObserver)" in startup
 assert "removeCallbacks(tick);removeLayoutObserver();" in startup
 assert "if(reload)showStartup();" in cloud
+assert "now-pausedAt>=RESUME_COVER_IDLE_MS)&&!hasDisplayCache()" in cloud
+assert 'direct(p)?ready?"":"Подключение "' in cloud
+assert "Получение данных" not in cloud
 assert "showStartup();startupSeen=startup!=null&&!startup.disposed;" in cloud
 assert 'if(a.demo()||startupSeen)return;' in cloud and "RESUME_COVER_IDLE_MS=30000" in cloud
 # Last-known snapshots are display-only and do not enter command state.
 snapshot = (java / "DashboardSnapshot.java").read_text()
 assert "c.dashboardSensor(e)" in snapshot and "values.keySet().retainAll(next.keySet())" in snapshot
 assert "c.states.put" not in snapshot and "c.entities.put" not in snapshot
-assert cloud.count('if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))') == 2
+if is_autostart_stable:
+    assert 'return state.action();' in cloud and 'AutostartState autostartStatus()' in cloud
+    assert 'DirectCloudModel.autostart(v,provider,System.currentTimeMillis(),SystemClock.elapsedRealtime()).action()!=expected' in (java / "DirectCloudApi.java").read_text()
+else:
+    assert cloud.count('if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))') == 2
 assert 'dynamicCommand(commandGroup(KEYS[i]))==i&&manualClosedAction(i)' in cloud
-assert 'if(independent!=independentTecel()||!usableCommand(expected)' in cloud
+if is_native_cached_stable:
+    assert 'if(independent!=independentTecel()||!unchanged' in cloud and 'nativeIntent.current(rakNativeAutostart,' in cloud
+else:
+    assert 'if(independent!=independentTecel()||!usableCommand(expected)' in cloud
 assert 'setFixedView(content)' in (java / "HistoryScreen.java").read_text()
 assert 'new ListView(a)' in (java / "HistoryScreen.java").read_text()
 assert '"Показать ещё' not in (java / "HistoryScreen.java").read_text()
@@ -314,14 +375,17 @@ with tempfile.TemporaryDirectory() as output:
 print("RAK repository consistency checks passed")
 
 # Compile in one producer job; emulators and publication consume same-run artifacts.
-for job, end in (("build", "safety-and-lint"), ("android-api-v2", "signed-upgrade"), ("signed-upgrade", "visual-smoke"), ("visual-smoke", None)):
-    body = workflow.split("\n  " + job + ":\n", 1)[1]
-    if end:
-        body = body.split("\n  " + end + ":\n", 1)[0]
-    assert "tests/gradle_ci.sh" not in body, job
-    assert "sha256sum --check SHA256SUMS" in body, job
-    assert "source-sha" in body, job
-assert "needs: [release-needed, safety-and-lint]" in workflow
+for checked_workflow, package_job, package_end in [(legacy_workflow, "build", "safety-and-lint")] + (
+    [(review_workflow, "signed-review-artifact", "safety-and-lint")] if is_telemetry_review else []
+):
+    for job, end in ((package_job, package_end), ("android-api-v2", "signed-upgrade"), ("signed-upgrade", "visual-smoke"), ("visual-smoke", None)):
+        body = checked_workflow.split("\n  " + job + ":\n", 1)[1]
+        if end:
+            body = body.split("\n  " + end + ":\n", 1)[0]
+        assert "tests/gradle_ci.sh" not in body, job
+        assert "sha256sum --check SHA256SUMS" in body, job
+        assert "source-sha" in body, job
+    assert "needs: [release-needed, safety-and-lint]" in checked_workflow
 
 # Full release gates are mandatory; no skipped-job workaround or cross-run APK reuse.
 assert "needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]" in workflow
@@ -369,19 +433,134 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == "2.0.4"
+    assert current["stable_integration"]["version"] == ("2.0.13" if is_tecel_timer_stable else "2.0.12" if is_manual_tecel_stable else "2.0.11" if is_retained_tecel_stable else "2.0.10" if is_ui_ux_stable or is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
 for row in current["integration"]:
     assert re.fullmatch(r"[a-f0-9]{40}", row["revision"])
 expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
-actual_matrix = [(api, "2.0.4", revision) for api, revision in re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            revision: ([a-f0-9]{40})$", workflow)]
+actual_matrix = [(api, "2.0.5", revision) for api, revision in re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            revision: ([a-f0-9]{40})$", workflow)]
 candidate_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})\n            extra_candidate: true$", workflow)
-assert candidate_matrix == []
-assert "Integration 2.0.4 Stable" in workflow
+if is_telemetry_review:
+    assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix, "Telemetry review CI matrix differs from COMPATIBILITY.json"
+    assert {row["version"] for row in current["integration"]} == {"2.0.5", "2.0.6rc1"}
+    assert "RAK_SERVER_VERSION: ${{ matrix.server }}" in review_workflow
+elif is_telemetry_stable:
+    assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix, "Telemetry stable CI matrix differs from COMPATIBILITY.json"
+    assert {row["version"] for row in current["integration"]} == {"2.0.5", "2.0.6"}
+    assert {row["version"] for row in current["rak_car"]} == {"2.0.3", "2.0.4"}
+    assert "RAK_SERVER_VERSION: ${{ matrix.server }}" in telemetry_stable_workflow
+    assert "tests/stage_telemetry_review_upgrade.py" in telemetry_stable_workflow
+    assert "previous: ['5.4.4', '5.4.5-rc.1']" in telemetry_stable_workflow
+    assert "test_signed_upgrade.sh" in telemetry_stable_workflow and "signed-upgrade, visual-smoke" in telemetry_stable_workflow
+elif is_autostart_stable:
+    if is_inline_refresh_stable:
+        expected_matrix = {(api,server,revision) for api,server,revision in expected_matrix if server=="2.0.12"}
+        evidence=current["runtime_verification_base"]
+        assert evidence=={"revision":"6f1e20f8e4c0b818e548bda336a6a4a70264a246","run_id":50891937269,
+                          "attempt":1,"verified_jobs":42,"app_src_tree":"4bae4acbd73075a7cd04aec4d8f51ba50de9b4f2"}
+        assert all(str(evidence[k]) in autostart_stable_workflow for k in ("revision","run_id","app_src_tree"))
+    assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix, "Autostart CI matrix differs from COMPATIBILITY.json"
+    if is_tecel_autostart_stable:
+        expected_versions={"2.0.7", "2.0.8", "2.0.9"} if is_native_cached_stable else {"2.0.7", "2.0.8"}
+        expected_car_versions = {"2.0.5", "2.0.6"}
+        if is_nonpublishing_full or is_telemetry_ux_stable:
+            expected_versions.add("2.0.10")
+            expected_car_versions.add("2.0.7")
+        if is_retained_tecel_stable or is_manual_tecel_stable:
+            expected_versions.add("2.0.11")
+            expected_car_versions.add("2.0.8")
+        if is_manual_tecel_stable:
+            expected_versions.add("2.0.12")
+            expected_car_versions.add("2.0.9")
+        if is_tecel_timer_stable:
+            expected_versions.add("2.0.13")
+            expected_car_versions.add("2.0.10")
+            assert "tecel-cross-layer-exact:" in autostart_stable_workflow and "tecel-next-product-contracts:" in autostart_stable_workflow
+        if is_zont_gps_stable:
+            expected_car_versions.add("2.0.11")
+            assert "ZontGpsChecks.run();" in (app / "src/androidTest/java/ru/rak/ha/DirectCloudChecks.java").read_text()
+            assert "Zont.test_real_native_pair" in autostart_stable_workflow
+        assert {row["version"] for row in current["integration"]} == expected_versions
+        assert {row["version"] for row in current["rak_car"]} == expected_car_versions
+        assert "tests/stage_native_phase_fixture.py" in autostart_stable_workflow
+        assert "matrix.car_revision" in autostart_stable_workflow
+        if is_dashboard_freshness_stable:
+            prior = "5.4.17" if is_zont_gps_stable else "5.4.16" if is_tecel_timer_stable else "5.4.15" if is_inline_refresh_stable else "5.4.14" if is_manual_tecel_stable else "5.4.13" if is_retained_tecel_stable else "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
+            feature = "release/verified-zont-gps-v5418" if is_zont_gps_stable else "release/verified-tecel-timer-v5417" if is_tecel_timer_stable else "release/verified-ha-refresh-v5416" if is_inline_refresh_stable else "fix/tecel-manual-start-request-20261221" if is_manual_tecel_stable else "feature/verified-tecel-stable-v5414" if is_retained_tecel_stable else "feature/verified-android-inset-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
+            assert f"previous: ['{prior}']" in autostart_stable_workflow and current["previous_apk"] == prior
+            assert f"git/ref/heads/{feature}" in autostart_stable_workflow
+            if not is_nonpublishing_full:
+                assert f"git/ref/heads/rc/{version}" in autostart_stable_workflow
+            if is_ha_vehicle_link_stable or is_tecel_recovery_stable or is_native_cached_stable:
+                assert "HaVehicleLinkChecks" in autostart_stable_workflow
+            if is_tecel_recovery_stable:
+                assert all(x in autostart_stable_workflow for x in ("TecelRecoveryChecks", "TecelDirectTimerChecks"))
+            if is_nonpublishing_full:
+                assert "Verify the exact reviewed Android product bytes" in autostart_stable_workflow
+                assert "Package exact unsigned release and inventory" in autostart_stable_workflow
+                assert "gh release create" not in autostart_stable_workflow and "contents: write" not in autostart_stable_workflow
+                checks_only_refs = f"['{feature}']"
+                if is_manual_tecel_stable and not (is_inline_refresh_stable or is_tecel_timer_stable):
+                    checks_only_refs = f"['{feature}', 'fix/ha-manual-refresh-inline-20261221']"
+                assert f"branches: {checks_only_refs}" in autostart_stable_workflow
+                for name, script in (("native-fold","test_fold_layout_ci.sh"),("native-rail","test_short_navigation_ci.sh"),("native-mechanics","test_android_mechanics_evidence.sh fixed")):
+                    geometry = ((root / ".github/workflows/tecel-manual-start-verify-v5415.yml").read_text()
+                                if is_inline_refresh_stable and name != "native-fold" else autostart_stable_workflow)
+                    body=geometry.split("\n  "+name+":\n",1)[1]
+                    body=re.split(r"\n  [a-z][a-z-]+:\n",body,maxsplit=1)[0]
+                    assert script in body and "sha256sum --check SHA256SUMS" in body and "source-sha" in body
+                    assert "rak-debug-fixture-${{ github.run_id }}" in body and "tests/gradle_ci.sh" not in body
+            else:
+                assert "Resolve approved exact CI and verify immutable unsigned release archive" in autostart_stable_workflow
+                assert "filter=latest" in autostart_stable_workflow and "rak-release-unsigned-$checked" in autostart_stable_workflow
+            assert "source-sha" in autostart_stable_workflow
+            previous=compatibility["releases"][prior]
+            if is_native_cached_stable:
+                assert (current["integration"] if is_ui_ux_stable or is_inline_refresh_stable or is_zont_gps_stable else current["integration"][:-1]) == previous["integration"]
+                assert current["stable_integration"] == current["integration"][-1]
+                if is_ui_ux_stable:
+                    assert current["stable_integration"] == previous["stable_integration"]
+                    assert previous["apk_revision"] == "1f02494a341f7587a424ebe2fce0d6d70537cc6c"
+                assert "NativeCachedAutostartChecks" in autostart_stable_workflow
+                assert current["android_api"] == previous["android_api"]
+                if is_manual_tecel_stable:
+                    assert (current["rak_car"] if is_inline_refresh_stable else current["rak_car"][:-1]) == previous["rak_car"]
+                    assert previous["apk_revision"] == ("f072a9b800cbbf9412e925880edc4ebe47d79716" if is_zont_gps_stable else "a0f196897215521df08ea58774e0dc8ee2ad86e9" if is_tecel_timer_stable else "1b3f666e894db0e814d69b5f62b7cacf982a1a66" if is_inline_refresh_stable
+                        else "25e4778cf8f6ae17cf08150e62c9f725f1697c72")
+                    assert "PRIZRAK_SIGNING" not in autostart_stable_workflow and "secrets." not in autostart_stable_workflow
+                    assert "test_signed_upgrade.sh" in autostart_stable_workflow and "RAK_DISPOSABLE_SIGNER=1" in autostart_stable_workflow
+                elif is_retained_tecel_stable:
+                    assert current["rak_car"][:-1] == previous["rak_car"]
+                    assert previous["apk_revision"] == "5511ade330bf9f40a7973617f2f8c1d5f8b0d77e"
+                    assert all(proof in autostart_stable_workflow for proof in ("HEAD:app/src/main", "50737291248", "native-retained-contract"))
+                elif is_telemetry_ux_stable:
+                    assert current["rak_car"][:-1] == previous["rak_car"]
+                    assert previous["apk_revision"] == "780959d73dc4ebc02c388bcfd78584b3543fd1a6"
+                else:
+                    assert current["rak_car"] == previous["rak_car"]
+            else:
+                for key in ("integration", "stable_integration", "android_api", "rak_car"):
+                    assert current[key] == previous[key]
+        else:
+            assert "previous: ['5.4.6']" in autostart_stable_workflow
+            assert "git/ref/heads/feature/verified-tecel-autostart-v547" in autostart_stable_workflow
+            assert "git/ref/heads/rc/5.4.7" in autostart_stable_workflow
+    else:
+        assert {row["version"] for row in current["integration"]} == {"2.0.6", "2.0.7"}
+        assert {row["version"] for row in current["rak_car"]} == {"2.0.4", "2.0.5"}
+        assert "previous: ['5.4.5', '5.4.6-rc.1']" in autostart_stable_workflow
+        assert "git/ref/heads/feature/verified-autostart-v546" in autostart_stable_workflow
+    if not is_manual_tecel_stable:
+        assert "tests/ci_upgrade_plan.py stage" in autostart_stable_workflow
+    if not is_nonpublishing_full:
+        assert f"refs/heads/rc/{version}' && github.event_name" in autostart_stable_workflow
+else:
+    assert candidate_matrix == []
+    assert "Integration 2.0.5 Stable" in workflow
+    assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert "RAK_EXTRA_ACTION_CANDIDATE: '1'" in workflow
-assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert current["previous_apk"] in compatibility["releases"]
 if is_candidate:
     assert re.fullmatch(r"[a-f0-9]{40}", compatibility["releases"][current["previous_apk"]]["apk_revision"])
@@ -392,15 +571,25 @@ else:
     assert "tests/ci_upgrade_plan.py stage" in workflow
     assert "RAK_UPGRADE_BASELINES" in workflow
 if is_candidate:
-    assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
-    assert "v" + version + " " in workflow and "--prerelease" in workflow
     assert current["channel"] == "prerelease"
-    assert current["rak_car"][0]["version"] == "2.0.1-rc.20"
-else:
+    if is_telemetry_review:
+        assert current["previous_apk"] == "5.4.4"
+        assert {row["version"] for row in current["rak_car"]} == {"2.0.3", "2.0.4-rc.1"}
+        assert "test_signed_upgrade.sh" in review_workflow
+        assert "bash tests/run_android_api_ci.sh" in review_workflow
+        assert "telemetry_audit" in (root / "tests/run_android_api_ci.sh").read_text()
+    else:
+        assert "refs/heads/dev/5.4.2-stable-candidate" in workflow
+        assert "v" + version + " " in workflow and "--prerelease" in workflow
+        assert current["rak_car"][0]["version"] == "2.0.1-rc.20"
+elif not is_nonpublishing_full:
     assert "refs/heads/rc/" + version in workflow
 assert "https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA" in (java / "MainActivity.java").read_text()
 assert "previous-stable.apk" in workflow and "previous-current.apk" in workflow
-assert ("--prerelease" in workflow and "--latest=true" in workflow) if is_candidate else ("--latest=true" in workflow and "gh release create v" + version in workflow)
+if is_nonpublishing_full:
+    assert "gh release create" not in autostart_stable_workflow and "refs/heads/rc/" not in autostart_stable_workflow
+else:
+    assert ("--prerelease" in workflow and "--latest=true" in workflow) if is_candidate else ("--latest=true" in workflow and "gh release create v" + version in workflow)
 assert "for(JSONObject e:displayEntities())if(slotSensor(e))" in cloud and "slotAllowed(" not in cloud
 assert "slotOptionKey(e)" in cloud and "dashboardValue(e,s,m)" in cloud
 assert "github.event_name != 'pull_request'" in workflow
@@ -552,7 +741,9 @@ assert "Циклическая зависимость" in custom and "Нет ч�
 assert '"custom_sensors:"' in vehicles and '"sensor_precision:"' in vehicles
 assert "SensorPrecisionSettings" in cloud and "SensorPrecisionSettings" in widgets and "SensorPrecisionSettings" in history
 assert "SensorCalculationChecks" in workflow
-assert "sync-main-5-4-2:" in workflow and "needs: [build]" in workflow and "-F force=false" in workflow
+assert "gh release create v5.4.4 " in workflow and "--latest=true" in workflow
+assert 'git/ref/heads/rc/5.4.4' in workflow and 'test "$(gh api' in workflow
+assert "sync-main-5-4-2:" not in workflow  # historical one-off synchronization only
 
 # Tested Tecel maintainer guidance: ordinary mobile subscription and stable IDs.
 tecel_setup = (java / "TecelSetup.java").read_text()
@@ -588,18 +779,22 @@ assert "LinkStatus.sessionLabel(v)" in cloud
 
 assert "void chooseHaManual(" not in cloud and "void chooseUnknown(" not in cloud
 assert "boolean enabled=k>=0&&usableCommand(k)" in cloud
-assert "desiredAction(group,actionStale,guard,commandEngine)" in widgets
+if is_autostart_stable:
+    assert 'LinkStatus.observationRecent(p.getLong("autostart_checked",0),now)' in widgets
+    assert 'group==0?desiredAction(0,actionStale,guard,engine):actionStale?-1:commandEngine' in widgets
+else:
+    assert "desiredAction(group,actionStale,guard,commandEngine)" in widgets
 
 ha_finished=cloud.split("void rakCommandFinished(",1)[1].split("void resetSource(",1)[0]
 assert "a.notice(result)" not in ha_finished
 assert 'endAction(false,"Команда не выполнена",result)' in ha_finished
 assert "actionTimeout.run();return;" in ha_finished
-assert "forgetCommandFeedback()" in timeout_body
+assert "forgetCommandFeedback" not in cloud
 
 # RC9: one notification per ready version and one form error.
 assert "last_notified_ready_version" in updates
 assert "stopWaiting(msg,true,true);a.notice(msg)" not in external_settings
-assert "showInterruptedFeedback()" in cloud and "rememberCommandFeedback()" in cloud
+assert "showInterruptedFeedback" not in cloud and "rememberCommandFeedback" not in cloud and "command_feedback" not in cloud
 assert "Стоп означает отмену автозапуска" not in cloud
 
 # RC9: widgets share the same observed-state confirmation, no intermediate acceptance.
@@ -627,10 +822,15 @@ assert 'getBoolean(visibilityPref()+\":hide_missing\",true)' in cloud
 assert 'getBoolean(pref+\":hide_missing\",true)' in (java/"ArchivedSensorSettings.java").read_text()
 assert 'star("device/"+id+"/ctrls_library",null)' in (java/"DirectCloudApi.java").read_text()
 assert "STARLINE_CONTROL_TTL_MS" in (java/"DirectCloudApi.java").read_text()
-assert 'return known==6?"Всё закрыто":"";' in cloud and 'doorStatusSummary(open,known,doorsCached)' in cloud
+assert 'return known==6?"Всё закрыто":"";' in cloud
+if is_nonpublishing_full:
+    assert 'doorStatusSummary(open,known,!nativeHa&&doorsCached)' in cloud
+    assert "if(nativeHa&&doorOld[i])continue;" in cloud
+else:
+    assert 'doorStatusSummary(open,known,doorsCached)' in cloud
 
 # RC10 -> stable candidate UX and transport regressions.
-assert 'return known==6?"Всё закрыто":"";' in cloud and 'doorStatusSummary(open,known,doorsCached)' in cloud
+assert 'return known==6?"Всё закрыто":"";' in cloud
 assert 'extraActionsButton.setVisibility(ExtraVehicleActions.editorAvailable(this)?View.VISIBLE:View.GONE)' in cloud
 assert 'star("device/"+id+"/ctrls_library",null)' in (java/"DirectCloudApi.java").read_text()
 assert 'STARLINE_CONTROL_TTL_MS' in (java/"DirectCloudApi.java").read_text()
@@ -640,7 +840,15 @@ assert "checkRoute();ensureForegroundConnection();" in cloud
 assert "ui.hasCallbacks(retry)" in cloud
 assert "if(activeNetwork()!=null)connect();" in cloud
 external_live=(java/"ExternalCloudSession.java").read_text()
-assert "readStarted?" in external_live and "initialPandoraReads<3" in external_live
+if is_autostart_stable:
+    assert "ReadRecovery.minimumWait" in external_live and "ReadRecovery.coldDelay" in external_live and "initialPandoraReads<3" in external_live
+    assert 'ReadRecovery.savedDevice(saved,selection)' in cloud and 'device.equals(c.p.getString("external_device",""))' in external_live
+    assert 'ReadRecoveryChecks' in autostart_stable_workflow
+    dashboard=(java/"RakDashboard.java").read_text()
+    assert 'refreshProviderAfterSnapshot(s,caps,state,stateAllowed)' in dashboard and '"vehicle_refresh_available"' in dashboard
+    assert 'call("vehicle.refresh",null)' in (java/"RakApiSession.java").read_text() and 'HaVehicleRefreshChecks' in autostart_stable_workflow
+else:
+    assert "readStarted?" in external_live and "initialPandoraReads<3" in external_live
 assert "schedule(10000)" in external_live
 
 assert 'api/devices/wakeup' in (java/'DirectCloudApi.java').read_text()
@@ -649,8 +857,12 @@ assert 'external.manualRefresh()' in cloud
 
 # RC13: command reads are bounded and never repeat vehicle control.
 assert "rakLive!=null)startBurst()" in cloud
-assert "source.refreshAfterCommand(selected)" in cloud
-assert "startCommandReads();" in external_live and "commandReads>=3" in external_live
+assert "source.refreshAfterCommand(device)" in cloud and "pendingAction==awaiting" not in cloud
+if is_autostart_stable:
+    assert "startCommandReads();" in external_live and "AutostartState.acceptPostCommandRead" in external_live
+    assert "reads<3" in (java / "AutostartState.java").read_text()
+else:
+    assert "startCommandReads();" in external_live and "commandReads>=3" in external_live
 assert "cachedLocation" in (java/"RakDashboard.java").read_text()
 
 cloud_screen = (java / "CloudScreen.java").read_text()

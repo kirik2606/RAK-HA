@@ -44,6 +44,10 @@ def run(mode, **args):
         if line.startswith("INSTRUMENTATION_RESULT: ") and "=" in line:
             key, value = line[len("INSTRUMENTATION_RESULT: "):].split("=", 1)
             fields[key] = value
+    if mode == "native_phase_state":
+        evidence = fields.get("native_lab_evidence", "unavailable")
+        assert len(evidence) < 400 and all(c.isascii() and (c.isalnum() or c in " _=/-") for c in evidence)
+        print(f"Native phase lab {args['provider']}/{args['phase_stage']}: {evidence}", flush=True)
     assert response.returncode == 0 and fields.get("probe") == "PASS", (
         "Android probe failed: " + mode + " " + fields.get("probe", "no result"))
     assert "INSTRUMENTATION_CODE: -1" in response.stdout
@@ -142,13 +146,147 @@ def await_ha_ready(admin):
         time.sleep(1)
 
 
+def exercise_native_phase(admin, counts, provider):
+    from datetime import datetime, timedelta, timezone
+    import importlib.util
+    car = Path(os.environ["RAK_CAR_ROOT"]) / "custom_components" / "rak_car"
+
+    def load_model(name):
+        module_name = "rak_lab_native_" + name
+        spec = importlib.util.spec_from_file_location(module_name, car / (name + ".py"))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+        return module
+
+    tecel = None if provider == "zont" else load_model("state_model").TecelAutostartObservation()
+    zont = None if tecel else load_model("provider_model")
+    source = "rak-tecel-only" if provider == "prizrak" else "rak-zont-only"
+    object_id = source.replace("-", "_")
+    assert start(admin, "rak_car")["type"] == "create_entry"
+    source_path = f"/api/states/sensor.rak_car_{object_id}_remote_start_phase"
+    for _ in range(60):
+        try:
+            expect("GET", source_path, 200, token=admin)
+            break
+        except AssertionError:
+            time.sleep(0.5)
+    else:
+        raise AssertionError("Native fixture source did not load")
+    previous = {entry["entry_id"] for entry in loaded(admin, "rak_ha")}
+    flow = start(admin, "rak_ha")
+    choice = next(row for row in selection(flow) if row["label"] == source + " · RAK Car Integration")
+    assert submit(admin, flow, {"vehicle": choice["value"], "external_url": ""})["type"] == "create_entry"
+    deadline = time.monotonic() + 30
+    while True:
+        candidates = [entry for entry in loaded(admin, "rak_ha") if entry["entry_id"] not in previous]
+        if len(candidates) == 1:
+            break
+        assert time.monotonic() < deadline, "Native fixture gateway binding did not load"
+        time.sleep(0.5)
+    native_entry = candidates[0]["entry_id"]
+    form = menu(admin, native_entry, "pair")
+    native_qr = json.loads(next(f for f in form["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
+    paired = run("rak_car_pair", qr=encoded(native_qr))
+    assert submit(admin, form, {"code": paired["code"]}, OPTIONS)["reason"] == "pairing_complete"
+    phone = submit(admin, menu(admin, native_entry, "phones"), {"client": paired["client_id"]}, OPTIONS)
+    assert submit(admin, phone, {"permissions": ["vehicle_read"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+
+    def snapshot(stage, requested):
+        # A newly read provider sample is already a few seconds old when both clocks
+        # and transports see it. Use both actual lab clocks, not host-now (which can
+        # still be future-dated in the emulator). Keep a narrow bounded setup clock skew.
+        guest_raw = subprocess.check_output(["adb", "shell", "date", "+%s"], text=True, timeout=15).strip()
+        guest_now = datetime.fromtimestamp(int(guest_raw), tz=timezone.utc)
+        now = datetime.now(timezone.utc)
+        skew = (now - guest_now).total_seconds()
+        assert abs(skew) <= 15, f"Disposable HA/Android clock skew {skew:.1f}s"
+        print(f"Native lab {provider}/{stage} host minus emulator ~{skew:.1f}s", flush=True)
+        if stage == "future":
+            sample_at = max(now, guest_now) + timedelta(seconds=30)
+        else:
+            sample_at = min(now, guest_now) - timedelta(seconds=130 if stage == "stale" else 3)
+        stamp = sample_at.isoformat()
+        if tecel is not None:
+            raw = {"off": "EnabledNormalStop", "starting": "EnabledStarting", "on": "EnabledStarted"}[requested]
+            assert tecel.observe(raw, now, now, time.monotonic()), "Exact Car rejected a current native Tecel sample"
+            phase, session = tecel.phase, {"off": False, "on": True}.get(tecel.phase)
+            state = {"engine_running": phase == "on", "ignition_switch": "EngineOn" if phase != "off" else "EngineOff"}
+        else:
+            raw = {"off": "disabled", "starting": "enabling", "on": "enabled"}[requested]
+            # Model a 520-second offer that is never in the future of either
+            # lab clock; Android still validates an exact upstream deadline.
+            deadline_at = min(now, guest_now)
+            auto = {"available": stage != "disabled", "state": raw,
+                    "current_mode": {"engine": requested != "off"}, "until": int(deadline_at.timestamp())+520}
+            if stage == "blocked":
+                auto["configuration"] = {"engine": False}
+            state = zont.zont_state({"io": {"auto-ignition": auto, "engine-state": requested == "on",
+                                           "ignition-state": requested != "off"}}, True)
+            phase, session = state.get("remote_start_phase"), state.get("remote_start")
+        if stage == "conflict":
+            session = False  # Intentional negative cross-field injection, not a provider payload.
+        fields = [
+            ("sensor", "remote_start_phase", phase or "unknown"),
+            ("binary_sensor", "remote_start", "on" if session is True else "off" if session is False else "unknown"),
+            ("binary_sensor", "engine_running", "on" if state["engine_running"] else "off"),
+            ("binary_sensor", "ignition", "on" if state.get("ignition_switch") == "EngineOn" else "off"),
+            ("sensor", "rpm", "1200" if phase == "on" else "0"),
+        ]
+        if tecel is not None:
+            fields.append(("sensor", "remote_start_remaining_minutes", "19" if phase == "on" else "unknown"))
+        else:
+            until = state.get("remote_start_until")
+            fields.extend([
+                ("sensor", "remote_start_until", until.isoformat() if until else "unknown"),
+                ("sensor", "remote_start_readiness", state.get("remote_start_readiness", "unknown")),
+                ("sensor", "remote_start_reason", state.get("remote_start_reason", "unknown")),
+            ])
+        for domain, key, value in fields:
+            if stage == "empty_physics" and key in ("engine_running", "rpm"):
+                value = "unknown"
+            path = f"/api/states/{domain}.rak_car_{object_id}_{key}"
+            row = expect("GET", path, 200, token=admin)
+            expect("POST", path, 200, token=admin, body={
+                "state": value, "attributes": {**row["attributes"], "quality": "unverified",
+                                               "last_known": False, "field_observed_at": stamp},
+            })
+        run("native_phase_state", provider=provider, phase_stage=stage)
+
+    snapshot("off", "off")
+    if provider == "zont":
+        snapshot("blocked", "off")
+        snapshot("disabled", "off")
+    snapshot("starting", "starting")
+    snapshot("on", "on")
+    snapshot("conflict", "on")
+    snapshot("stale", "on")
+    snapshot("future", "on")
+    if provider == "prizrak":
+        # Native lab fixture may prepare this offer, but its send callback
+        # deliberately raises if any test ever executes it.
+        phone = submit(admin, menu(admin, native_entry, "phones"), {"client": paired["client_id"]}, OPTIONS)
+        assert submit(admin, phone, {"permissions": ["vehicle_read", "command_start"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+        snapshot("empty_physics", "off")
+        snapshot("recovery_offer", "off")
+        if os.environ["RAK_SERVER_VERSION"] in ("2.0.9", "2.0.10", "2.0.11", "2.0.12", "2.0.13"):
+            snapshot("native_cached_offer", "off")
+            phone = submit(admin, menu(admin, native_entry, "phones"), {"client": paired["client_id"]}, OPTIONS)
+            assert submit(admin, phone, {"permissions": ["vehicle_read", "command_stop"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+            snapshot("native_cached_stop_offer", "on")
+    assert_press_counts(counts, "native_phase_" + provider)
+
+
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server in ("2.0.4", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
-    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.4", "2.0.4rc6", "2.0.4rc7"))
+    assert server in ("2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.9", "2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
+    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.9", "2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc6", "2.0.4rc7"))
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
+    # A real installed widget before a profile exists cannot enqueue a provider read.
+    widget_id = int(run("bind_widget_fixture")["widget_id"])
+    assert widget_id > 0, "No system AppWidget ID allocated"
     # await_startup explicitly refuses an already-onboarded HA.
     await_startup()
     admin = create_owner()["access_token"]
@@ -206,6 +344,10 @@ def main():
     phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
     assert submit(admin, phone, {"permissions": permissions, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("sensor_types")
+    if os.environ.get("RAK_ZONT_WIRE_REQUIRED") == "1" and server == "2.0.13":
+        fix = os.environ.get("RAK_ZONT_WIRE_FIXTURE", "")
+        assert 0 < len(fix) < 12000 and all(c.isascii() and (c.isalnum() or c in "=+/") for c in fix)
+        run("zont_gps_bridge", fixture=fix)
     run("read", speed=0)
     run("sensor_contract", server=server)
     run("schema_mode")
@@ -225,7 +367,16 @@ def main():
     # Address checks now validate both origins. Separate the remaining suite from route admission.
     time.sleep(61)
     await_ha_ready(admin)
-    run("presentation")
+    # Re-observe the stopped engine in the isolated native legacy fixture.
+    # Earlier pairing intentionally spans admission windows; a cached 0 RPM must not enable Start.
+    from datetime import datetime, timezone
+    for fixture_path in ("/api/states/sensor.synthetic_a_rpm", "/api/states/binary_sensor.synthetic_a_connection"):
+        synthetic = expect("GET", fixture_path, 200, token=admin)
+        expect("POST", fixture_path, 200, token=admin, body={
+            "state": synthetic["state"], "attributes": {**synthetic["attributes"],
+            "synthetic_observation": datetime.now(timezone.utc).isoformat()},
+        })
+    run("presentation", widget_id=widget_id)
     assert_press_counts({}, "presentation")
     # UI probes can leave asynchronous session cleanup in progress. Drain only the
     # disposable target and wait a full gateway admission window, never retry commands.
@@ -337,14 +488,20 @@ def main():
         fixture_path = f"/api/states/{domain}.rak_car_rak_only_{key}"
         row = expect("GET", fixture_path, 200, token=admin)
         expect("POST", fixture_path, 200, token=admin, body={"state": row["state"], "attributes": {**row["attributes"], "quality": "unverified", "last_known": False, "field_observed_at": datetime.now(timezone.utc).isoformat()}})
-    run("rak_car_fresh")
+    before_refresh = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
+    run("rak_car_fresh", server=server)
+    after_refresh = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
+    if server in ("2.0.7", "2.0.8", "2.0.9", "2.0.10", "2.0.11", "2.0.12", "2.0.13"):
+        assert after_refresh == {**before_refresh, "rak-only:telemetry_refresh": before_refresh.get("rak-only:telemetry_refresh", 0) + 2}, ("expected cold + explicit provider reads, no repeat", before_refresh, after_refresh)
+    else:
+        assert after_refresh == before_refresh, "legacy Gateway received a provider refresh"
     subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
     # Simulate a long parked car and aged connection/command fields.
     for domain, key in (("sensor", "battery_voltage"), ("sensor", "future_metric"), ("sensor", "speed"), ("sensor", "rpm"), ("binary_sensor", "connection"), ("binary_sensor", "guard")):
         path = f"/api/states/{domain}.rak_car_rak_only_{key}"
         old = expect("GET", path, 200, token=admin)
         expect("POST", path, 200, token=admin, body={"state": old["state"], "attributes": {**old["attributes"], "quality": "stale", "last_known": True, "field_observed_at": (datetime.now(timezone.utc)-timedelta(hours=24)).isoformat()}})
-    run("rak_car_stale")
+    run("rak_car_stale", server=server)
     assert_press_counts(counts, "rak_car_read_only")
     if os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1":
         phone_car = submit(admin, menu(admin, entry_car, "phones"), {"client": proof_car["client_id"]}, OPTIONS)
@@ -354,6 +511,15 @@ def main():
         after_extra = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
         assert after_extra == {**before_extra, "rak-only:trunk_open": 1}
         assert_press_counts(counts, "rak_car_extra_bound_source_only")
+    if server in ("2.0.8", "2.0.9", "2.0.10", "2.0.11", "2.0.12", "2.0.13"):
+        subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
+        time.sleep(61)
+        await_ha_ready(admin)
+        exercise_native_phase(admin, counts, "prizrak")
+        # A separate admission window and pairing ensure no source/vehicle mixing.
+        time.sleep(61)
+        await_ha_ready(admin)
+        exercise_native_phase(admin, counts, "zont")
 
 
 if __name__ == "__main__":

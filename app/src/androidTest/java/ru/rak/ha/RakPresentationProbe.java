@@ -73,6 +73,19 @@ final class RakPresentationProbe {
     private static void lastKnownDirect(MainActivity a)throws Exception {
         SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p);a.cloud.pause();
         String id=java.util.UUID.randomUUID().toString();require(VehicleProfiles.swap(p,id,"Synthetic cache","tecel"),"isolated cache profile");
+        String receipt=TecelRetainedStart.privateBinding(id,"123");
+        SharedPreferences ledger=TecelStartAttempts.prefs(a);
+        require(!TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"123",AutostartState.START),"normal widget gate without a receipt is untouched");
+        try{
+            require(ledger.edit().putLong(receipt,1234).commit(),"fixture can store the unresolved restrictive receipt");
+            require(TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"123",AutostartState.START)
+                    &&!TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"123",AutostartState.STOP)
+                    &&!TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"124",AutostartState.START)
+                    &&!TecelStartAttempts.blocksWidgetStart(a,"tecel",original,"123",AutostartState.START)
+                    &&!TecelStartAttempts.blocksWidgetStart(a,"ha",id,"123",AutostartState.START),
+                    "only the same Tecel device/profile Start is denied on either widget surface");
+            require(ledger.getLong(receipt,0)==1234,"widgets must not reset or consume the receipt");
+        }finally{ledger.edit().remove(receipt).commit();}
         CloudScreen c=new CloudScreen(a);c.selected="123";c.ready=true;c.devices.put("123",c.obj("id","123","name","Synthetic"));
         c.tecelEntity("binary_sensor","123","guard");String key=c.tecelId("binary_sensor","123","guard");
         c.tecelState("binary_sensor","123","guard","on","",java.time.Instant.now().toString());c.syncDisplay();
@@ -83,7 +96,7 @@ final class RakPresentationProbe {
         c.tecelEntity("binary_sensor","123","connection");c.tecelState("binary_sensor","123","connection","on","",java.time.Instant.now().toString());
         c.tecelEntity("sensor","123","rpm");c.tecelState("sensor","123","rpm","1200","RPM",java.time.Instant.now().toString());
         for(String action:new String[]{"guard_on","guard_off","autolaunch_off"}){c.tecelEntity("button","123",action);c.tecelState("button","123",action,"unknown","",java.time.Instant.now().toString());}
-        require(c.engineCommand()==3&&c.guardCommand()==1,"commands follow displayed engine and last-known guard");
+        require(c.engineCommand()==-1&&c.guardCommand()==1,"unconfirmed autostart is never inferred from live RPM; guard remains independent");
         require(c.diagramFieldOld("sensor","rpm","1200")&&c.diagramFieldOld("binary_sensor","guard","on"),"unconfirmed cloud marks readings last-known");
         // Fixture has observed state, but no real subscription. Confirm that
         // live commands stay disabled until a simulated subscription ACK.
@@ -101,12 +114,12 @@ final class RakPresentationProbe {
         require(!c.explicitUnknownGuard("guard_off",1,-1,true),"unknown guard never sends on hold");
         c.tecelState("binary_sensor","123","connection","off","",java.time.Instant.now().toString());
         require(c.sourceReady()&&!c.metricStale()&&!c.diagramFieldOld("sensor","rpm","1200"),"closed vehicle session does not stale recent RPM");
-        require(c.engineCommand()==3&&c.guardCommand()==1,"closed session retains both displayed actions");
+        require(c.engineCommand()==-1&&c.guardCommand()==1,"closed Tecel session retains readings, not an unverified autostart action");
         require(VehicleWidgets.desiredAction(0,false,"on",1)==0
                 &&VehicleWidgets.desiredAction(0,false,"off",0)==1
-                &&VehicleWidgets.desiredAction(1,false,"on",1)==3
-                &&VehicleWidgets.desiredAction(1,false,"off",0)==2,
-                "widget actions match displayed guard and engine");
+                &&AutostartState.action(true,false,true,true,AutostartState.Readiness.LEGACY)==3
+                &&AutostartState.action(true,false,false,false,AutostartState.Readiness.LEGACY)==2,
+                "widget and dashboard preserve manual guard actions and explicit session selection");
         require(VehicleWidgets.desiredAction(0,false,"unknown",-1)==-1
                 &&VehicleWidgets.desiredAction(1,false,"unknown",-1)==-1
                 &&VehicleWidgets.desiredAction(0,true,"on",1)==-1,
@@ -156,10 +169,42 @@ final class RakPresentationProbe {
         require(CloudScreen.oldSpeed(c.obj("last_updated","2020-01-01T00:00:00Z"),System.currentTimeMillis()),"old speed is not fresh");
         require(VehicleProfiles.remove(p,id)&&original.equals(VehicleProfiles.active(p)),"restore fixture profile");require(!p.contains(customPref)&&!p.contains(precision),"calculated sensor and precision removed with profile");VehicleProfiles.clearProfileCaches(a,id);
     }
+    private static void pandoraSpeedClock(MainActivity a)throws Exception {
+        SharedPreferences p=a.prefs;String profile=java.util.UUID.randomUUID().toString();
+        require(VehicleProfiles.swap(p,profile,"Synthetic Pandora speed","pandora"),"isolated Pandora profile");
+        try {
+            CloudScreen c=new CloudScreen(a);c.selected="123";
+            String key=c.tecelId("sensor","123","speed");long now=System.currentTimeMillis()/1000;
+            PandoraStreamState stream=new PandoraStreamState(c.obj("type","alarm","id",123));
+            stream.seed(c.obj("speed",0,"state_utc",now-180),null);
+            c.externalSnapshot(stream.vehicle());
+            require(CloudScreen.oldSpeed(c.displayState(key),now*1000),"old speed sample is stale");
+            stream.seed(c.obj("cabin_temp",20,"state_utc",now),null);
+            c.externalSnapshot(stream.vehicle());
+            require(CloudScreen.oldSpeed(c.displayState(key),now*1000),"other fields do not refresh speed");
+            stream.seed(c.obj("speed",0,"state_utc",now),null);
+            c.externalSnapshot(stream.vehicle());
+            require(java.time.Instant.ofEpochSecond(now).toString().equals(c.displayState(key).getString("last_updated")),
+                    "equal speed with its own new measurement retains the new timestamp");
+        } finally {VehicleProfiles.remove(p,profile);VehicleProfiles.clearProfileCaches(a,profile);}
+    }
+
     private static Check newVehicleChoices(MainActivity a)throws Exception {
         SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p),before=VehicleProfiles.token(p),cipher=p.getString("rak_pair_cipher","");
         int count=VehicleProfiles.ids(p).size();
         a.cloud.pause();a.dismissBanner();
+        a.settings();OnlineSettings.show(a);
+        require(RakOfflineVisualProbe.clickEntry(a.root,"Изменить источник"),"replace source picker");
+        pressDialog(a,OnlineSettings.connectionLabels(new String[]{"starline"})[0]);
+        require("external_settings".equals(a.page),"replacement opens StarLine form");
+        android.widget.EditText replacementLogin=RakOfflineVisualProbe.editText(a.root,"Логин");
+        require(replacementLogin!=null,"replacement login field");replacementLogin.setText("synthetic-login");
+        require(a.handleInternalBack(),"dirty replacement asks before exit");
+        pressDialog(a,"Продолжить настройку");
+        require("external_settings".equals(a.page)&&"synthetic-login".contentEquals(replacementLogin.getText()),"continuing preserves draft text");
+        require(a.handleInternalBack(),"can leave dirty replacement");
+        pressDialog(a,"Выйти");
+        require("online_settings".equals(a.page)&&VehicleProfiles.current(p,before)&&cipher.equals(p.getString("rak_pair_cipher",""))&&"ha".equals(OnlineSettings.source(p)),"abandoned replacement preserves the existing HA pair");
         String[] providers={"pandora","starline","zont"};
         String[] names={"Pandora","StarLine","ZONT"};
         for(int i=0;i<providers.length;i++){
@@ -260,7 +305,59 @@ final class RakPresentationProbe {
         require(VehicleProfiles.ids(p).size()==count,"created profiles removed");
         };
     }
-    void run(boolean restricted)throws Exception {
+    private static final int WIDGET_HOST_ID=0x52414B;
+    static int bindWidgetFixture(Context context){
+        require(!LegalScreen.accepted(context)&&!RakApiProfiles.configured(SecureStorage.prefs(context)),"pre-bind only on clean emulator");
+        android.appwidget.AppWidgetManager manager=android.appwidget.AppWidgetManager.getInstance(context);
+        android.appwidget.AppWidgetHost host=new android.appwidget.AppWidgetHost(context,WIDGET_HOST_ID);
+        int id=host.allocateAppWidgetId();
+        android.content.ComponentName provider=new android.content.ComponentName(context,VehicleWidgets.Large.class);
+        if(!manager.bindAppWidgetIdIfAllowed(id,provider)){host.deleteAppWidgetId(id);throw new AssertionError("bind synthetic system widget");}
+        require(WidgetBinding.owns(context,id),"system owns the pre-bound widget");
+        return id;
+    }
+    /** Bound system widget -> inflated RemoteViews -> genuine PendingIntent -> cancel. No command sent. */
+    private void widgetHostCancel(MainActivity a,int id)throws Exception {
+        android.appwidget.AppWidgetManager manager=android.appwidget.AppWidgetManager.getInstance(a);
+        android.appwidget.AppWidgetHost host=new android.appwidget.AppWidgetHost(a,WIDGET_HOST_ID);
+        Instrumentation.ActivityMonitor monitor=instrumentation.addMonitor(WidgetActionActivity.class.getName(),null,false);
+        android.appwidget.AppWidgetHostView[] hosted={null};
+        try{
+            ui(()->{
+                android.content.ComponentName provider=new android.content.ComponentName(a,VehicleWidgets.Large.class);
+                android.appwidget.AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
+                require(info!=null&&provider.equals(info.provider)&&WidgetBinding.owns(a,id),"system owns bound widget");
+                require(!WidgetRead.running.get()&&!WidgetRead.queued(a),"pre-bound widget idle");
+                require(!((android.app.KeyguardManager)a.getSystemService(Context.KEYGUARD_SERVICE)).isDeviceLocked(),"disposable emulator unlocked");
+                hosted[0]=host.createView(a,id,info);
+                a.bannerHost.addView(hosted[0],new FrameLayout.LayoutParams(a.dp(260),a.dp(240)));
+                a.cloud.publishWidget();
+                hosted[0].updateAppWidget(VehicleWidgets.layout(a,id,0,260,240));
+                View guard=hosted[0].findViewById(R.id.widget_guard_action),engine=hosted[0].findViewById(R.id.widget_engine_action);
+                require(guard!=null&&engine!=null&&"Автозапуск".contentEquals(engine.getContentDescription()),"hosted action label and touch target");
+                require(engine.performClick(),"real widget PendingIntent");
+            });
+            android.app.Activity got=instrumentation.waitForMonitorWithTimeout(monitor,10000);
+            require(got instanceof WidgetActionActivity,"widget opened its actual confirmation activity");
+            WidgetActionActivity action=(WidgetActionActivity)got;
+            long waiting=SystemClock.elapsedRealtime()+8000;
+            AtomicBoolean dialogShown=new AtomicBoolean();
+            while(SystemClock.elapsedRealtime()<waiting){
+                ui(()->dialogShown.set(action.dialog!=null&&action.dialog.isShowing()));if(dialogShown.get())break;Thread.sleep(70);
+            }
+            ui(()->{
+                require(action.dialog!=null&&action.dialog.isShowing()&&!action.submitted,"widget tap is not an implicit command");
+                View decor=action.dialog.getWindow().getDecorView();
+                require(findText(decor,"Запустить двигатель?")!=null&&findButton(decor,"Подтвердить")!=null,"widget exact confirmation");
+                android.widget.Button cancel=findButton(decor,"Отмена");
+                require(cancel!=null&&cancel.performClick()&&action.isFinishing()&&!action.submitted,"widget cancel submits nothing");
+            });
+        }finally{
+            instrumentation.removeMonitor(monitor);
+            ui(()->{if(hosted[0]!=null&&hosted[0].getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)hosted[0].getParent()).removeView(hosted[0]);host.deleteAppWidgetId(id);});
+        }
+    }
+    void run(boolean restricted,int widgetId)throws Exception {
         // Pairing and legal acceptance have already been established by the synthetic harness.
         require(RakApiProfiles.configured(SecureStorage.prefs(context)),"paired");
         require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit(),"disable updates");
@@ -275,9 +372,32 @@ final class RakPresentationProbe {
                 Thread.sleep(200);
             }
             require(ready.get(),"dashboard live");
+            if(!restricted){
+                require(widgetId!=android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID,"pre-bound system widget supplied");widgetHostCancel(a,widgetId);ready.set(false);
+                long restored=SystemClock.elapsedRealtime()+30000;
+                // State marks the dashboard ready before a separate HTTPS reply restores the map.
+                // Keep the strict coordinate and permission assertions below.
+                while(SystemClock.elapsedRealtime()<restored){
+                    ui(()->ready.set(a.cloud.ready&&a.cloud.attached&&a.resumed&&"cloud".equals(a.page)&&
+                        a.cloud.connectionHelp!=null&&a.cloud.connectionHelp.getVisibility()==View.GONE&&a.cloud.mapCoordinates()!=null));
+                    if(ready.get())break;Thread.sleep(200);
+                }
+                require(ready.get(),"healthy dashboard visibly restored after widget cancel");
+            }
             ui(()->{
                 CloudScreen c=a.cloud;
                 require(c.diagram!=null&&c.actions!=null,"native dashboard");
+                require(c.connectionHelp.getVisibility()==View.GONE,"healthy connection has no repair prompt");
+                org.json.JSONObject caps=c.rakCaps;
+                try{
+                    c.rakCaps=new org.json.JSONObject();c.render();
+                    require(c.connectionHelp.getVisibility()==View.VISIBLE,"dashboard gives a recovery path without data permission");
+                    require(c.connectionHelp.performClick(),"open connection help");
+                    android.app.Dialog recovery=activeDialog(a);
+                    require(findButton(recovery.getWindow().getDecorView(),"Обновить данные")!=null,"connection help offers read-only refresh");
+                    require(findButton(recovery.getWindow().getDecorView(),"Настройки подключения")!=null,"connection help offers settings");
+                    recovery.dismiss();
+                }finally{c.rakCaps=caps;c.render();}
                 // A cached cold-start path must still attach the branded cover.
                 require(c.hasDisplayCache(),"startup cache exists");
                 c.stopStartup();c.startupSeen=false;c.startStartup();
@@ -302,7 +422,7 @@ final class RakPresentationProbe {
                 if(c.entities.containsKey(RakApiVehicle.id("serial_no"))&&!restricted){
                     c.p.edit().putBoolean(c.visibilityPref()+":hide_missing",false).commit();
                     c.renderDashboard();
-                    for(String key:RakApiVehicle.STATE){String id=RakApiVehicle.id(key);require(c.dashboardRows.containsKey(id)==SensorVisibility.defaultVisible(id),"default state row "+key);}
+                    for(String key:RakApiVehicle.STATE){String id=RakApiVehicle.id(key);require(c.dashboardRows.containsKey(id)==(c.entities.containsKey(id)&&SensorVisibility.defaultVisible(id)),"default state row "+key);}
                     for(String key:RakApiVehicle.LOCATION){String id=RakApiVehicle.id(key);require(c.dashboardRows.containsKey(id)==SensorVisibility.defaultVisible(id),"default location row "+key);}
                     require(c.dashboardRows.containsKey(RakApiVehicle.id("latitude"))&&c.dashboardRows.containsKey(RakApiVehicle.id("longitude")),"coordinates visible by default");
                     require(!c.dashboardRows.containsKey(RakApiVehicle.id("driver_seat_heating")),"comfort disabled by default");
@@ -378,9 +498,9 @@ final class RakPresentationProbe {
                             RakCommandJob job=new RakCommandJob(c,"autolaunch_on",2,manual);
                             c.rakCommand=job;c.beginAction(job.key);c.pendingAction.rakManualSession=manual;c.render();
                             require(c.pendingAction!=null&&WidgetCommand.appCommand.get(),"command waiting lock");
-                            require(VehicleProfiles.current(a.prefs,c.commandFeedback().getString("profile","")),"profile-bound command feedback");
+                            require(!a.getSharedPreferences("command_feedback",0).contains("profile"),"no persistent command feedback");
                             require(!c.usableCommand(2)&&!c.usableCommand(0),"both command groups locked");
-                            LinearLayout buttons=(LinearLayout)c.actions.getChildAt(0);
+                            LinearLayout buttons=c.primaryActionRow;
                             require(buttons.getChildCount()==2&&!buttons.getChildAt(0).isEnabled()&&!buttons.getChildAt(1).isEnabled(),"both actual buttons disabled");
                             job.baseline=baseline;job.mayHaveExecuted=true;job.status=changes?"sent":"unknown";
                             c.rakCommandFinished(job,RakApiVehicle.result(new JSONObject().put("status",job.status)));c.render();
@@ -394,22 +514,26 @@ final class RakPresentationProbe {
                                 require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"target observation success");
                                 a.dismissBanner();c.states.put(rpm,saved);
                             }else{
-                                c.actionTimeout.run();
+                                c.expireAction(c.pendingAction.deadline-1);
+                                require(c.pendingAction!=null&&a.actionBanner==null,"no premature timeout warning");
+                                c.expireAction(c.pendingAction.deadline);
                                 require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"one terminal timeout warning");
                                 Object finalBanner=a.actionBanner;c.actionTimeout.run();
                                 require(a.actionBanner==finalBanner,"no duplicate timeout warning");a.dismissBanner();
                             }
                             c.render();
                             require(c.completionGroup==0&&c.completionAt>0&&c.usableCommand(2),"completion animation and restored button");
-                            require(!c.commandFeedback().contains("profile"),"terminal outcome consumes receipt");
+                            require(!a.getSharedPreferences("command_feedback",0).contains("profile"),"no receipt after result");
                         }
                         RakCommandJob denied=new RakCommandJob(c,"autolaunch_on",2,true);
                         c.rakCommand=denied;c.beginAction(denied.key);c.pendingAction.rakManualSession=true;
                         denied.status="blocked";denied.mayHaveExecuted=true;
                         c.rakCommandFinished(denied,"Команда заблокирована сервером");
                         require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"explicit rejection ends waiting once");
-                        Object deniedBanner=a.actionBanner;c.actionTimeout.run();require(a.actionBanner==deniedBanner,"no timeout after rejection");
-                    }finally{c.states.put(rpm,saved);c.clearAction();c.forgetCommandFeedback();a.dismissBanner();}
+                        Object deniedBanner=a.actionBanner;c.actionTimeout.run();require(a.actionBanner==deniedBanner,"no timeout after rejection");a.dismissBanner();
+                        c.beginAction("autolaunch_on");long interruptedDeadline=c.pendingAction.deadline;c.clearAction();
+                        c.expireAction(interruptedDeadline+300000);require(a.actionBanner==null,"interrupted action never replays a warning on return");
+                    }finally{c.states.put(rpm,saved);c.clearAction();a.dismissBanner();}
                 }
                 // Shared spacing remains part of the current dynamic scenario UI.
                 LinearLayout spacing=a.vertical();
@@ -506,7 +630,7 @@ final class RakPresentationProbe {
                 SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);
                 require(cache.getString("cmd_autolaunch_on","").isEmpty(),"widget command cleared on downgrade");
                 require(cache.getString("speed","").isEmpty(),"widget telemetry cleared on downgrade");
-                if(!restricted){lastKnownDirect(a);finishProfileChecks.set(newVehicleChoices(a));}
+                if(!restricted){lastKnownDirect(a);pandoraSpeedClock(a);finishProfileChecks.set(newVehicleChoices(a));}
             });
             if(!restricted){
                 long waitUntil=SystemClock.elapsedRealtime()+15000;

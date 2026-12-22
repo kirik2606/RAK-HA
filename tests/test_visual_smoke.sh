@@ -50,9 +50,9 @@ probe() {
 }
 probe default
 adb shell am force-stop ru.rak.ha
-adb shell wm size 720x1280
+adb shell wm size 640x1280
 adb shell wm density 320
-adb shell settings put system font_scale 1.30
+adb shell settings put system font_scale 1.50
 probe compact-large-font light
 adb shell am force-stop ru.rak.ha
 adb shell wm size 1600x1000

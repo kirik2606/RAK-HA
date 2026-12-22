@@ -10,36 +10,82 @@ final class RakCommandJob implements AutoCloseable {
     final String key,action;
     final int expected;
     final boolean manualSession;
+    final NativeCachedAutostart nativeIntent;
     final long expires=SystemClock.elapsedRealtime()+30000;
     volatile boolean cancelled;
     private volatile RakApiSession session;
     // The pre-execute observation belongs to this authenticated channel, not to the display cache.
     String baseline="";
     boolean mayHaveExecuted;
+    long attemptedWall;
     String status="not_sent";
     RakCommandJob(CloudScreen c,String key,int expected){
         this(c,key,expected,false);
     }
     RakCommandJob(CloudScreen c,String key,int expected,boolean manualSession){
+        this(c,key,expected,manualSession,null);
+    }
+    RakCommandJob(CloudScreen c,String key,int expected,boolean manualSession,NativeCachedAutostart nativeIntent){
         this.c=c;this.key=key;this.expected=expected;this.manualSession=manualSession;action=RakApiVehicle.action(key);
+        if(nativeIntent!=null&&(!manualSession||nativeIntent.action!=expected
+            ||!("start".equals(action)&&expected==AutostartState.START||"stop".equals(action)&&expected==AutostartState.STOP)))
+            throw new IllegalArgumentException("Invalid cached autostart choice");
+        this.nativeIntent=nativeIntent;
         access=new RakApiVehicle.Access(c.a,c.selected);
+    }
+    private boolean nativeChoiceCurrent(){
+        return nativeIntent==null||nativeIntent.current(c.rakNativeAutostart,System.currentTimeMillis());
     }
     boolean valid(){return !cancelled&&access.current()&&SystemClock.elapsedRealtime()<expires&&!SecureStorage.deviceLocked(c.a);}
     void start(){new Thread(this::run,"rak-command").start();}
+    static String autostartPreflightMessage(AutostartState state,int expected,boolean allowTecelManual){
+        if(state.action(allowTecelManual)==expected)return null;
+        if(expected==AutostartState.START&&state.running==null
+            &&state.phase!=AutostartState.Phase.ON&&state.phase!=AutostartState.Phase.STARTING)
+            return "Не удалось подтвердить, что двигатель выключен";
+        return "Состояние автозапуска изменилось";
+    }
+    private void readAfterDispatch(){
+        c.ui.post(()->{if(c.rakCommand==this&&c.pendingAction!=null&&valid()&&c.rakLive!=null)c.startBurst();});
+    }
     private void run(){
         String message="Команда отменена до отправки";boolean executing=false;
         try(RakApiSession s=access.connect()){
             session=s;if(!valid())return;
             JSONObject caps=s.capabilities();
-            if(!RakApiVehicle.permittedCommand(caps,action)||!RakApiVehicle.available(caps,"vehicle_data_available")){message="Нет разрешения на команду";return;}
+            boolean retained=nativeIntent!=null&&nativeIntent.retained;
+            boolean manualTecel=nativeIntent!=null&&nativeIntent.manualTecelStart;
+            // Bind the user's exact choice to the new authenticated prepare/execute session.
+            // A reread of the vehicle or legacy capabilities cannot establish this separate authority.
+            if(manualTecel){
+                if(!"start".equals(action)||!nativeIntent.proofGeneration.equals(RakApiVehicle.manualTecelStartGeneration(caps))){
+                    message="Действие недоступно";return;
+                }
+            }else if(!(retained?nativeIntent.proofGeneration.equals(RakApiVehicle.retainedStartGeneration(caps,System.currentTimeMillis())):
+                    RakApiVehicle.permittedCommand(caps,action))
+                ||!RakApiVehicle.available(caps,"vehicle_data_available")){message="Действие недоступно";return;}
             boolean extra=RakApiVehicle.extraAction(key);
+            boolean nativeCached=nativeIntent!=null;
             JSONObject fields=null;
-            if(extra){if(!RakApiVehicle.additionalCatalog(caps,key,true)){message="Действие недоступно";return;}}
+            if(nativeCached){
+                // The exact provider-backed offer replaces projection-only revalidation.
+                // A failed or revoked opt-in must not downgrade to another method.
+                if(!nativeChoiceCurrent()||!retained&&!manualTecel&&!RakApiVehicle.nativeCachedAutostart(caps,action)){
+                    message="Текущая проверка не разрешила автозапуск";return;
+                }
+            }else if(extra){if(!RakApiVehicle.additionalCatalog(caps,key,true)){message="Действие недоступно";return;}}
             else{
             fields=RakApiVehicle.fields(s.state());
             String guard=RakApiVehicle.value("guard",fields.optJSONObject("guard"));
-            int rpm=VehicleSafety.rpm(RakApiVehicle.value("rpm",fields.optJSONObject("rpm")));
-            int actual=expected<2?("on".equals(guard)?1:"off".equals(guard)?0:-1):rpm<0?-1:rpm>0?3:2;
+            String engine=RakApiVehicle.engineField(caps,fields);
+            int rpm=VehicleSafety.rpm(RakApiVehicle.commandValue(engine,fields.optJSONObject(engine)));
+            AutostartState autostart=RakApiVehicle.autostart(fields,caps,System.currentTimeMillis());
+            int actual=expected<2?("on".equals(guard)?1:"off".equals(guard)?0:-1):expected;
+            if(expected>=2){
+                String failure=autostartPreflightMessage(autostart,expected,
+                    manualSession&&RakApiVehicle.available(caps,"tecel_session_independent")&&RakApiVehicle.explicitManualAction(caps,"start"));
+                if(failure!=null){message=failure;return;}
+            }
             String connection=RakApiVehicle.value("connection",fields.optJSONObject("connection"));
             // Explicit dialog action only; no inferred toggle, no widget or automatic retry.
             boolean eligible=manualSession?(RakApiVehicle.explicitManualAction(caps,action)&&(caps.has("manual_command_actions")||"off".equals(connection))&&(actual<0||actual==expected)):
@@ -48,14 +94,25 @@ final class RakCommandJob implements AutoCloseable {
                 message="Состояние HA изменилось · выберите действие заново";return;
             }
             }
-            if(!Boolean.TRUE.equals(s.commandCheck(action).opt("available"))){message="Сервер не разрешает команду";return;}
+            if(!nativeCached&&!Boolean.TRUE.equals(s.commandCheck(action).opt("available"))){message="Сервер не разрешает команду";return;}
+            if(!valid()||!nativeChoiceCurrent())return;
+            RakApiSession.Offer offer=manualTecel?s.prepareConfirmedManualTecelStart(action,true,nativeIntent.proofGeneration):
+                retained?s.prepareConfirmedRetainedStart(action,true,nativeIntent.proofGeneration):
+                s.prepareConfirmedCommand(action,true,nativeCached);
             if(!valid())return;
-            RakApiSession.Offer offer=s.prepareConfirmedCommand(action,true);
-            if(!valid())return;
-            if(!extra)baseline=RakApiVehicle.observed(fields.optJSONObject(expected<2?"guard":"rpm"));
+            if("autolaunch_extend".equals(key)&&!RakApiVehicle.autostartExtend(RakApiVehicle.fields(s.state()),caps,System.currentTimeMillis())){
+                message="Нет подтверждённого времени для продления";return;
+            }
+            if(!valid()||!nativeChoiceCurrent())return;
+            if(!extra&&!nativeCached)baseline=RakApiVehicle.baseline(expected<2?"guard":RakApiVehicle.engineField(caps,fields),fields);
+            // The retained observation authorizes no result. Require a later
+            // received remote-phase observation to confirm a cached-route action.
             executing=true;mayHaveExecuted=true;status="unknown";
-            // Start the read-only dashboard observation while the single command is in flight.
-            c.ui.post(()->{if(c.rakCommand==this&&c.pendingAction!=null&&valid()&&c.rakLive!=null)c.startBurst();});
+            // Existing ordinary path is unchanged. The fixed native offer
+            // schedules its read-only follow-up only after execute was attempted.
+            if(!nativeCached)readAfterDispatch();
+            attemptedWall=System.currentTimeMillis();
+            if(nativeCached)baseline=java.time.Instant.ofEpochMilli(attemptedWall).toString();
             JSONObject result=s.executeConfirmedCommand(offer,true);
             status=result.optString("status","unknown");
             message=RakApiVehicle.result(result);
@@ -64,6 +121,7 @@ final class RakCommandJob implements AutoCloseable {
             }
         }catch(Exception e){message=executing?"Результат неизвестен · не повторяйте команду":"Команда не отправлена · проверьте подключение";}
         finally{
+            if(executing&&nativeIntent!=null)readAfterDispatch();
             session=null;final String result=message;
             c.ui.post(()->c.rakCommandFinished(this,result));
         }
