@@ -28,7 +28,7 @@ RAK HA (Remote Access Key · High Availability) показывает состо�
 
 ## Помощь и документы
 
-[Сообщить об ошибке или предложить улучшение на GitHub](https://github.com/kirik2606/RAK-HA/issues). Без аккаунта можно попробовать [форму отзывов](https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA); если она не открывается, используйте GitHub Issues. Обращения из формы тоже публичны. Не публикуйте пароли, токены, QR, VIN, координаты, номера телефонов или полные файлы диагностики. О проблемах безопасности см. [SECURITY.md](SECURITY.md).
+[Сообщить об ошибке или предложить улучшение на GitHub](https://github.com/kirik2606/RAK-HA/issues). Без аккаунта можно попробовать [форму отзывов](https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA); если она не открывается, используйте GitHub Issues. Обращения из формы тоже публичны. Не публикуйте пароли, токены, QR, VIN, координаты, номера телефонов или полные файлы диагностики. О проблемах безопасности см. [SECURITY.md](SECURITY.md). Совместимость 5.4.5 в этом файле приведена для старого выпуска; для 5.4.18 используйте [матрицу версии](https://github.com/kirik2606/RAK-HA/blob/v5.4.18/COMPATIBILITY.json).
 
 [История выпусков](https://github.com/kirik2606/RAK-HA/releases) · [Матрица совместимости](COMPATIBILITY.json) · [Подробности прежних версий и сборки](README-ARCHIVE.md) · [Правила участия](CONTRIBUTING.md) · [Условия использования](DISCLAIMER.md) · [Лицензия MIT](LICENSE) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md).
 
