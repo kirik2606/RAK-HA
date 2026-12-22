@@ -23,7 +23,7 @@ RAK — Remote Access Key (ключ удалённого доступа). HA —
 
 [**Последний стабильный выпуск**](https://github.com/kirik2606/RAK-HA/releases/latest) · [История версий](CHANGELOG.md) · [Отзывы и пожелания без регистрации](https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA) · [GitHub Issues](https://github.com/kirik2606/RAK-HA/issues)
 
-Android 10+ (API 29). Для Android 6–9 последняя совместимая версия — [4.0.14](https://github.com/kirik2606/RAK-HA/releases/tag/v4.0.14); она больше не получает обновления.
+Для текущих публичных сборок требуется Android 10 (API 29) или новее.
 
 ## Обратная связь
 
@@ -37,7 +37,7 @@ Android 10+ (API 29). Для Android 6–9 последняя совместим
 
 ## Совместимость с Home Assistant
 
-Для стабильных Android 5.2.4 и 5.3.0 проверенная версия шлюза — [RAK HA Integration 2.0.1](https://github.com/kirik2606/RAK-HA-Integration/releases/tag/v2.0.1). Для Android 5.4.16 используйте текущий комплект выше. [Историческая таблица совместимости для 5.4.14](https://github.com/kirik2606/RAK-HA/blob/v5.4.14/COMPATIBILITY.json).
+Для стабильных Android 5.2.4 и 5.3.0 проверенная версия шлюза — [RAK HA Integration 2.0.1](https://github.com/kirik2606/RAK-HA-Integration/tree/v2.0.1). Для Android 5.4.16 используйте текущий комплект выше. [Историческая таблица совместимости для 5.4.14](https://github.com/kirik2606/RAK-HA/blob/v5.4.14/COMPATIBILITY.json).
 
 API 1.x и QR v1 не поддерживаются.
 
@@ -100,7 +100,7 @@ Android 10+; обязательные проверки API29/35/36/37. Суще�
 
 ## Установка и первый запуск
 
-1. Для Android 10 и новее скачайте [подписанный APK 5.4.16](https://github.com/kirik2606/RAK-HA/releases/download/v5.4.16/RAK-HA-v5.4.16.apk). Для Android 6–9 см. раздел о совместимости выше.
+1. Для Android 10 и новее скачайте [подписанный APK 5.4.16](https://github.com/kirik2606/RAK-HA/releases/download/v5.4.16/RAK-HA-v5.4.16.apk).
 2. Установите APK. При необходимости разрешите установку из выбранного источника в Android.
 3. Ознакомьтесь с условиями использования и политикой конфиденциальности, явно примите условия. При отказе управление и подключения недоступны. Затем выберите Home Assistant, Tecel напрямую или SMS. Приложение сразу откроет соответствующие настройки. Остальные способы можно настроить позднее.
 

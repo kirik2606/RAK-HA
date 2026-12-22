@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 import unittest
 
 from ci_upgrade_plan import FULL_HISTORY, select_baselines
@@ -61,6 +63,27 @@ class UpgradePlanChecks(unittest.TestCase):
                 r["assets"][0]["digest"] = None
         with self.assertRaises(ValueError):
             self.versions("5.4.2-rc.20")
+
+    def test_trimmed_real_stable_catalog(self):
+        registry = json.loads((Path(__file__).resolve().parents[1] / "COMPATIBILITY.json").read_text())
+        kept = ["5.4.18", "5.4.17", "5.4.16"]
+        public = [release(v) for v in kept]
+        # Private recovery drafts and the current version are not install baselines.
+        public.append(release("5.4.15", draft=True))
+        for candidate, previous in zip(kept, kept[1:]):
+            plan = select_baselines(registry, candidate, public)
+            self.assertEqual([r["version"] for r in plan], [previous])
+            self.assertEqual(plan[0]["revision"], registry["releases"][previous]["apk_revision"])
+        # A future synthetic candidate must still use the real signed .18 tag.
+        registry["releases"]["5.4.19"] = entry(159, "stable", "5.4.18")
+        forward = select_baselines(registry, "5.4.19", public)
+        self.assertEqual([(r["version"], r["revision"]) for r in forward],
+                         [("5.4.18", "c044215d33cc86ec4f9f6fa9a755549acb5eb2a2")])
+        # Never pass an older version off as the promised migration path.
+        with self.assertRaisesRegex(ValueError, "previous_apk"):
+            select_baselines(registry, "5.4.18", [release("5.4.16")])
+        with self.assertRaisesRegex(ValueError, "No previous public stable APK"):
+            select_baselines(registry, "5.4.16", public)
 
     def test_stable_history_unchanged(self):
         self.assertEqual(FULL_HISTORY, ["5.4.2-rc.14", "5.4.1"])

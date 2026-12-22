@@ -4,7 +4,7 @@ RAK HA (Remote Access Key · High Availability) показывает состо�
 
 **[Скачать подписанный APK 5.4.18](https://github.com/kirik2606/RAK-HA/releases/download/v5.4.18/RAK-HA-v5.4.18.apk)** · [Контрольная сумма и изменения](https://github.com/kirik2606/RAK-HA/releases/tag/v5.4.18) · [Последний стабильный выпуск](https://github.com/kirik2606/RAK-HA/releases/latest).
 
-Нужен Android 10 или новее. Для Android 6–9 оставлена [4.0.14](https://github.com/kirik2606/RAK-HA/releases/tag/v4.0.14), она больше не обновляется.
+Поддерживается Android 10 (API 29) и новее. Для Android 6–9 публичной сборки больше нет.
 
 **Попробовать без машины:** при первом запуске без подключений выберите «Демонстрационный режим» или откройте его позже в настройках. Все данные виртуальные; команды автомобилю не отправляются.
 
