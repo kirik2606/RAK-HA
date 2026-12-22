@@ -34,10 +34,10 @@ def select_baselines(registry, candidate, published):
         if entry["channel"] != channel:
             raise ValueError("Release channel differs from compatibility registry")
         eligible.append((version, entry, release))
-    stable = max(
-        (row for row in eligible if row[1]["channel"] == "stable"),
-        key=lambda row: row[1]["version_code"],
-    )
+    stable_candidates = [row for row in eligible if row[1]["channel"] == "stable"]
+    if not stable_candidates:
+        raise ValueError("No previous public stable APK; restore the required signed baseline before CI")
+    stable = max(stable_candidates, key=lambda row: row[1]["version_code"])
     recent_rc = [
         row for row in eligible
         if row[1]["channel"] == "prerelease"

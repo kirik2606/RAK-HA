@@ -2042,6 +2042,7 @@
         }
       ],
       "version_code": 158,
+      "apk_revision": "c044215d33cc86ec4f9f6fa9a755549acb5eb2a2",
       "channel": "stable",
       "previous_apk": "5.4.17",
       "stable_integration": {
