@@ -105,7 +105,7 @@ final class ExternalCloudSession implements AutoCloseable {
     try{found=api.readStarlineSelected(device);}
     catch(DirectCloudApi.Failure e){if(e.auth||e.limited)throw e;c.ui.post(()->{busy=false;readInFlight=false;if(current()){c.finishManual(false,"Нет нового снимка StarLine");next(confirming);}});return;}
    }
-   if(found==null)for(DirectCloudModel.Vehicle v:api.read(device))if(device.equals(v.id)){found=v;break;}
+   if(found==null)for(DirectCloudModel.Vehicle v:api.read(device,!confirming))if(device.equals(v.id)){found=v;break;}
    DirectCloudModel.Vehicle result=found;
    if(!confirming&&"pandora".equals(provider)&&result!=null)tryPandoraWake();
    c.ui.post(()->{busy=false;readInFlight=false;if(!current())return;if(result==null){c.ready=false;c.message="Выбранный автомобиль недоступен";c.finishManual(false,c.message);c.queue();}else{latest=api.vehicles.getOrDefault(device,result);c.externalSnapshot(latest);if("pandora".equals(provider)&&reopenStream){reopenStream=false;if(stream!=null){stream.close();stream=null;streamReady=false;api.pandoraStreamLost(device);}}ensureStream();}next(confirming);});}

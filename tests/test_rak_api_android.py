@@ -344,6 +344,10 @@ def main():
     phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
     assert submit(admin, phone, {"permissions": permissions, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("sensor_types")
+    if os.environ.get("RAK_ZONT_WIRE_REQUIRED") == "1" and server == "2.0.13":
+        fix = os.environ.get("RAK_ZONT_WIRE_FIXTURE", "")
+        assert 0 < len(fix) < 12000 and all(c.isascii() and (c.isalnum() or c in "=+/") for c in fix)
+        run("zont_gps_bridge", fixture=fix)
     run("read", speed=0)
     run("sensor_contract", server=server)
     run("schema_mode")

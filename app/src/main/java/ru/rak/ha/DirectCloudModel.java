@@ -55,6 +55,7 @@ final class DirectCloudModel {
   }
   if(STARLINE.equals(provider)&&Arrays.asList("fuel_level","fuel_percent","odometer").contains(field))return v.state.optLong("starline_obd_at",0);
   if(STARLINE.equals(provider)&&Arrays.asList("remote_start","engine_running","ignition","program_neutral").contains(field))return v.state.optLong("starline_state_at",v.activity);
+  if(ZONT.equals(provider)&&ZontGps.field(field))return v.state.optLong("provider_gps_at",0);
   if(ZONT.equals(provider)&&"battery_voltage".equals(field))return v.state.optLong("provider_voltage_at",0);
   return received;
  }

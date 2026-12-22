@@ -599,6 +599,7 @@ final class CloudScreen {
  }
  long fieldAt(String device,String key){HashMap<String,Long> fields=tecelFields.get(device);Long at=fields==null?null:fields.get(key);return at==null?0:at;}
  boolean fieldFresh(String key){
+  if(!a.demo()&&"zont".equals(OnlineSettings.source(p))&&ZontGps.field(key)&&(external==null||external.latest==null||!ZontGps.fresh(external.latest.state.optLong("provider_gps_at",0),System.currentTimeMillis())))return false;
   if(starlineDirect()&&Arrays.asList("fuel_level","fuel_percent","odometer").contains(key)){long at=external==null||external.latest==null?0:external.latest.state.optLong("starline_obd_at",0),age=System.currentTimeMillis()-at;if(at<=0||age< -30000||age>660000)return false;}
   if(!a.demo()&&"zont".equals(OnlineSettings.source(p))&&"battery_voltage".equals(key)){long at=external==null||external.latest==null?0:external.latest.state.optLong("provider_voltage_at",0),age=System.currentTimeMillis()-at;if(at<=0||age<0||age>660000)return false;}
   if(!a.demo()&&"pandora".equals(OnlineSettings.source(p))&&!"connection".equals(key)){

@@ -266,6 +266,11 @@ public final class RakApiProbe extends Instrumentation {
                 diagnosticUi(context);
             } else if ("telemetry_audit".equals(mode)) {
                 DirectCloudChecks.haTelemetryChecks();
+            } else if ("zont_gps_bridge".equals(mode)) {
+                String encoded=args.getString("fixture","");
+                require(!encoded.isEmpty()&&encoded.length()<12000);
+                String raw=new String(android.util.Base64.decode(encoded,android.util.Base64.DEFAULT),StandardCharsets.UTF_8);
+                ZontGatewayWireChecks.run(raw,VehicleMap::coordinates);
             } else if ("sensor_types".equals(mode)) {
                 RakSensorChecks.run();DirectCloudChecks.run();
             } else if ("sensor_contract".equals(mode)) {

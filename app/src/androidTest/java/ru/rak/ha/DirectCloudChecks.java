@@ -146,6 +146,7 @@ final class DirectCloudChecks {
     &&Integer.valueOf(520).equals(RakApiVehicle.autostart(fields,nativeCaps,now).seconds));
  }
  static void run()throws Exception{
+  ZontGpsChecks.run();
   TecelRetainedStartChecks.run();
    haTecelPhaseChecks();
   pandoraAuthChecks();starlineAuthChecks();ProviderTransportChecks.run();
