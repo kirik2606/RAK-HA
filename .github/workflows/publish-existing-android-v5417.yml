@@ -1,0 +1,526 @@
+# INERT LOCAL TEMPLATE: do not activate or commit with unresolved REVIEWED_PINS.
+# Only an independent exact-byte review may replace pins.
+name: Publish existing verified Android 5.4.17 draft once
+on:
+  push:
+    branches: ['promotion/5.4.17-exact-signed-draft']
+permissions:
+  contents: read
+concurrency:
+  group: rak-5.4.17-publish-exact-existing-draft
+  cancel-in-progress: false
+env:
+  TESTED_SHA: 'f072a9b800cbbf9412e925880edc4ebe47d79716'
+  TESTED_TREE: '11fb3fa14af51b03b158f268635c68bdfd94654c'
+  TESTED_RUN: '50993717056'
+  TESTED_WORKFLOW: '463475934'
+  TESTED_BRANCH: 'release/verified-tecel-timer-v5417'
+  TESTED_PATH: '.github/workflows/tecel-timer-verify-v5417.yml'
+  TESTED_ATTEMPT: '1'
+  TESTED_JOB_IDS: '{"android-api-v2 (API 29, Integration 2.0.10)":157431618502,"android-api-v2 (API 29, Integration 2.0.11)":157431615977,"android-api-v2 (API 29, Integration 2.0.12)":157431615367,"android-api-v2 (API 29, Integration 2.0.13)":157431615756,"android-api-v2 (API 29, Integration 2.0.7)":157431616026,"android-api-v2 (API 29, Integration 2.0.8)":157431615673,"android-api-v2 (API 29, Integration 2.0.9)":157431615802,"android-api-v2 (API 35, Integration 2.0.10)":157431618566,"android-api-v2 (API 35, Integration 2.0.11)":157431615916,"android-api-v2 (API 35, Integration 2.0.12)":157431615748,"android-api-v2 (API 35, Integration 2.0.13)":157431615435,"android-api-v2 (API 35, Integration 2.0.7)":157431615686,"android-api-v2 (API 35, Integration 2.0.8)":157431616703,"android-api-v2 (API 35, Integration 2.0.9)":157431615830,"android-api-v2 (API 36, Integration 2.0.10)":157431618424,"android-api-v2 (API 36, Integration 2.0.11)":157431615655,"android-api-v2 (API 36, Integration 2.0.12)":157431615737,"android-api-v2 (API 36, Integration 2.0.13)":157431615384,"android-api-v2 (API 36, Integration 2.0.7)":157431615690,"android-api-v2 (API 36, Integration 2.0.8)":157431615708,"android-api-v2 (API 36, Integration 2.0.9)":157431618083,"android-api-v2 (API 37.0, Integration 2.0.10)":157431618508,"android-api-v2 (API 37.0, Integration 2.0.11)":157431615750,"android-api-v2 (API 37.0, Integration 2.0.12)":157431615689,"android-api-v2 (API 37.0, Integration 2.0.13)":157431615364,"android-api-v2 (API 37.0, Integration 2.0.7)":157431615910,"android-api-v2 (API 37.0, Integration 2.0.8)":157431616097,"android-api-v2 (API 37.0, Integration 2.0.9)":157431618161,"dependency-review":157430219520,"disposable-signed-migration (29, 5.4.16)":157431614828,"disposable-signed-migration (37.0, 5.4.16)":157431614874,"exact-candidate":157430219624,"history-secrets":157430218972,"native-fold (29)":157431614918,"native-fold (35)":157431614842,"native-fold (36)":157459375367,"native-fold (37.0)":157431614877,"native-mechanics":157431614849,"native-rail (35)":157431614814,"native-rail (36)":157431614843,"native-rail (37.0)":157459375962,"safety-and-lint":157430322324,"tecel-cross-layer-exact":157430322351,"tecel-next-product-contracts":157430322418,"visual-smoke (29)":157431614941,"visual-smoke (35)":157431614935,"visual-smoke (36)":157431614953,"visual-smoke (37.0)":157431614925}'
+  VISUAL_RUN: '51002696919'
+  VISUAL_WORKFLOW: '463559149'
+  VISUAL_SHA: 'feb5930c07cc6dd7cb3b2ea91febff72207845eb'
+  VISUAL_BRANCH: 'audit/verify-5417-two-visual-lanes'
+  VISUAL_PATH: '.github/workflows/verify-two-visual-lanes-v5417.yml'
+  VISUAL_JOB_IDS: '{"native-fold (36)":157459375367,"native-rail (37.0)":157459375962}'
+  STAGE_SHA: '20725970e9209c042c9f25fc844dc7435b53bf0e'
+  STAGE_RUN: '51004604743'
+  STAGE_WORKFLOW: '463569855'
+  STAGE_BRANCH: 'staging/5.4.17-exact-signed-artifact'
+  STAGE_PATH: '.github/workflows/stage-exact-android-v5417.yml'
+  STAGE_ARTIFACT: '17523034846'
+  STAGE_ARCHIVE: 'sha256:7fcd1c3d66daa98513bfd37006daed7a082b4ab00b01b90a23c92b82d578edfd'
+  STAGE_JOB_IDS: '{"verify-review":157465634574,"exact-signed-upgrade":157465871641}'
+  PREVIOUS_RELEASE_ID: '492304095'
+  PREVIOUS_APK_ID: '919760174'
+  PREVIOUS_SOURCE: 'a0f196897215521df08ea58774e0dc8ee2ad86e9'
+  PREVIOUS_APK_SHA: 'sha256:9e1e340a8c2e29f51249d95c4fd92fd2f271b814a50649841756b638dcce5a94'
+  SIGNING_CERT: '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef'
+  PYTHONOPTIMIZE: '0'
+  DRAFT_SHA: '959e444acfe115db116ebe7c42d1b59e42ff5bd8'
+  DRAFT_RUN: '51006258526'
+  DRAFT_WORKFLOW: '463580756'
+  DRAFT_JOB_IDS: '{"verify-staged-apk":157471116497,"create-private-draft":157471332593}'
+  RELEASE_ID: '492449248'
+  VERIFIED_ASSETS: '{"RAK-HA-v5.4.17.apk":[920356905,"fcd0f08462b4754dd0ce646fed80ba3c2cf53bf07939a02c43ae9d807da9c8e5"],"RAK-HA-v5.4.17-SHA256SUMS":[920357003,"1a8abce54026197dc23d6f1f10179767d2856b2bbc1cb2e7963f88850e5b181c"],"RAK-HA-v5.4.17-licenses.md":[920357062,"2955bfed2e2f4d7824744da7b56cf4175f9abbb41f180413c9270dd35feb008d"],"RAK-HA-v5.4.17-sbom.json":[920357118,"65b31252b778f4ad1b01824ce158598f274091bb54f5c8e2b8b8a7a2aa1e8294"]}'
+  SIGNER_SHA: '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef'
+jobs:
+  verify-public-peers-and-ci:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/promotion/5.4.17-exact-signed-draft' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.public-ci.outputs.ready }}
+    steps:
+      - name: Verify published server tags and ZIPs, final Android CI and signing stages (read-only)
+        id: public-ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PIN_GUARD'
+          import json, os, re
+          e=os.environ
+          assert all('@@' not in e[name] for name in (
+              'TESTED_SHA','TESTED_RUN','TESTED_WORKFLOW','TESTED_BRANCH','TESTED_PATH','TESTED_ATTEMPT',
+              'TESTED_JOB_IDS','STAGE_SHA','STAGE_RUN','STAGE_WORKFLOW','STAGE_BRANCH','STAGE_PATH',
+              'STAGE_ARTIFACT','STAGE_ARCHIVE','STAGE_JOB_IDS')), 'unresolved v5.4.17 template'
+          for key in ('TESTED_SHA','STAGE_SHA','PREVIOUS_SOURCE'):
+              assert re.fullmatch(r'[0-9a-f]{40}',e[key]),key
+          assert re.fullmatch(r'sha256:[0-9a-f]{64}',e['STAGE_ARCHIVE'])
+          for key in ('TESTED_RUN','TESTED_WORKFLOW','TESTED_ATTEMPT','STAGE_RUN','STAGE_WORKFLOW','STAGE_ARTIFACT'):
+              assert re.fullmatch(r'[1-9][0-9]*',e[key]),key
+          for prefix in ('TESTED','STAGE'):
+              assert re.fullmatch(r'[A-Za-z0-9._/-]+',e[prefix+'_BRANCH'])
+              assert re.fullmatch(r'\.github/workflows/[A-Za-z0-9._-]+\.ya?ml',e[prefix+'_PATH'])
+          def jobs(key):
+              j=json.loads(e[key]); assert isinstance(j,dict) and j and all(
+                  isinstance(n,str) and n and type(v) is int and v>0 for n,v in j.items()),key
+              assert len(set(j.values()))==len(j); return set(j)
+          api=('29','35','36','37.0')
+          gateways=('2.0.7','2.0.8','2.0.9','2.0.10','2.0.11','2.0.12','2.0.13')
+          testing={'exact-candidate','safety-and-lint','history-secrets','dependency-review',
+                   'native-mechanics','tecel-next-product-contracts','tecel-cross-layer-exact',
+                   *(f'android-api-v2 (API {x}, Integration {v})' for x in api for v in gateways),
+                   *(f'{name} ({x})' for x in api for name in ('visual-smoke','native-fold')),
+                   *(f'native-rail ({x})' for x in api[1:]),
+                   *(f'disposable-signed-migration ({x}, 5.4.16)' for x in ('29','37.0'))}
+          assert len(testing)==48 and testing==jobs('TESTED_JOB_IDS')
+          assert {'verify-review','exact-signed-upgrade'}==jobs('STAGE_JOB_IDS')
+          assets={'RAK-HA-v5.4.17.apk','RAK-HA-v5.4.17-SHA256SUMS','RAK-HA-v5.4.17-licenses.md','RAK-HA-v5.4.17-sbom.json'}
+          assert all('@@' not in e[key] for key in (
+              'DRAFT_SHA','DRAFT_RUN','DRAFT_WORKFLOW','DRAFT_JOB_IDS','RELEASE_ID','VERIFIED_ASSETS'))
+          assert re.fullmatch(r'[0-9a-f]{40}',e['DRAFT_SHA'])
+          for key in ('DRAFT_RUN','DRAFT_WORKFLOW','RELEASE_ID'):
+              assert re.fullmatch(r'[1-9][0-9]*',e[key]),key
+          assert {'verify-staged-apk','create-private-draft'}==jobs('DRAFT_JOB_IDS')
+          f=json.loads(e['VERIFIED_ASSETS'])
+          assert set(f)==assets and all(isinstance(v,list) and len(v)==2 and type(v[0]) is int and v[0]>0
+              and re.fullmatch(r'[0-9a-f]{64}',v[1]) for v in f.values())
+          assert len({v[0] for v in f.values()})==4
+          PIN_GUARD
+          for peer_pin in 'bfb95fcab4c15057c2a80ad135caf6342864458e' 'eb46bbaa8c35e9adea39109a93acd18bf2084c84'; do
+            [[ "$peer_pin" =~ ^[0-9a-f]{40}$ ]]
+          done
+          for peer_pin in 'edaa63474c15a91539a96353b43501ba84d1fb5816c3a93663507c4b2f1039cc' 'e32b6083e269c9825b3f8de828dba029f9d38f4aba04110185896dc86a042d8b' '359282fde2f3b3e5c73226b01c7180411b6d11550c965bf193ae2bf1d20cfe2d' '84f95c2c8bd20974b65c9d8a0541acb0736a14bfb124801153b60067046f9577'; do
+            [[ "$peer_pin" =~ ^[0-9a-f]{64}$ ]]
+          done
+          for peer_pin in '492387598' '920114123' '920114182' '492389409' '920122529' '920122606'; do
+            [[ "$peer_pin" =~ ^[1-9][0-9]*$ ]]
+          done
+          umask 077
+          r="$GITHUB_REPOSITORY"
+          d="$RUNNER_TEMP/rak-existing-draft"
+          mkdir -p "$d"
+          cd "$d"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" | jq -e --arg sha "$TESTED_SHA" '
+            [.parents[].sha] == [$sha] and [.files[] | {filename,status}] == [{filename:".github/workflows/publish-existing-android-v5417.yml",status:"added"}]' >/dev/null
+          test "$(gh api "repos/$r/git/ref/heads/promotion/5.4.17-exact-signed-draft" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$r/git/ref/heads/$TESTED_BRANCH" --jq .object.sha)" = "$TESTED_SHA"
+          test "$(gh api "repos/$r/git/ref/heads/$STAGE_BRANCH" --jq .object.sha)" = "$STAGE_SHA"
+          test "$(gh api "repos/$r/git/ref/heads/drafting/5.4.17-exact-signed" --jq .object.sha)" = "$DRAFT_SHA"
+          test "$(gh api "repos/$r/commits/v5.4.16" --jq .sha)" = "$PREVIOUS_SOURCE"
+          fetch(){ gh api "$2" > "$1.json"; }
+          assert_public_absent(){
+            if timeout 30 git ls-remote --exit-code "https://github.com/$r.git" refs/tags/v5.4.17 > android-tag-absent.txt; then
+              echo 'Refusing: Android tag already exists' >&2; return 1
+            else
+              test "$?" -eq 2
+            fi
+            code="$(curl --silent --show-error --retry 2 --max-time 25 -H 'Cache-Control: no-cache' -w '%{http_code}' "https://github.com/$r/releases/tag/v5.4.17?observation=$GITHUB_RUN_ID-$(date +%s)" -o absent.html)"
+            test "$code" = 404
+          }
+          validate_public_peers(){
+            for key in car gateway; do
+              if [ "$key" = car ]; then
+                repo=kirik2606/RAK-Car-Integration tag=v2.0.10 commit=bfb95fcab4c15057c2a80ad135caf6342864458e
+                asset=rak_car.zip sha=edaa63474c15a91539a96353b43501ba84d1fb5816c3a93663507c4b2f1039cc release_id=492387598 asset_id=920114123 side_id=920114182 side_sha=e32b6083e269c9825b3f8de828dba029f9d38f4aba04110185896dc86a042d8b
+              else
+                repo=kirik2606/RAK-HA-Integration tag=v2.0.13 commit=eb46bbaa8c35e9adea39109a93acd18bf2084c84
+                asset=rak_ha-2.0.13.zip sha=359282fde2f3b3e5c73226b01c7180411b6d11550c965bf193ae2bf1d20cfe2d release_id=492389409 asset_id=920122529 side_id=920122606 side_sha=84f95c2c8bd20974b65c9d8a0541acb0736a14bfb124801153b60067046f9577
+              fi
+              latest_url="$(curl --fail --location --silent --show-error --retry 2 --max-time 30 --output /dev/null --write-out '%{url_effective}' "https://github.com/$repo/releases/latest")"
+              test "$latest_url" = "https://github.com/$repo/releases/tag/$tag"
+              ref="refs/tags/$tag"
+              timeout 30 git ls-remote --exit-code "https://github.com/$repo.git" "$ref" "$ref^{}" > "$key-tag.txt"
+              python3 - "$ref" "$commit" "$key-tag.txt" <<'TAG_SOURCE'
+          import sys
+          from pathlib import Path
+          ref, expected, path = sys.argv[1:]; rows = [line.split('\t') for line in Path(path).read_text().splitlines()]
+          assert len(rows) in (1,2) and all(len(row)==2 for row in rows)
+          refs={n:s for s,n in rows}; assert len(refs)==len(rows) and ref in refs and set(refs)<={ref,ref+'^{}'}
+          assert refs.get(ref+'^{}',refs[ref])==expected, 'wrong reviewed stable peer tag source'
+          TAG_SOURCE
+              url="https://github.com/$repo/releases/download/$tag/$asset"
+              curl --fail --location --silent --show-error --retry 2 --max-time 30 -H 'Cache-Control: no-cache' "https://api.github.com/repos/$repo/releases/latest?observation=$GITHUB_RUN_ID-$(date +%s)" > "$key-latest.json"
+              jq -e --arg tag "$tag" --arg asset "$asset" --arg sha "sha256:$sha" --arg side "sha256:$side_sha" --arg url "$url" --argjson release_id "$release_id" --argjson asset_id "$asset_id" --argjson side_id "$side_id" '
+                .id==$release_id and .tag_name==$tag and .draft==false and .prerelease==false and .published_at!=null and
+                ([.assets[] | select(.id==$asset_id and .name==$asset and .digest==$sha and .state=="uploaded" and .browser_download_url==$url)]|length==1) and
+                ([.assets[] | select(.id==$side_id and .name==($asset+".sha256") and .digest==$side and .state=="uploaded" and .browser_download_url==($url+".sha256"))]|length==1)
+              ' "$key-latest.json" >/dev/null
+              curl --fail --location --silent --show-error --retry 2 --max-time 45 "$url" > "$key.zip"
+              curl --fail --location --silent --show-error --retry 2 --max-time 35 "$url.sha256" > "$key.zip.sha256"
+              printf '%s  %s\n' "$side_sha" "$key.zip.sha256" | sha256sum --check
+              python3 - "$sha" "$asset" "$key.zip.sha256" <<'SIDECAR'
+          import re, sys
+          from pathlib import Path
+          sha, asset, p = sys.argv[1:]; line=Path(p).read_text('ascii').rstrip('\n')
+          x=re.fullmatch(r'([a-f0-9]{64})[ \t]+\*?([A-Za-z0-9._-]+)',line)
+          assert x and x.groups()==(sha,asset), 'public checksum sidecar differs from pinned archive and canonical name'
+          SIDECAR
+              printf '%s  %s\n' "$sha" "$key.zip" | sha256sum --check
+            done
+          }
+          verify_previous_latest(){
+            fetch android-latest "repos/$r/releases/latest"
+            jq -e --arg sha "$PREVIOUS_APK_SHA" --argjson release "$PREVIOUS_RELEASE_ID" --argjson asset "$PREVIOUS_APK_ID" '.id==$release and .tag_name=="v5.4.16" and .draft==false and .prerelease==false and .published_at!=null and ([.assets[] | select(.id==$asset and .name=="RAK-HA-v5.4.16.apk" and .digest==$sha and .state=="uploaded")]|length==1)' android-latest.json >/dev/null
+          }
+          assert_public_absent
+          verify_previous_latest
+          validate_public_peers
+          fetch testing-run "repos/$r/actions/runs/$TESTED_RUN/attempts/1"
+          fetch testing-excluded "repos/$r/actions/runs/$TESTED_RUN"
+          fetch visual-run "repos/$r/actions/runs/$VISUAL_RUN"
+          fetch visual-jobs "repos/$r/actions/runs/$VISUAL_RUN/attempts/1/jobs?per_page=100"
+          test "$(gh api "repos/$r/git/ref/heads/$VISUAL_BRANCH" --jq .object.sha)" = "$VISUAL_SHA"
+          fetch testing-jobs "repos/$r/actions/runs/$TESTED_RUN/attempts/$TESTED_ATTEMPT/jobs?per_page=100"
+          fetch staging-run "repos/$r/actions/runs/$STAGE_RUN"
+          fetch staging-jobs "repos/$r/actions/runs/$STAGE_RUN/attempts/1/jobs?per_page=100"
+          fetch drafting-run "repos/$r/actions/runs/$DRAFT_RUN"
+          fetch drafting-jobs "repos/$r/actions/runs/$DRAFT_RUN/attempts/1/jobs?per_page=100"
+          fetch staged-artifact "repos/$r/actions/artifacts/$STAGE_ARTIFACT"
+          cat > public-ci-verify.py <<'PUBLIC_CI'
+          import json, os, sys
+          from pathlib import Path
+          e=os.environ
+          def read(name):return json.loads(Path(name+'.json').read_text())
+          def verification_run(raw, prefix, attempt, outcome):
+              expected={'id':int(e[prefix+'_RUN']),'workflow_id':int(e[prefix+'_WORKFLOW']),
+                        'head_sha':e[prefix+'_SHA'],'head_branch':e[prefix+'_BRANCH'],'path':e[prefix+'_PATH'],
+                        'event':'push','status':'completed','conclusion':outcome,'run_attempt':attempt}
+              assert all(raw[k]==v for k,v in expected.items()),prefix
+              assert all(raw[k]['full_name']=='kirik2606/RAK-HA' for k in ('repository','head_repository'))
+          def actual_lane_proof(first, excluded_latest, first_jobs, visual, visual_jobs):
+              assert e['TESTED_ATTEMPT']=='1'
+              verification_run(first,'TESTED',1,'failure')
+              verification_run(excluded_latest,'TESTED',2,'success')
+              verification_run(visual,'VISUAL',1,'success')
+              lost={'native-rail (37.0)':157431614820,'native-fold (36)':157431614908}
+              ids=json.loads(e['VISUAL_JOB_IDS'])
+              assert set(ids)==set(lost)=={'native-rail (37.0)','native-fold (36)'}
+              for rows,prefix,count in ((first_jobs,'TESTED',48),(visual_jobs,'VISUAL',2)):
+                  assert rows['total_count']==len(rows['jobs'])==count
+                  assert len({j['id'] for j in rows['jobs']})==len({j['name'] for j in rows['jobs']})==count
+                  assert all(j['run_id']==int(e[prefix+'_RUN']) and j['run_attempt']==1
+                             and j['head_sha']==e[prefix+'_SHA'] and j['head_branch']==e[prefix+'_BRANCH']
+                             and j['status']=='completed' for j in rows['jobs'])
+              assert {j['name']:j['id'] for j in first_jobs['jobs'] if j['conclusion']!='success'}==lost
+              assert all(j['conclusion']=='failure' for j in first_jobs['jobs'] if j['name'] in lost)
+              assert {j['name']:j['id'] for j in visual_jobs['jobs'] if j['conclusion']=='success'}==ids
+              for j in visual_jobs['jobs']:
+                  for name in ('Verify the exact original workflow, product checkout and fixture bytes',
+                               'Run ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d'):
+                      steps=[s for s in j['steps'] if s['name']==name]
+                      assert len(steps)==1 and steps[0]['status']=='completed' and steps[0]['conclusion']=='success'
+                      assert steps[0]['started_at'] < steps[0]['completed_at']
+              effective={j['name']:j['id'] for j in first_jobs['jobs'] if j['conclusion']=='success'}
+              assert len(effective)==46 and not set(effective) & set(ids)
+              effective.update(ids)
+              assert effective==json.loads(e['TESTED_JOB_IDS'])
+          if sys.argv[1]=='ci-only':
+              actual_lane_proof(read('testing-run'),read('testing-excluded'),read('testing-jobs'),
+                                read('visual-run'),read('visual-jobs'))
+              for key,prefix,attempt,branch,path in (
+                  ('staging','STAGE',1,e['STAGE_BRANCH'],e['STAGE_PATH']),
+                  ('drafting','DRAFT',1,'drafting/5.4.17-exact-signed','.github/workflows/draft-exact-android-v5417.yml')):
+                  run,workflow,src=int(e[prefix+'_RUN']),int(e[prefix+'_WORKFLOW']),e[prefix+'_SHA']
+                  r=read(key+'-run'); j=read(key+'-jobs')
+                  exact={'id':run,'workflow_id':workflow,'head_sha':src,'head_branch':branch,'path':path,
+                         'event':'push','status':'completed','conclusion':'success','run_attempt':attempt}
+                  assert all(r[k]==v for k,v in exact.items()),key
+                  assert all(r[k]['full_name']=='kirik2606/RAK-HA' for k in ('repository','head_repository'))
+                  expect_jobs=json.loads(e[prefix+'_JOB_IDS'])
+                  assert j['total_count']==len(j['jobs'])==len(expect_jobs),key
+                  assert {x['name']:x['id'] for x in j['jobs']}==expect_jobs,key
+                  assert all(x['run_id']==run and x['run_attempt']==attempt and x['head_sha']==src and x['status']=='completed' and x['conclusion']=='success' for x in j['jobs']),key
+              a=read('staged-artifact')
+              assert a['id']==int(e['STAGE_ARTIFACT']) and a['name']=='rak-android-5.4.17-signed-staging-'+e['STAGE_RUN']+'-'+e['STAGE_SHA'] and a['expired'] is False
+              assert a['digest']==e['STAGE_ARCHIVE']
+              assert all(a['workflow_run'][k]==v for k,v in {'id':int(e['STAGE_RUN']),'head_sha':e['STAGE_SHA'],'head_branch':e['STAGE_BRANCH']}.items())
+          PUBLIC_CI
+          python3 -B public-ci-verify.py ci-only
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+  publish-existing-draft:
+    needs: verify-public-peers-and-ci
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/promotion/5.4.17-exact-signed-draft' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1 && needs.verify-public-peers-and-ci.outputs.ready == 'true'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Verify the exact private draft and public peer packages, then publish the same bytes once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PIN_GUARD'
+          import json, os, re
+          e=os.environ
+          assert all('@@' not in e[name] for name in (
+              'TESTED_SHA','TESTED_RUN','TESTED_WORKFLOW','TESTED_BRANCH','TESTED_PATH','TESTED_ATTEMPT',
+              'TESTED_JOB_IDS','STAGE_SHA','STAGE_RUN','STAGE_WORKFLOW','STAGE_BRANCH','STAGE_PATH',
+              'STAGE_ARTIFACT','STAGE_ARCHIVE','STAGE_JOB_IDS')), 'unresolved v5.4.17 template'
+          for key in ('TESTED_SHA','STAGE_SHA','PREVIOUS_SOURCE'):
+              assert re.fullmatch(r'[0-9a-f]{40}',e[key]),key
+          assert re.fullmatch(r'sha256:[0-9a-f]{64}',e['STAGE_ARCHIVE'])
+          for key in ('TESTED_RUN','TESTED_WORKFLOW','TESTED_ATTEMPT','STAGE_RUN','STAGE_WORKFLOW','STAGE_ARTIFACT'):
+              assert re.fullmatch(r'[1-9][0-9]*',e[key]),key
+          for prefix in ('TESTED','STAGE'):
+              assert re.fullmatch(r'[A-Za-z0-9._/-]+',e[prefix+'_BRANCH'])
+              assert re.fullmatch(r'\.github/workflows/[A-Za-z0-9._-]+\.ya?ml',e[prefix+'_PATH'])
+          def jobs(key):
+              j=json.loads(e[key]); assert isinstance(j,dict) and j and all(
+                  isinstance(n,str) and n and type(v) is int and v>0 for n,v in j.items()),key
+              assert len(set(j.values()))==len(j); return set(j)
+          api=('29','35','36','37.0')
+          gateways=('2.0.7','2.0.8','2.0.9','2.0.10','2.0.11','2.0.12','2.0.13')
+          testing={'exact-candidate','safety-and-lint','history-secrets','dependency-review',
+                   'native-mechanics','tecel-next-product-contracts','tecel-cross-layer-exact',
+                   *(f'android-api-v2 (API {x}, Integration {v})' for x in api for v in gateways),
+                   *(f'{name} ({x})' for x in api for name in ('visual-smoke','native-fold')),
+                   *(f'native-rail ({x})' for x in api[1:]),
+                   *(f'disposable-signed-migration ({x}, 5.4.16)' for x in ('29','37.0'))}
+          assert len(testing)==48 and testing==jobs('TESTED_JOB_IDS')
+          assert {'verify-review','exact-signed-upgrade'}==jobs('STAGE_JOB_IDS')
+          assets={'RAK-HA-v5.4.17.apk','RAK-HA-v5.4.17-SHA256SUMS','RAK-HA-v5.4.17-licenses.md','RAK-HA-v5.4.17-sbom.json'}
+          assert all('@@' not in e[key] for key in (
+              'DRAFT_SHA','DRAFT_RUN','DRAFT_WORKFLOW','DRAFT_JOB_IDS','RELEASE_ID','VERIFIED_ASSETS'))
+          assert re.fullmatch(r'[0-9a-f]{40}',e['DRAFT_SHA'])
+          for key in ('DRAFT_RUN','DRAFT_WORKFLOW','RELEASE_ID'):
+              assert re.fullmatch(r'[1-9][0-9]*',e[key]),key
+          assert {'verify-staged-apk','create-private-draft'}==jobs('DRAFT_JOB_IDS')
+          f=json.loads(e['VERIFIED_ASSETS'])
+          assert set(f)==assets and all(isinstance(v,list) and len(v)==2 and type(v[0]) is int and v[0]>0
+              and re.fullmatch(r'[0-9a-f]{64}',v[1]) for v in f.values())
+          assert len({v[0] for v in f.values()})==4
+          PIN_GUARD
+          for peer_pin in 'bfb95fcab4c15057c2a80ad135caf6342864458e' 'eb46bbaa8c35e9adea39109a93acd18bf2084c84'; do
+            [[ "$peer_pin" =~ ^[0-9a-f]{40}$ ]]
+          done
+          for peer_pin in 'edaa63474c15a91539a96353b43501ba84d1fb5816c3a93663507c4b2f1039cc' 'e32b6083e269c9825b3f8de828dba029f9d38f4aba04110185896dc86a042d8b' '359282fde2f3b3e5c73226b01c7180411b6d11550c965bf193ae2bf1d20cfe2d' '84f95c2c8bd20974b65c9d8a0541acb0736a14bfb124801153b60067046f9577'; do
+            [[ "$peer_pin" =~ ^[0-9a-f]{64}$ ]]
+          done
+          for peer_pin in '492387598' '920114123' '920114182' '492389409' '920122529' '920122606'; do
+            [[ "$peer_pin" =~ ^[1-9][0-9]*$ ]]
+          done
+          umask 077
+          r="$GITHUB_REPOSITORY"
+          d="$RUNNER_TEMP/rak-existing-draft"
+          mkdir -p "$d"
+          cd "$d"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" | jq -e --arg sha "$TESTED_SHA" '
+            [.parents[].sha] == [$sha] and [.files[] | {filename,status}] == [{filename:".github/workflows/publish-existing-android-v5417.yml",status:"added"}]' >/dev/null
+          test "$(gh api "repos/$r/git/ref/heads/promotion/5.4.17-exact-signed-draft" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$r/git/ref/heads/$TESTED_BRANCH" --jq .object.sha)" = "$TESTED_SHA"
+          test "$(gh api "repos/$r/git/ref/heads/$STAGE_BRANCH" --jq .object.sha)" = "$STAGE_SHA"
+          test "$(gh api "repos/$r/git/ref/heads/drafting/5.4.17-exact-signed" --jq .object.sha)" = "$DRAFT_SHA"
+          test "$(gh api "repos/$r/commits/v5.4.16" --jq .sha)" = "$PREVIOUS_SOURCE"
+          fetch(){ gh api "$2" > "$1.json"; }
+          assert_public_absent(){
+            if timeout 30 git ls-remote --exit-code "https://github.com/$r.git" refs/tags/v5.4.17 > android-tag-absent.txt; then
+              echo 'Refusing: Android tag already exists' >&2; return 1
+            else
+              test "$?" -eq 2
+            fi
+            code="$(curl --silent --show-error --retry 2 --max-time 25 -H 'Cache-Control: no-cache' -w '%{http_code}' "https://github.com/$r/releases/tag/v5.4.17?observation=$GITHUB_RUN_ID-$(date +%s)" -o absent.html)"
+            test "$code" = 404
+          }
+          validate_public_peers(){
+            for key in car gateway; do
+              if [ "$key" = car ]; then
+                repo=kirik2606/RAK-Car-Integration tag=v2.0.10 commit=bfb95fcab4c15057c2a80ad135caf6342864458e
+                asset=rak_car.zip sha=edaa63474c15a91539a96353b43501ba84d1fb5816c3a93663507c4b2f1039cc release_id=492387598 asset_id=920114123 side_id=920114182 side_sha=e32b6083e269c9825b3f8de828dba029f9d38f4aba04110185896dc86a042d8b
+              else
+                repo=kirik2606/RAK-HA-Integration tag=v2.0.13 commit=eb46bbaa8c35e9adea39109a93acd18bf2084c84
+                asset=rak_ha-2.0.13.zip sha=359282fde2f3b3e5c73226b01c7180411b6d11550c965bf193ae2bf1d20cfe2d release_id=492389409 asset_id=920122529 side_id=920122606 side_sha=84f95c2c8bd20974b65c9d8a0541acb0736a14bfb124801153b60067046f9577
+              fi
+              latest_url="$(curl --fail --location --silent --show-error --retry 2 --max-time 30 --output /dev/null --write-out '%{url_effective}' "https://github.com/$repo/releases/latest")"
+              test "$latest_url" = "https://github.com/$repo/releases/tag/$tag"
+              ref="refs/tags/$tag"
+              timeout 30 git ls-remote --exit-code "https://github.com/$repo.git" "$ref" "$ref^{}" > "$key-tag.txt"
+              python3 - "$ref" "$commit" "$key-tag.txt" <<'TAG_SOURCE'
+          import sys
+          from pathlib import Path
+          ref, expected, path = sys.argv[1:]; rows = [line.split('\t') for line in Path(path).read_text().splitlines()]
+          assert len(rows) in (1,2) and all(len(row)==2 for row in rows)
+          refs={n:s for s,n in rows}; assert len(refs)==len(rows) and ref in refs and set(refs)<={ref,ref+'^{}'}
+          assert refs.get(ref+'^{}',refs[ref])==expected, 'wrong reviewed stable peer tag source'
+          TAG_SOURCE
+              url="https://github.com/$repo/releases/download/$tag/$asset"
+              curl --fail --location --silent --show-error --retry 2 --max-time 30 -H 'Cache-Control: no-cache' "https://api.github.com/repos/$repo/releases/latest?observation=$GITHUB_RUN_ID-$(date +%s)" > "$key-latest.json"
+              jq -e --arg tag "$tag" --arg asset "$asset" --arg sha "sha256:$sha" --arg side "sha256:$side_sha" --arg url "$url" --argjson release_id "$release_id" --argjson asset_id "$asset_id" --argjson side_id "$side_id" '
+                .id==$release_id and .tag_name==$tag and .draft==false and .prerelease==false and .published_at!=null and
+                ([.assets[] | select(.id==$asset_id and .name==$asset and .digest==$sha and .state=="uploaded" and .browser_download_url==$url)]|length==1) and
+                ([.assets[] | select(.id==$side_id and .name==($asset+".sha256") and .digest==$side and .state=="uploaded" and .browser_download_url==($url+".sha256"))]|length==1)
+              ' "$key-latest.json" >/dev/null
+              curl --fail --location --silent --show-error --retry 2 --max-time 45 "$url" > "$key.zip"
+              curl --fail --location --silent --show-error --retry 2 --max-time 35 "$url.sha256" > "$key.zip.sha256"
+              printf '%s  %s\n' "$side_sha" "$key.zip.sha256" | sha256sum --check
+              python3 - "$sha" "$asset" "$key.zip.sha256" <<'SIDECAR'
+          import re, sys
+          from pathlib import Path
+          sha, asset, p = sys.argv[1:]; line=Path(p).read_text('ascii').rstrip('\n')
+          x=re.fullmatch(r'([a-f0-9]{64})[ \t]+\*?([A-Za-z0-9._-]+)',line)
+          assert x and x.groups()==(sha,asset), 'public checksum sidecar differs from pinned archive and canonical name'
+          SIDECAR
+              printf '%s  %s\n' "$sha" "$key.zip" | sha256sum --check
+            done
+          }
+          verify_previous_latest(){
+            fetch android-latest "repos/$r/releases/latest"
+            jq -e --arg sha "$PREVIOUS_APK_SHA" --argjson release "$PREVIOUS_RELEASE_ID" --argjson asset "$PREVIOUS_APK_ID" '.id==$release and .tag_name=="v5.4.16" and .draft==false and .prerelease==false and .published_at!=null and ([.assets[] | select(.id==$asset and .name=="RAK-HA-v5.4.16.apk" and .digest==$sha and .state=="uploaded")]|length==1)' android-latest.json >/dev/null
+          }
+          assert_public_absent
+          verify_previous_latest
+          validate_public_peers
+          fetch testing-run "repos/$r/actions/runs/$TESTED_RUN/attempts/1"
+          fetch testing-excluded "repos/$r/actions/runs/$TESTED_RUN"
+          fetch visual-run "repos/$r/actions/runs/$VISUAL_RUN"
+          fetch visual-jobs "repos/$r/actions/runs/$VISUAL_RUN/attempts/1/jobs?per_page=100"
+          test "$(gh api "repos/$r/git/ref/heads/$VISUAL_BRANCH" --jq .object.sha)" = "$VISUAL_SHA"
+          fetch testing-jobs "repos/$r/actions/runs/$TESTED_RUN/attempts/$TESTED_ATTEMPT/jobs?per_page=100"
+          fetch staging-run "repos/$r/actions/runs/$STAGE_RUN"
+          fetch staging-jobs "repos/$r/actions/runs/$STAGE_RUN/attempts/1/jobs?per_page=100"
+          fetch drafting-run "repos/$r/actions/runs/$DRAFT_RUN"
+          fetch drafting-jobs "repos/$r/actions/runs/$DRAFT_RUN/attempts/1/jobs?per_page=100"
+          fetch staged-artifact "repos/$r/actions/artifacts/$STAGE_ARTIFACT"
+          fetch draft "repos/$r/releases/$RELEASE_ID"
+          cat > verify.py <<'GUARD'
+          import json, os, sys
+          from pathlib import Path
+          e=os.environ
+          def read(name):return json.loads(Path(name+'.json').read_text())
+          def verification_run(raw, prefix, attempt, outcome):
+              expected={'id':int(e[prefix+'_RUN']),'workflow_id':int(e[prefix+'_WORKFLOW']),
+                        'head_sha':e[prefix+'_SHA'],'head_branch':e[prefix+'_BRANCH'],'path':e[prefix+'_PATH'],
+                        'event':'push','status':'completed','conclusion':outcome,'run_attempt':attempt}
+              assert all(raw[k]==v for k,v in expected.items()),prefix
+              assert all(raw[k]['full_name']=='kirik2606/RAK-HA' for k in ('repository','head_repository'))
+          def actual_lane_proof(first, excluded_latest, first_jobs, visual, visual_jobs):
+              assert e['TESTED_ATTEMPT']=='1'
+              verification_run(first,'TESTED',1,'failure')
+              verification_run(excluded_latest,'TESTED',2,'success')
+              verification_run(visual,'VISUAL',1,'success')
+              lost={'native-rail (37.0)':157431614820,'native-fold (36)':157431614908}
+              ids=json.loads(e['VISUAL_JOB_IDS'])
+              assert set(ids)==set(lost)=={'native-rail (37.0)','native-fold (36)'}
+              for rows,prefix,count in ((first_jobs,'TESTED',48),(visual_jobs,'VISUAL',2)):
+                  assert rows['total_count']==len(rows['jobs'])==count
+                  assert len({j['id'] for j in rows['jobs']})==len({j['name'] for j in rows['jobs']})==count
+                  assert all(j['run_id']==int(e[prefix+'_RUN']) and j['run_attempt']==1
+                             and j['head_sha']==e[prefix+'_SHA'] and j['head_branch']==e[prefix+'_BRANCH']
+                             and j['status']=='completed' for j in rows['jobs'])
+              assert {j['name']:j['id'] for j in first_jobs['jobs'] if j['conclusion']!='success'}==lost
+              assert all(j['conclusion']=='failure' for j in first_jobs['jobs'] if j['name'] in lost)
+              assert {j['name']:j['id'] for j in visual_jobs['jobs'] if j['conclusion']=='success'}==ids
+              for j in visual_jobs['jobs']:
+                  for name in ('Verify the exact original workflow, product checkout and fixture bytes',
+                               'Run ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d'):
+                      steps=[s for s in j['steps'] if s['name']==name]
+                      assert len(steps)==1 and steps[0]['status']=='completed' and steps[0]['conclusion']=='success'
+                      assert steps[0]['started_at'] < steps[0]['completed_at']
+              effective={j['name']:j['id'] for j in first_jobs['jobs'] if j['conclusion']=='success'}
+              assert len(effective)==46 and not set(effective) & set(ids)
+              effective.update(ids)
+              assert effective==json.loads(e['TESTED_JOB_IDS'])
+          if sys.argv[1]=='all':
+              actual_lane_proof(read('testing-run'),read('testing-excluded'),read('testing-jobs'),
+                                read('visual-run'),read('visual-jobs'))
+              for key,prefix,attempt,branch,path in (
+                  ('staging','STAGE',1,e['STAGE_BRANCH'],e['STAGE_PATH']),
+                  ('drafting','DRAFT',1,'drafting/5.4.17-exact-signed','.github/workflows/draft-exact-android-v5417.yml')):
+                  run,workflow,src=int(e[prefix+'_RUN']),int(e[prefix+'_WORKFLOW']),e[prefix+'_SHA']
+                  r=read(key+'-run'); j=read(key+'-jobs')
+                  exact={'id':run,'workflow_id':workflow,'head_sha':src,'head_branch':branch,'path':path,
+                         'event':'push','status':'completed','conclusion':'success','run_attempt':attempt}
+                  assert all(r[k]==v for k,v in exact.items()),key
+                  assert all(r[k]['full_name']=='kirik2606/RAK-HA' for k in ('repository','head_repository'))
+                  expect_jobs=json.loads(e[prefix+'_JOB_IDS'])
+                  assert j['total_count']==len(j['jobs'])==len(expect_jobs),key
+                  assert {x['name']:x['id'] for x in j['jobs']}==expect_jobs,key
+                  assert all(x['run_id']==run and x['run_attempt']==attempt and x['head_sha']==src and x['status']=='completed' and x['conclusion']=='success' for x in j['jobs']),key
+              a=read('staged-artifact')
+              assert a['id']==int(e['STAGE_ARTIFACT']) and a['name']=='rak-android-5.4.17-signed-staging-'+e['STAGE_RUN']+'-'+e['STAGE_SHA'] and a['expired'] is False
+              assert a['digest']==e['STAGE_ARCHIVE']
+              assert all(a['workflow_run'][k]==v for k,v in {'id':int(e['STAGE_RUN']),'head_sha':e['STAGE_SHA'],'head_branch':e['STAGE_BRANCH']}.items())
+          draft=read('draft'); expected=json.loads(e['VERIFIED_ASSETS']); publishing=(sys.argv[1]=='published')
+          assert draft['id']==int(e['RELEASE_ID']) and draft['tag_name']=='v5.4.17' and draft['prerelease'] is False
+          assert draft['draft'] is (not publishing) and (draft['published_at'] is not None)==publishing
+          assert draft['target_commitish']==e['TESTED_SHA'] and len(draft['assets'])==len(expected)==4
+          assert {a['name']:[a['id'],a['digest']] for a in draft['assets']}=={n:[i,'sha256:'+h] for n,(i,h) in expected.items()}
+          assert all(a['state']=='uploaded' for a in draft['assets'])
+          GUARD
+          python3 -B verify.py all
+          printf '%s' "$VERIFIED_ASSETS" | jq -r 'to_entries[] | [.key,.value[0],.value[1]] | @tsv' > exact-assets.tsv
+          while IFS=$'\t' read -r name id sha; do
+            # Releases asset bytes use the octet-stream header; this is not the Actions ZIP endpoint.
+            gh api -H 'Accept: application/octet-stream' "repos/$r/releases/assets/$id" > "$name"
+            printf '%s  %s\n' "$sha" "$name" | sha256sum --check
+          done < exact-assets.tsv
+          python3 -I - <<'PACKAGE_PROVENANCE'
+          import json, os, re, zipfile
+          from pathlib import Path
+          e=os.environ; files=json.loads(e['VERIFIED_ASSETS'])
+          sums='RAK-HA-v5.4.17-SHA256SUMS'; lines=Path(sums).read_text('ascii').splitlines()
+          m=[re.fullmatch(r'([a-f0-9]{64}) [ *]([A-Za-z0-9._-]+)',s) for s in lines]
+          assert len(m)==3 and all(m) and {x[2] for x in m}==set(files)-{sums}
+          assert all(x[1]==files[x[2]][1] for x in m)
+          with zipfile.ZipFile('RAK-HA-v5.4.17.apk') as apk:
+              assert e['TESTED_SHA'].encode() in apk.read('META-INF/version-control-info.textproto')
+          PACKAGE_PROVENANCE
+          sha256sum --check RAK-HA-v5.4.17-SHA256SUMS
+          if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          fi
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.17.apk > signer.txt
+          test "$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' signer.txt)" = "$SIGNER_SHA"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging RAK-HA-v5.4.17.apk > badging.txt
+          grep -Eq "^package: name='ru\.rak\.ha' versionCode='157' versionName='5\.4\.17'( |$)" badging.txt
+          # Exact peers and the exact still-private numeric draft are rechecked directly before the sole write.
+          validate_public_peers
+          verify_previous_latest
+          assert_public_absent
+          fetch draft "repos/$r/releases/$RELEASE_ID"
+          python3 -B verify.py draft-only
+          test "$(gh api "repos/$r/git/ref/heads/$TESTED_BRANCH" --jq .object.sha)" = "$TESTED_SHA"
+          test "$(gh api "repos/$r/git/ref/heads/$STAGE_BRANCH" --jq .object.sha)" = "$STAGE_SHA"
+          test "$(gh api "repos/$r/git/ref/heads/drafting/5.4.17-exact-signed" --jq .object.sha)" = "$DRAFT_SHA"
+          test "$(gh api "repos/$r/git/ref/heads/promotion/5.4.17-exact-signed-draft" --jq .object.sha)" = "$GITHUB_SHA"
+          printf '%s\n' '{"draft":false,"prerelease":false,"make_latest":"true"}' > publish-existing.json
+          gh api --method PATCH "repos/$r/releases/$RELEASE_ID" --input publish-existing.json > patch-response.json
+          jq -e --argjson id "$RELEASE_ID" --arg sha "$TESTED_SHA" '.id==$id and .draft==false and .prerelease==false and .tag_name=="v5.4.17" and .target_commitish==$sha' patch-response.json >/dev/null
+          printf 'ANDROID_PATCH_PUBLISHED %s %s\n' "$RELEASE_ID" "$TESTED_SHA"
+          # Read back with a longer bounded replication wait. Never repeat the write after a published response.
+          ok=false
+          for i in $(seq 1 36); do
+            if gh api "repos/$r/releases/latest" > post-latest.json &&
+              jq -e --argjson id "$RELEASE_ID" '.id==$id and .tag_name=="v5.4.17" and .draft==false and .prerelease==false' post-latest.json >/dev/null &&
+              test "$(gh api "repos/$r/commits/v5.4.17" --jq .sha)" = "$TESTED_SHA"; then ok=true; break; fi
+            sleep 4
+          done
+          test "$ok" = true
+          fetch draft "repos/$r/releases/$RELEASE_ID"
+          python3 -B verify.py published
+          validate_public_peers
+          for n in RAK-HA-v5.4.17.apk RAK-HA-v5.4.17-SHA256SUMS RAK-HA-v5.4.17-licenses.md RAK-HA-v5.4.17-sbom.json; do
+            curl --fail --location --silent --show-error --retry 2 --max-time 45 "https://github.com/$r/releases/download/v5.4.17/$n" > "public-$n"
+            cmp -- "$n" "public-$n"
+          done
+          printf 'ANDROID_PUBLIC_LATEST %s %s\n' "$RELEASE_ID" "$TESTED_SHA"
