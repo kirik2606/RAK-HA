@@ -1,0 +1,198 @@
+name: Recheck only the two exact Android 5.4.17 visual lanes (read only)
+on:
+  push:
+    branches: ['audit/verify-5417-two-visual-lanes']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rak-5417-exact-two-visual-lanes
+  cancel-in-progress: false
+env:
+  PRODUCT_SHA: 'f072a9b800cbbf9412e925880edc4ebe47d79716'
+  PRODUCT_TREE: '11fb3fa14af51b03b158f268635c68bdfd94654c'
+  PRODUCT_BRANCH: 'release/verified-tecel-timer-v5417'
+  VERIFY_BRANCH: 'audit/verify-5417-two-visual-lanes'
+  VERIFY_PATH: '.github/workflows/verify-two-visual-lanes-v5417.yml'
+  ORIGINAL_RUN: '50993717056'
+  FIXTURE_ARTIFACT: '17518394812'
+  FIXTURE_DIGEST: '6c0158ab44d9f554472318ef8ca2a5788960fca87dc97ec217d1ad0bbacfd2ff'
+  FIXTURE_APP_DIGEST: '22a81aca645f5345cd7b0400265459f332eee5e341ac7fe59adcb89774a0dbb3'
+  FIXTURE_TEST_DIGEST: '8cdffac6d2691df798536ee8e3bfacc69f4e9d119696483f013ab252eb806cfd'
+jobs:
+  native-fold:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/audit/verify-5417-two-visual-lanes' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [36]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          persist-credentials: false
+      - name: Verify the exact original workflow, product checkout and fixture bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          endpoint="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$endpoint/git/ref/heads/$VERIFY_BRANCH" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "$endpoint/git/ref/heads/$PRODUCT_BRANCH" --jq .object.sha)" = "$PRODUCT_SHA"
+          gh api "$endpoint/commits/$GITHUB_SHA" | jq -e --arg sha "$PRODUCT_SHA" --arg path "$VERIFY_PATH" '
+            [.parents[].sha] == [$sha] and [.files[] | {filename,status}] == [{filename:$path,status:"added"}]' >/dev/null
+          gh api "$endpoint/actions/runs/$ORIGINAL_RUN/attempts/1" |
+            jq -e --arg sha "$PRODUCT_SHA" --arg branch "$PRODUCT_BRANCH" --arg repo "$GITHUB_REPOSITORY" '
+            .id==50993717056 and .run_attempt==1 and .workflow_id==463475934 and .check_suite_id==137769774700 and
+            .head_sha==$sha and .head_branch==$branch and .head_repository.full_name==$repo and
+            .path==".github/workflows/tecel-timer-verify-v5417.yml" and .event=="push" and
+            .status=="completed" and .conclusion=="failure"' >/dev/null
+          gh api "$endpoint/actions/artifacts/$FIXTURE_ARTIFACT" |
+            jq -e --arg sha "$PRODUCT_SHA" --arg branch "$PRODUCT_BRANCH" --arg digest "sha256:$FIXTURE_DIGEST" '
+            .id==17518394812 and .name=="rak-debug-fixture-50993717056" and .expired==false and
+            .size_in_bytes==4838285 and .digest==$digest and .workflow_run.id==50993717056 and
+            .workflow_run.head_sha==$sha and .workflow_run.head_branch==$branch' >/dev/null
+          gh api "$endpoint/actions/artifacts/$FIXTURE_ARTIFACT/zip" > "$RUNNER_TEMP/exact-fixture.zip"
+          printf '%s  %s\n' "$FIXTURE_DIGEST" "$RUNNER_TEMP/exact-fixture.zip" | sha256sum --check
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          tmp=Path(os.environ["RUNNER_TEMP"])
+          expected={"SHA256SUMS","app-debug-androidTest.apk","app-debug.apk","ca.pem","leaf.pem","leaf.key","source-sha"}
+          target=tmp/"rak-build"/"debug"
+          target.mkdir(parents=True,exist_ok=False)
+          with zipfile.ZipFile(tmp/"exact-fixture.zip") as z:
+              assert len(z.namelist())==len(expected) and set(z.namelist())==expected and z.testzip() is None
+              for name in sorted(expected):
+                  (target/name).write_bytes(z.read(name))
+          PY
+          cd "$RUNNER_TEMP/rak-build/debug"
+          sha256sum --check SHA256SUMS
+          test "$(cat source-sha)" = "$PRODUCT_SHA"
+          printf '%s  %s\n' "$FIXTURE_APP_DIGEST" app-debug.apk "$FIXTURE_TEST_DIGEST" app-debug-androidTest.apk | sha256sum --check
+          echo "VERIFIED-FIXTURE id=$FIXTURE_ARTIFACT source=$PRODUCT_SHA tree=$PRODUCT_TREE"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare pinned SDK tools and system image
+        run: bash tests/prepare_android_emulator.sh "${{ matrix.api }}" "${{ matrix.api == 29 && 'default' || 'google_apis' }}"
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 29 && 'default' || 'google_apis' }}
+          arch: x86_64
+          disable-animations: true
+          cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash tests/check_emulator_ready.sh "${{ matrix.api }}"
+            RAK_AUDIT_DEBUG_DIR="$RUNNER_TEMP/rak-build/debug" RAK_SKIP_EXISTING_OFFLINE_SMOKE=1 bash tests/test_fold_layout_ci.sh after "${{ matrix.api }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: synthetic-fold-regression-${{ matrix.api }}-${{ github.run_id }}-${{ env.PRODUCT_SHA }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fold-evidence/
+          if-no-files-found: warn
+          retention-days: 5
+
+  native-rail:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/audit/verify-5417-two-visual-lanes' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['37.0']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          persist-credentials: false
+      - name: Verify the exact original workflow, product checkout and fixture bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          endpoint="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$endpoint/git/ref/heads/$VERIFY_BRANCH" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "$endpoint/git/ref/heads/$PRODUCT_BRANCH" --jq .object.sha)" = "$PRODUCT_SHA"
+          gh api "$endpoint/commits/$GITHUB_SHA" | jq -e --arg sha "$PRODUCT_SHA" --arg path "$VERIFY_PATH" '
+            [.parents[].sha] == [$sha] and [.files[] | {filename,status}] == [{filename:$path,status:"added"}]' >/dev/null
+          gh api "$endpoint/actions/runs/$ORIGINAL_RUN/attempts/1" |
+            jq -e --arg sha "$PRODUCT_SHA" --arg branch "$PRODUCT_BRANCH" --arg repo "$GITHUB_REPOSITORY" '
+            .id==50993717056 and .run_attempt==1 and .workflow_id==463475934 and .check_suite_id==137769774700 and
+            .head_sha==$sha and .head_branch==$branch and .head_repository.full_name==$repo and
+            .path==".github/workflows/tecel-timer-verify-v5417.yml" and .event=="push" and
+            .status=="completed" and .conclusion=="failure"' >/dev/null
+          gh api "$endpoint/actions/artifacts/$FIXTURE_ARTIFACT" |
+            jq -e --arg sha "$PRODUCT_SHA" --arg branch "$PRODUCT_BRANCH" --arg digest "sha256:$FIXTURE_DIGEST" '
+            .id==17518394812 and .name=="rak-debug-fixture-50993717056" and .expired==false and
+            .size_in_bytes==4838285 and .digest==$digest and .workflow_run.id==50993717056 and
+            .workflow_run.head_sha==$sha and .workflow_run.head_branch==$branch' >/dev/null
+          gh api "$endpoint/actions/artifacts/$FIXTURE_ARTIFACT/zip" > "$RUNNER_TEMP/exact-fixture.zip"
+          printf '%s  %s\n' "$FIXTURE_DIGEST" "$RUNNER_TEMP/exact-fixture.zip" | sha256sum --check
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          tmp=Path(os.environ["RUNNER_TEMP"])
+          expected={"SHA256SUMS","app-debug-androidTest.apk","app-debug.apk","ca.pem","leaf.pem","leaf.key","source-sha"}
+          target=tmp/"rak-build"/"debug"
+          target.mkdir(parents=True,exist_ok=False)
+          with zipfile.ZipFile(tmp/"exact-fixture.zip") as z:
+              assert len(z.namelist())==len(expected) and set(z.namelist())==expected and z.testzip() is None
+              for name in sorted(expected):
+                  (target/name).write_bytes(z.read(name))
+          PY
+          cd "$RUNNER_TEMP/rak-build/debug"
+          sha256sum --check SHA256SUMS
+          test "$(cat source-sha)" = "$PRODUCT_SHA"
+          printf '%s  %s\n' "$FIXTURE_APP_DIGEST" app-debug.apk "$FIXTURE_TEST_DIGEST" app-debug-androidTest.apk | sha256sum --check
+          echo "VERIFIED-FIXTURE id=$FIXTURE_ARTIFACT source=$PRODUCT_SHA tree=$PRODUCT_TREE"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare pinned SDK tools and system image
+        run: bash tests/prepare_android_emulator.sh "${{ matrix.api }}" "${{ matrix.api == 29 && 'default' || 'google_apis' }}"
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 29 && 'default' || 'google_apis' }}
+          arch: x86_64
+          disable-animations: true
+          cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash tests/check_emulator_ready.sh "${{ matrix.api }}"
+            RAK_AUDIT_DEBUG_DIR="$RUNNER_TEMP/rak-build/debug" RAK_SKIP_EXISTING_OFFLINE_SMOKE=1 bash tests/test_short_navigation_ci.sh after "${{ matrix.api }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: synthetic-rail-regression-${{ matrix.api }}-${{ github.run_id }}-${{ env.PRODUCT_SHA }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nav-evidence/
+          if-no-files-found: warn
+          retention-days: 5
+
