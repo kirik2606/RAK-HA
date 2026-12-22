@@ -1,0 +1,651 @@
+name: RAK HA v5.4.5 stable telemetry release
+on:
+  push:
+    branches: ['rc/5.4.5']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rak-telemetry-stable-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  release-needed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
+      scope: ${{ steps.scope.outputs.scope }}
+      upgrade: ${{ steps.scope.outputs.upgrade }}
+      upgrade_previous: ${{ steps.upgrade_plan.outputs.previous }}
+      upgrade_mode: ${{ steps.upgrade_plan.outputs.mode }}
+      upgrade_baselines: ${{ steps.upgrade_plan.outputs.baselines }}
+    steps:
+      - name: Check release intent and existing version
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REPOSITORY" != 'kirik2606/RAK-HA' ] || [ "$GITHUB_REF" != 'refs/heads/rc/5.4.5' ] || [[ "$GITHUB_EVENT_NAME" != push && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
+          if grep -Fxq 'v5.4.5' <<< "$tags"; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Release v5.4.5 already exists; no signing or publication will be performed."
+          else
+            # Every new revision of the explicitly designated first-party release
+            # branch must pass the full gates again. PRs and main cannot publish.
+            # The publication job also verifies that the branch still points
+            # at this exact SHA, so a superseded run cannot publish.
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify exact changed files (fail closed)
+        id: scope
+        env:
+          RAK_PUBLISH: ${{ steps.release.outputs.publish }}
+        run: python3 tests/ci_scope.py
+      - name: Pin prior published stable APK for signed upgrade tests
+        id: upgrade_plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAK_PUBLISH: ${{ steps.release.outputs.publish }}
+          RAK_UPGRADE: ${{ steps.scope.outputs.upgrade }}
+        run: |
+          python3 tests/ci_upgrade_plan.py plan
+          if [[ "$RAK_UPGRADE" == true ]]; then test "$(sed -n 's/^previous=//p' "$GITHUB_OUTPUT" | tail -n 1)" = '["5.4.4"]'; fi
+  publish-stable:
+    # All normal release checks and both official upgrade paths are mandatory.
+    needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/rc/5.4.5' && github.event_name != 'pull_request' && needs.release-needed.outputs.publish == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rak-release-unsigned-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-build/release
+      - name: Verify the exact tested unsigned APK and notices
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rak-build/release"
+          sha256sum --check SHA256SUMS
+          test "$(cat source-sha)" = "$GITHUB_SHA"
+          cp RAK-HA-v5.4.5-licenses.md RAK-HA-v5.4.5-sbom.json "$GITHUB_WORKSPACE/"
+          if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          fi
+      - name: Sign release APK with permanent key
+        env:
+          SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ks="$(mktemp "$RUNNER_TEMP/rak.XXXXXX.p12")"
+          trap 'rm -f "$ks"' EXIT
+          export SIGNING_PW="${SIGNING_SECRET%%:*}"
+          printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
+          unset SIGNING_SECRET
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.4.5.apk "$RUNNER_TEMP/rak-aligned.apk"
+          unset SIGNING_PW
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.4.5.apk | tee "$RUNNER_TEMP/rak-cert.txt"
+          grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
+      - name: Verify and publish the exact stable APK once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 'dbf1fbc69c2128801ac15848763714eaf1e01bc8'
+          test -z "$(git diff-tree --no-commit-id --name-only -r HEAD -- app/src/main/java app/src/main/res app/src/main/AndroidManifest.xml)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/5.4.5" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api repos/kirik2606/RAK-HA/commits/v5.4.4 --jq .sha)" = '14ee7e248bd9a3d78ba779c0f83bbbbfe451a889'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v5.4.4
+          python3 -c 'import json; e=json.load(open("release_evidence_5.4.5.json")); assert e["version"] == "5.4.5" and e["signed_review_revision"] == "dbf1fbc69c2128801ac15848763714eaf1e01bc8" and e["owner_release_approval"]["status"] == "approved" and e["ci"]["status"] == "required_before_publish"'
+          server_version="$(jq -er '.releases["5.4.5"].stable_integration.version' COMPATIBILITY.json)"
+          server_sha="$(jq -er '.releases["5.4.5"].stable_integration.revision' COMPATIBILITY.json)"
+          test "$server_version" = 2.0.6
+          test "$server_sha" = '7e7388155f94da68c67b70fbb248db6fce2c14dd'
+          test "$(gh api "repos/kirik2606/RAK-HA-Integration/commits/v$server_version" --jq .sha)" = "$server_sha"
+          gh api "repos/kirik2606/RAK-HA-Integration/releases/tags/v$server_version" | jq -e --arg asset "rak_ha-$server_version.zip" '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == $asset and (.digest | startswith("sha256:")))' >/dev/null
+          test "$(gh api repos/kirik2606/RAK-Car-Integration/commits/v2.0.4 --jq .sha)" = '2cad7fb356f37207adc1ff42f54e6cdf6b0aa59b'
+          gh api repos/kirik2606/RAK-Car-Integration/releases/tags/v2.0.4 | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_car.zip" and (.digest | startswith("sha256:")))' >/dev/null
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging RAK-HA-v5.4.5.apk | grep -F "package: name='ru.rak.ha' versionCode='144' versionName='5.4.5'"
+          sha256sum RAK-HA-v5.4.5.apk RAK-HA-v5.4.5-licenses.md RAK-HA-v5.4.5-sbom.json > RAK-HA-v5.4.5-SHA256SUMS
+          sha256sum --check RAK-HA-v5.4.5-SHA256SUMS
+          if git ls-remote --exit-code --tags origin refs/tags/v5.4.5 >/dev/null; then
+            echo "Release tag already exists; refusing reuse"; exit 1
+          else
+            test "$?" -eq 2
+          fi
+          gh release create v5.4.5 RAK-HA-v5.4.5.apk RAK-HA-v5.4.5-licenses.md RAK-HA-v5.4.5-sbom.json RAK-HA-v5.4.5-SHA256SUMS --title 'RAK HA v5.4.5' --notes-file docs/RELEASE_5.4.5.md --target "$GITHUB_SHA" --latest=true
+
+  safety-and-lint:
+    permissions:
+      contents: read
+      actions: read
+    needs: release-needed
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-cleanup: on-success
+      - name: Offline safety checks
+        run: |
+          set -euo pipefail
+          bash tests/test_gradle_ci.sh
+          python3 tests/test_ci_scope.py
+          python3 tests/test_ci_upgrade_plan.py
+          python3 tests/test_telemetry_review_upgrade.py
+          python3 tests/test_ux_audit_contract.py
+          python3 tests/check_repository.py
+          python3 tests/synthetic_press_log.py
+          mkdir -p "$RUNNER_TEMP/rak-tests"
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/SmsProtocol.java tests/SmsProtocolChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SmsProtocolChecks
+          javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/RakCommandObservation.java tests/RakCommandObservationChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.RakCommandObservationChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/RakApiWire.java tests/RakApiWireChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.RakApiWireChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{SensorExpression,SensorValueFormatter}.java tests/SensorCalculationChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SensorCalculationChecks
+      - name: Prepare disposable debug trust anchor
+        if: needs.release-needed.outputs.scope != 'docs'
+        run: bash tests/prepare_android_route_fixture.sh
+      - name: Generate distribution configuration for the trusted stable branch
+        if: github.repository == 'kirik2606/RAK-HA' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/rc/5.4.5' && needs.release-needed.outputs.publish == 'true')
+        env:
+          ZONT_CLIENT_EMAIL: ${{ secrets.ZONT_CLIENT_EMAIL }}
+        run: python3 tests/generate_provider_config.py app/src/release/assets/rak_provider_config.json
+      - name: Generate disposable debug identity (synthetic only)
+        if: needs.release-needed.outputs.scope != 'docs'
+        env:
+          ZONT_CLIENT_EMAIL: dev@example.invalid
+        run: python3 tests/generate_provider_config.py app/src/debug/assets/rak_provider_config.json
+      - name: Android static analysis and unsigned release build
+        run: |
+          if [ ! -d "$ANDROID_HOME/platforms/android-37.0" ] || [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
+          fi
+          set -euo pipefail
+          if [[ "${{ needs.release-needed.outputs.scope }}" != docs ]]; then
+            bash tests/gradle_ci.sh :app:lintRelease :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
+          else
+            bash tests/gradle_ci.sh :app:lintRelease :app:assembleRelease
+          fi
+          if [[ "${{ needs.release-needed.outputs.upgrade }}" == true ]]; then
+            bash tests/gradle_ci.sh -PrakUpgradeTest=true :app:assembleReleaseAndroidTest
+          fi
+      - name: Summarize all Android Lint findings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          report = Path("app/build/reports/lint-results-release.xml")
+          if not report.is_file():
+              print("Lint XML report not generated")
+          else:
+              issues = ET.parse(report).getroot().findall("issue")
+              for issue in issues:
+                  loc = issue.find("location")
+                  f = loc.get("file","") if loc is not None else ""
+                  f = f.split("/RAK-HA/RAK-HA/")[-1]
+                  line = loc.get("line","") if loc is not None else ""
+                  print(f'{issue.get("severity")} [{issue.get("id")}] {f}:{line}: {issue.get("message")}')
+              from collections import Counter
+              print("Totals:", dict(Counter(i.get("severity") for i in issues)))
+          PY
+      - name: Verify bundled notices and prepare release inventory
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, re, zipfile
+          root = pathlib.Path(".")
+          version = re.search(r"versionName '([^']+)'", (root / "app/build.gradle").read_text()).group(1)
+          report = root / "app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md"
+          bom = json.loads((root / "app/build/reports/rak/sbom.json").read_text())
+          assert bom["bomFormat"] == "CycloneDX" and bom["components"]
+          assert bom["metadata"]["component"]["version"] == version
+          assert "REVIEW REQUIRED" not in report.read_text()
+          with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
+              if "${{ needs.release-needed.outputs.publish }}" == "true":
+                  identity = json.loads(apk.read("assets/rak_provider_config.json"))
+                  assert set(identity) == {"ZONT_CLIENT_EMAIL"} and all(identity.values())
+              assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
+              for name in ("DISCLAIMER.md", "PRIVACY.md", "SECURITY.md"):
+                  assert apk.read("assets/" + name) == (root / name).read_bytes()
+          print("Verified dependency notices in APK and SBOM:", len(bom["components"]), "components")
+          PY
+          version="$(grep -o "versionName '[^']*'" app/build.gradle | cut -d"'" -f2)"
+          test -n "$version"
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md "RAK-HA-v${version}-licenses.md"
+          cp app/build/reports/rak/sbom.json "RAK-HA-v${version}-sbom.json"
+      - name: Audit resolved dependencies against OSV (advisory)
+        continue-on-error: true
+        run: python3 tests/audit_dependencies.py app/build/reports/rak/sbom.json
+      - name: Package exact unsigned release and inventory
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/rak-build/release"
+          mkdir -p "$out"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$out/candidate.apk"
+          version="$(grep -o "versionName '[^']*'" app/build.gradle | cut -d"'" -f2)"
+          test -n "$version"
+          cp "RAK-HA-v${version}-licenses.md" "RAK-HA-v${version}-sbom.json" "$out/"
+          printf '%s\n' "$GITHUB_SHA" > "$out/source-sha"
+          (cd "$out"; sha256sum candidate.apk "RAK-HA-v${version}-licenses.md" "RAK-HA-v${version}-sbom.json" source-sha > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rak-release-unsigned-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-build/release/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      - name: Package disposable debug inputs
+        if: needs.release-needed.outputs.scope != 'docs'
+        run: |
+          set -euo pipefail
+          debug="$RUNNER_TEMP/rak-build/debug"
+          mkdir -p "$debug"
+          cp app/build/outputs/apk/debug/app-debug.apk "$debug/app-debug.apk"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$debug/app-debug-androidTest.apk"
+          # The generated leaf key is only a disposable loopback fixture key,
+          # not an app identity or the permanent release signing key.
+          cp "$RUNNER_TEMP/rak-route/leaf.pem" "$RUNNER_TEMP/rak-route/leaf.key" "$RUNNER_TEMP/rak-route/ca.pem" "$debug/"
+          printf '%s\n' "$GITHUB_SHA" > "$debug/source-sha"
+          (cd "$debug"; sha256sum app-debug.apk app-debug-androidTest.apk leaf.pem leaf.key ca.pem source-sha > SHA256SUMS)
+      - name: Package signed-upgrade inputs only when required
+        if: needs.release-needed.outputs.upgrade == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAK_UPGRADE_MODE: ${{ needs.release-needed.outputs.upgrade_mode }}
+          RAK_UPGRADE_BASELINES: ${{ needs.release-needed.outputs.upgrade_baselines }}
+        run: |
+          set -euo pipefail
+          upgrade="$RUNNER_TEMP/rak-build/upgrade"
+          mkdir -p "$upgrade"
+          mapfile -t probes < <(find app/build/outputs/apk/androidTest/release -name '*.apk' -type f)
+          test "${#probes[@]}" -eq 1
+          cp "${probes[0]}" "$upgrade/probe-unsigned.apk"
+          if [ "$RAK_UPGRADE_MODE" = 'candidate' ] || [ "$RAK_UPGRADE_MODE" = 'full' ]; then
+            python3 tests/ci_upgrade_plan.py stage "$upgrade"
+            python3 tests/stage_telemetry_review_upgrade.py "$upgrade"
+            printf '%s\n' "$GITHUB_SHA" > "$upgrade/source-sha"
+            (cd "$upgrade"; sha256sum probe-unsigned.apk source-sha previous-*.apk previous-*.sha256 > SHA256SUMS)
+            exit 0
+          fi
+          echo "Unsupported upgrade mode: $RAK_UPGRADE_MODE" >&2
+          exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: needs.release-needed.outputs.scope != 'docs'
+        with:
+          name: rak-debug-fixture-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-build/debug/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: needs.release-needed.outputs.upgrade == 'true'
+        with:
+          name: rak-upgrade-inputs-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-build/upgrade/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+  history-secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan accessible Git history without publishing secret values
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --silent --show-error --output gitleaks.tar.gz 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz'
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum --check
+          tar -xzf gitleaks.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          umask 077
+          scan() {
+            local label="$1"; shift
+            local report="$RUNNER_TEMP/rak-${label}.json"
+            local rc=0
+            "$RUNNER_TEMP/gitleaks" "$@" --redact=100 --no-banner --exit-code=23 --report-format=json --report-path="$report" >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              echo "$label: no findings."
+            elif [ "$rc" -eq 23 ] && [ -f "$report" ]; then
+              python3 -c 'import json,sys; print(sys.argv[1]+": "+str(len(json.load(open(sys.argv[2]))))+" potential findings; review privately.")' "$label" "$report"
+            else
+              echo "::error::$label: scanner execution error (exit $rc)."
+            fi
+            rm -f "$report"
+            return "$rc"
+          }
+          mkdir -p "$RUNNER_TEMP/rak-snapshot"
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/rak-snapshot"
+          snapshot_status=0
+          history_status=0
+          scan current dir "$RUNNER_TEMP/rak-snapshot" || snapshot_status=$?
+          scan history git --log-opts='--all' . || history_status=$?
+          rm -rf "$RUNNER_TEMP/rak-snapshot"
+          # Run the unfiltered scan first. Only the exact reviewed historical alias may be excluded.
+          if [ "$snapshot_status" -eq 0 ] && [ "$history_status" -eq 23 ]; then
+            reviewed_status=0
+            scan reviewed-history git --log-opts='--all' --config "$GITHUB_WORKSPACE/tests/gitleaks.toml" . || reviewed_status=$?
+            if [ "$reviewed_status" -eq 0 ]; then
+              echo 'All history findings match the narrowly scoped, reviewed non-secret Android Keystore alias.'
+              history_status=0
+            fi
+          fi
+          if [ "$snapshot_status" -ne 0 ] || [ "$history_status" -ne 0 ]; then
+            echo '::error::Potential secrets or scan failure; review locally in a trusted environment. No secret values, paths or commit IDs are published.'
+            exit 1
+          fi
+  dependency-review:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/rc/5.4.5'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          base-ref: 14ee7e248bd9a3d78ba779c0f83bbbbfe451a889
+          head-ref: ${{ github.sha }}
+  android-api-v2:
+    # Validate stable compatibility and the exact additive stable gateway on all supported Android APIs.
+    needs: [release-needed, safety-and-lint]
+    if: needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'
+    name: android-api-v2 (API ${{ matrix.api }}, Integration ${{ matrix.server }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      RAK_SERVER_VERSION: ${{ matrix.server }}
+      RAK_EXTRA_ACTION_CANDIDATE: '1'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - api: 29
+            server: '2.0.5'
+            revision: 6629776ea603fd1d1469a3d578d1defaaeff31f1
+            extra_candidate: true
+          - api: 35
+            server: '2.0.5'
+            revision: 6629776ea603fd1d1469a3d578d1defaaeff31f1
+            extra_candidate: true
+          - api: 36
+            server: '2.0.5'
+            revision: 6629776ea603fd1d1469a3d578d1defaaeff31f1
+            extra_candidate: true
+          - api: '37.0'
+            server: '2.0.5'
+            revision: 6629776ea603fd1d1469a3d578d1defaaeff31f1
+            extra_candidate: true
+          - api: 29
+            server: '2.0.6'
+            revision: 7e7388155f94da68c67b70fbb248db6fce2c14dd
+            extra_candidate: true
+          - api: 35
+            server: '2.0.6'
+            revision: 7e7388155f94da68c67b70fbb248db6fce2c14dd
+            extra_candidate: true
+          - api: 36
+            server: '2.0.6'
+            revision: 7e7388155f94da68c67b70fbb248db6fce2c14dd
+            extra_candidate: true
+          - api: '37.0'
+            server: '2.0.6'
+            revision: 7e7388155f94da68c67b70fbb248db6fce2c14dd
+            extra_candidate: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: kirik2606/RAK-HA-Integration
+          ref: ${{ matrix.revision }}
+          path: isolated-integration
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13.5'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rak-debug-fixture-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-build/debug
+      - name: Verify and stage same-run debug APKs
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rak-build/debug"
+          sha256sum --check SHA256SUMS
+          test "$(cat source-sha)" = "$GITHUB_SHA"
+          mkdir -p "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" "$GITHUB_WORKSPACE/app/build/outputs/apk/androidTest/debug" "$RUNNER_TEMP/rak-route"
+          cp app-debug.apk "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/"
+          cp app-debug-androidTest.apk "$GITHUB_WORKSPACE/app/build/outputs/apk/androidTest/debug/"
+          cp leaf.pem leaf.key ca.pem "$RUNNER_TEMP/rak-route/"
+          chmod 600 "$RUNNER_TEMP/rak-route/leaf.key"
+      - name: Verify the exact gateway revision and manifest
+        run: |
+          set -euo pipefail
+          test "$(git -C isolated-integration rev-parse HEAD)" = "${{ matrix.revision }}"
+          python -c 'import json,os; assert json.load(open("isolated-integration/custom_components/rak_ha/manifest.json"))["version"] == os.environ["RAK_SERVER_VERSION"]'
+      - name: Install host test dependencies
+        run: python -m pip install -r isolated-integration/research/lab/requirements.txt cryptography==46.0.3
+      - name: Enable KVM for disposable emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Stage isolated HA 2026.12.0 and synthetic source
+        run: |
+          set -eu
+          config_dir="$(mktemp -d)"
+          printf 'frontend:\nhttp:\n  server_host: 127.0.0.1\n  use_x_forwarded_for: true\n  trusted_proxies:\n    - 127.0.0.2\nrecorder:\n  commit_interval: 1\nautomation: !include automations.yaml\n' > "$config_dir/configuration.yaml"
+          printf '[]\n' > "$config_dir/automations.yaml"
+          mkdir -p "$config_dir/custom_components"
+          cp -R isolated-integration/custom_components/rak_ha "$config_dir/custom_components/"
+          cp -R isolated-integration/research/foundation/fixture "$config_dir/custom_components/prizrak"
+          cp -R isolated-integration/research/foundation/rak_car_fixture "$config_dir/custom_components/rak_car"
+          if [[ "$RAK_SERVER_VERSION" == 2.0.6 ]]; then
+            python isolated-integration/research/release/patch_telemetry_candidate_probe.py fixture "$config_dir/custom_components/rak_car/__init__.py"
+          fi
+          # Overlay only the disposable synthetic source, never the pinned RAK HA Integration.
+          cp tests/android_synthetic_button.py "$config_dir/custom_components/prizrak/button.py"
+          cp tests/synthetic_press_log.py "$config_dir/custom_components/prizrak/synthetic_press_log.py"
+          touch "$config_dir/rak-synthetic-presses.log"
+          echo "RAK_SYNTHETIC_PRESS_LOG=$config_dir/rak-synthetic-presses.log" >> "$GITHUB_ENV"
+          echo "RAK_HA_CONFIG_DIR=$config_dir" >> "$GITHUB_ENV"
+          docker pull ghcr.io/home-assistant/home-assistant:2026.12.0
+      - name: Prepare pinned SDK tools and system image (retry downloads)
+        run: bash tests/prepare_android_emulator.sh "${{ matrix.api }}" "${{ matrix.api == 29 && 'default' || 'google_apis' }}"
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 29 && 'default' || 'google_apis' }}
+          arch: x86_64
+          disable-animations: true
+          cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash tests/check_emulator_ready.sh "${{ matrix.api }}"
+            bash tests/run_android_api_ci.sh
+      - name: Remove isolated container
+        if: always()
+        run: docker rm -f -v rak-ha-foundation-lab || true
+
+  signed-upgrade:
+    # Never provide the permanent signing key outside this exact, first-party release branch.
+    needs: [release-needed, safety-and-lint, history-secrets]
+    if: >-
+      github.repository == 'kirik2606/RAK-HA' &&
+      github.ref == 'refs/heads/rc/5.4.5' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.release-needed.outputs.publish == 'true' &&
+      needs.release-needed.outputs.upgrade == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        api: [29, '37.0']
+        previous: ['5.4.4', '5.4.5-rc.1']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rak-release-unsigned-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-build/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rak-upgrade-inputs-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-build/upgrade
+      - name: Verify same-run release and probe inputs
+        run: |
+          set -euo pipefail
+          for kind in release upgrade; do
+            (cd "$RUNNER_TEMP/rak-build/$kind"; sha256sum --check SHA256SUMS; test "$(cat source-sha)" = "$GITHUB_SHA")
+          done
+          test "${{ needs.release-needed.outputs.upgrade_mode }}" = 'full'
+          case "${{ matrix.previous }}" in '5.4.4'|'5.4.5-rc.1') ;; *) exit 1 ;; esac
+          (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check "previous-${{ matrix.previous }}.sha256")
+          cp "$RUNNER_TEMP/rak-build/upgrade/previous-${{ matrix.previous }}.apk" "$RUNNER_TEMP/rak-previous.apk"
+          if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          fi
+      - name: Sign ephemeral APKs without publishing or exporting the key
+        env:
+          SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$SIGNING_SECRET"
+          ks="$(mktemp "$RUNNER_TEMP/rak.XXXXXX.p12")"
+          trap 'rm -f "$ks" "$RUNNER_TEMP/rak-aligned.apk"' EXIT
+          export SIGNING_PW="${SIGNING_SECRET%%:*}"
+          printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
+          unset SIGNING_SECRET
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          sign() {
+            "$tools/zipalign" -f -p 4 "$1" "$RUNNER_TEMP/rak-aligned.apk"
+            "$tools/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out "$2" "$RUNNER_TEMP/rak-aligned.apk"
+          }
+          sign "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-candidate.apk"
+          sign "$RUNNER_TEMP/rak-build/upgrade/probe-unsigned.apk" "$RUNNER_TEMP/rak-probe.apk"
+          unset SIGNING_PW
+          for apk in "$RUNNER_TEMP/rak-previous.apk" "$RUNNER_TEMP/rak-candidate.apk" "$RUNNER_TEMP/rak-probe.apk"; do
+            "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/rak-cert.txt"
+            grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
+          done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare pinned SDK tools and system image (retry downloads)
+        run: bash tests/prepare_android_emulator.sh "${{ matrix.api }}" "${{ matrix.api == 29 && 'default' || 'google_apis' }}"
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 29 && 'default' || 'google_apis' }}
+          arch: x86_64
+          disable-animations: true
+          cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash tests/check_emulator_ready.sh "${{ matrix.api }}"
+            RAK_PREVIOUS_VERSION="${{ matrix.previous }}" bash tests/test_signed_upgrade.sh
+      - name: Remove disposable APKs
+        if: always()
+        run: rm -f "$RUNNER_TEMP/rak-previous.apk" "$RUNNER_TEMP/rak-candidate.apk" "$RUNNER_TEMP/rak-probe.apk" "$RUNNER_TEMP/rak-cert.txt"
+
+  visual-smoke:
+    # No HA, no real credentials, no permanent signing key. Only strictly allowlisted visual resources.
+    needs: [release-needed, safety-and-lint]
+    if: needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'visual' || needs.release-needed.outputs.scope == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 35, 36, '37.0']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rak-debug-fixture-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-build/debug
+      - name: Verify the exact same-run debug APKs
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rak-build/debug"
+          sha256sum --check SHA256SUMS
+          test "$(cat source-sha)" = "$GITHUB_SHA"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare pinned SDK tools and system image (retry downloads)
+        run: bash tests/prepare_android_emulator.sh "${{ matrix.api }}" "${{ matrix.api == 29 && 'default' || 'google_apis' }}"
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 29 && 'default' || 'google_apis' }}
+          arch: x86_64
+          disable-animations: true
+          cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash tests/check_emulator_ready.sh "${{ matrix.api }}"
+            bash tests/test_visual_smoke.sh

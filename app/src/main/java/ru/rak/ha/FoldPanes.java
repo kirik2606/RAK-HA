@@ -5,9 +5,19 @@ import android.widget.*;
 
 /** Two independent scroll regions on expanded and separating-fold windows. */
 final class FoldPanes extends FrameLayout {
+ private static final int SCROLL_TOP_DP=3;
  final MainActivity a;final LinearLayout controls,sensors,stack;final RefreshScroll single,first,second;String layoutKey="";Runnable onRefresh;boolean refreshing;
  FoldPanes(MainActivity owner){super(owner);a=owner;controls=a.vertical();sensors=a.vertical();stack=a.vertical();single=scroll();first=scroll();second=scroll();single.addView(stack);stack.addView(controls,new LinearLayout.LayoutParams(-1,-2));stack.addView(sensors,new LinearLayout.LayoutParams(-1,-2));addView(single,new FrameLayout.LayoutParams(-1,-1));}
- RefreshScroll scroll(){RefreshScroll s=new RefreshScroll(a,()->{if(onRefresh!=null)onRefresh.run();});s.setFillViewport(false);s.setClipToPadding(false);s.setPadding(0,a.dp(3),0,a.dp(4));return s;}
+ RefreshScroll scroll(){RefreshScroll s=new RefreshScroll(a,()->{if(onRefresh!=null)onRefresh.run();});s.setFillViewport(false);s.setClipToPadding(false);s.setPadding(0,a.dp(SCROLL_TOP_DP),0,a.dp(4));return s;}
+ // Only the left/combined scroll owns Auto's primary row. Preserve all bottom
+ // and side insets, including the independent sensors pane.
+ void tightPrimaryInset(boolean tight){
+  int top=a.dp(tight?0:SCROLL_TOP_DP);
+  setScrollTop(single,top);setScrollTop(first,top);
+ }
+ private static void setScrollTop(RefreshScroll s,int top){
+  if(s.getPaddingTop()!=top)s.setPadding(s.getPaddingLeft(),top,s.getPaddingRight(),s.getPaddingBottom());
+ }
  void refreshing(boolean on){refreshing=on;single.setRefreshing(on);first.setRefreshing(on);second.setRefreshing(on);}
  static void detach(View v){if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);}
  @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){super.onSizeChanged(w,h,oldW,oldH);post(()->arrange());}

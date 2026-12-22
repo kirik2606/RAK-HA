@@ -241,8 +241,20 @@ public final class RakApiProbe extends Instrumentation {
             String mode = args.getString("mode");
             localOrigin=args.getString("local_origin");alternateOrigin=args.getString("alternate_origin");unavailableOrigin=args.getString("unavailable_origin");
             require("1".equals(args.getString("isolated")));
-            if ("offline_visual".equals(mode)) {
+            if ("short_nav".equals(mode)) {
+                new RakShortNavProbe(this,context).run(args.getString("fixture"),
+                    "1".equals(args.getString("rail")), "1".equals(args.getString("audit_only")),
+                    "1".equals(args.getString("resize")));
+            } else if ("fold_layout".equals(mode)) {
+                new RakFoldLayoutProbe(this,context).run(args.getString("fixture"),
+                    "1".equals(args.getString("center")), "1".equals(args.getString("expanded_text")),
+                    "1".equals(args.getString("audit_only")), "1".equals(args.getString("resize")));
+            } else if ("mechanics_evidence".equals(mode)) {
+                new RakMechanicsEvidenceProbe(this,context).run(args.getString("topic"));
+            } else if ("offline_visual".equals(mode)) {
                 new RakOfflineVisualProbe(this,context).run(args.getString("theme_mode","system"));
+            } else if ("bind_widget_fixture".equals(mode)) {
+                result.putInt("widget_id",RakPresentationProbe.bindWidgetFixture(context));
             } else if ("lan_permission_denied".equals(mode)) {
                 RakDiagnosticChecks.permissionDenied(context);
             } else if ("lan_permission_granted".equals(mode)) {
@@ -252,6 +264,13 @@ public final class RakApiProbe extends Instrumentation {
             } else if ("diagnostics".equals(mode)) {
                 RakDiagnosticChecks.run(context);
                 diagnosticUi(context);
+            } else if ("telemetry_audit".equals(mode)) {
+                DirectCloudChecks.haTelemetryChecks();
+            } else if ("zont_gps_bridge".equals(mode)) {
+                String encoded=args.getString("fixture","");
+                require(!encoded.isEmpty()&&encoded.length()<12000);
+                String raw=new String(android.util.Base64.decode(encoded,android.util.Base64.DEFAULT),StandardCharsets.UTF_8);
+                ZontGatewayWireChecks.run(raw,VehicleMap::coordinates);
             } else if ("sensor_types".equals(mode)) {
                 RakSensorChecks.run();DirectCloudChecks.run();
             } else if ("sensor_contract".equals(mode)) {
@@ -280,8 +299,10 @@ public final class RakApiProbe extends Instrumentation {
                     require(refused);
                     session.finish();
                 }
+            } else if ("native_phase_state".equals(mode)) {
+                new RakCarReadProbe(this,context).nativePhase(args.getString("provider",""),args.getString("phase_stage",""),result);
             } else if ("rak_car_fresh".equals(mode)||"rak_car_stale".equals(mode)) {
-                new RakCarReadProbe(this,context).run("rak_car_stale".equals(mode));
+                new RakCarReadProbe(this,context).run("rak_car_stale".equals(mode),args.getString("server",""));
             } else if ("reject_old_qr".equals(mode)) {
                 boolean rejected=false;try{invitation();}catch(IllegalArgumentException expected){rejected=true;}
                 require(rejected&&!RakApiProfiles.configured(SecureStorage.prefs(context)));
@@ -478,7 +499,7 @@ public final class RakApiProbe extends Instrumentation {
                 require(event(diagnosticEvents(context),"local","AUTH_PROVE","OK")&&!event(diagnosticEvents(context),"external","AUTH_CHALLENGE","START"));
                 local(RakApiProfiles.editAddresses(context,localOrigin,""));
             } else if ("presentation".equals(mode) || "restricted_presentation".equals(mode)) {
-                new RakPresentationProbe(this,context).run("restricted_presentation".equals(mode));
+                new RakPresentationProbe(this,context).run("restricted_presentation".equals(mode),Integer.parseInt(args.getString("widget_id","0")));
             } else if ("command".equals(mode)) {
                 RakApiIdentity.Profile profile = RakApiProfiles.active(context);
                 local(profile);
@@ -618,8 +639,41 @@ public final class RakApiProbe extends Instrumentation {
                     }
                 }
             }
+            if(failure instanceof AssertionError)for(StackTraceElement frame:failure.getStackTrace()){
+                if((DirectCloudChecks.class.getName().equals(frame.getClassName())
+                        ||RakSensorChecks.class.getName().equals(frame.getClassName())
+                        ||ProviderTransportChecks.class.getName().equals(frame.getClassName()))
+                        &&!"require".equals(frame.getMethodName())){
+                    failureCode+="_"+frame.getClassName().substring(frame.getClassName().lastIndexOf('.')+1)+"_L"+frame.getLineNumber();
+                    break;
+                }
+            }
             // Include only method source lines from our own synthetic probe, including nested UI assertions.
             if(failure instanceof AssertionError){Throwable nested=failure;for(int depth=0;nested!=null&&depth<4;depth++,nested=nested.getCause()){for(StackTraceElement frame:nested.getStackTrace()){if((RakOfflineVisualProbe.class.getName().equals(frame.getClassName())||RakPresentationProbe.class.getName().equals(frame.getClassName()))&&!"require".equals(frame.getMethodName())&&!"ui".equals(frame.getMethodName())){failureCode+="_"+(frame.getClassName().endsWith("RakOfflineVisualProbe")?"OFFLINE":"PRESENTATION")+"_L"+frame.getLineNumber();break;}}}}
+            if(failure instanceof AssertionError){
+                Throwable nested=failure;
+                for(int depth=0;nested!=null&&depth<4;depth++,nested=nested.getCause()){
+                    for(StackTraceElement frame:nested.getStackTrace()){
+                        if(RakCarReadProbe.class.getName().equals(frame.getClassName())
+                                && !"require".equals(frame.getMethodName()) && !"ui".equals(frame.getMethodName())){
+                            failureCode+="_CAR_L"+frame.getLineNumber();
+                            break;
+                        }
+                    }
+                }
+            }
+            if(failure instanceof AssertionError){
+                Throwable nested=failure;
+                manualUi: for(int depth=0;nested!=null&&depth<4;depth++,nested=nested.getCause()){
+                    for(StackTraceElement frame:nested.getStackTrace()){
+                        if(RakManualTecelDashboardProbe.class.getName().equals(frame.getClassName())
+                                && !"require".equals(frame.getMethodName()) && !"start".equals(frame.getMethodName())){
+                            failureCode+="_MANUAL_UI_L"+frame.getLineNumber();
+                            break manualUi;
+                        }
+                    }
+                }
+            }
             RakConnectionLog.Diagnostic diagnostic=RakConnectionLog.diagnostic(failure);
             if(diagnostic!=null)failureCode+="_"+diagnostic.stage.name()+"_"+diagnostic.error.name()+"_HTTP"+diagnostic.http;
             if(failure instanceof RakApiProfiles.AddressFailure){

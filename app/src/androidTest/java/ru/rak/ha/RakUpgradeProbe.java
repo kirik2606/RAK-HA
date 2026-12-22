@@ -34,6 +34,12 @@ public final class RakUpgradeProbe extends Instrumentation {
     private String candidateVersion(){return args.getString("candidate_version","5.4.1");}
     private int candidateCode(){return Integer.parseInt(args.getString("candidate_code","119"));}
     private int previousCode(){if(args.containsKey("previous_code"))return Integer.parseInt(args.getString("previous_code"));switch(previous()){case "5.4.2-rc.14":return 133;case "5.4.2-rc.13":return 132;case "5.4.2-rc.11":return 130;case "5.4.2-rc.10":return 129;case "5.4.2-rc.9":return 128;case "5.4.2-rc.8":return 127;case "5.4.2-rc.7":return 126;case "5.4.2-rc.6":return 125;case "5.4.2-rc.5":return 124;case "5.4.2-rc.4":return 123;case "5.4.2-rc.3":return 122;case "5.4.2-rc.2":return 121;case "5.4.2-rc.1":return 120;case "5.4.1":return 119;case "5.4.0":return 118;default:return 114;}}
+    private boolean disposableSigner(){return "1".equals(args.getString("disposable_signer","0"));}
+    private static boolean sameSigner(android.content.pm.PackageInfo own,android.content.pm.PackageInfo candidate){
+        return own.signingInfo!=null&&candidate.signingInfo!=null
+            &&!own.signingInfo.hasMultipleSigners()&&!candidate.signingInfo.hasMultipleSigners()
+            &&java.util.Arrays.equals(own.signingInfo.getApkContentsSigners(),candidate.signingInfo.getApkContentsSigners());
+    }
     private boolean legacyStable(){return "5.2.4".equals(previous());}
     private static final String ARCHIVED="77777777-7777-4777-8777-777777777777";
     private static final String PANDORA="88888888-8888-4888-8888-888888888888";
@@ -96,9 +102,16 @@ public final class RakUpgradeProbe extends Instrumentation {
         android.content.pm.PackageInfo candidate=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags|android.content.pm.PackageManager.GET_SIGNATURES);
         require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&candidateVersion().equals(candidate.versionName)
                 &&AppUpdates.code(candidate)==candidateCode()&&AppUpdates.code(own)==previousCode(),"candidate identity/version");
-        require(AppUpdates.signed(candidate)&&AppUpdates.signed(own),"both packages have the pinned current signer");
-        if(AppUpdates.verified(c,apk,candidateVersion()))legacyVerifier="PASS";
-        else throw new AssertionError(previous()+" updater rejected signed candidate");
+        if(disposableSigner()){
+            require(sameSigner(own,candidate),"same disposable signer for Android in-place migration");
+            require(!AppUpdates.signed(candidate)&&!AppUpdates.signed(own)
+                &&!AppUpdates.verified(c,apk,candidateVersion()),"disposable signer rejected by production updater");
+            legacyVerifier="disposable_signer_not_distribution";
+        }else{
+            require(AppUpdates.signed(candidate)&&AppUpdates.signed(own),"both packages have the pinned current signer");
+            if(AppUpdates.verified(c,apk,candidateVersion()))legacyVerifier="PASS";
+            else throw new AssertionError(previous()+" updater rejected signed candidate");
+        }
         require(!AppUpdates.verified(c,apk,previous()),"wrong version rejected");
         File bad=new File(c.getCacheDir(),"invalid.apk");
         try(FileOutputStream out=new FileOutputStream(bad)){out.write(bytes("not an APK"));}
@@ -107,7 +120,7 @@ public final class RakUpgradeProbe extends Instrumentation {
     }
     private void after(Context c)throws Exception{
         require(candidateVersion().equals(AppUpdates.version(c)),"upgraded version");
-        require(ProviderConfig.load(c).configured("starline")&&ProviderConfig.load(c).configured("zont")&&ProviderConfig.load(c).value("STARLINE_APP_ID").isEmpty()&&ProviderConfig.load(c).value("STARLINE_APP_SECRET").isEmpty(),"distribution identity present in signed upgrade");
+        require(ProviderConfig.load(c).configured("starline")&&(ProviderConfig.load(c).configured("zont")!=disposableSigner())&&ProviderConfig.load(c).value("STARLINE_APP_ID").isEmpty()&&ProviderConfig.load(c).value("STARLINE_APP_SECRET").isEmpty(),"distribution identity present only in a production-signed upgrade input");
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             require(sample(k).equals(SecureStorage.readText(c,k)),"preserved encrypted "+k.name());
         SharedPreferences p=SecureStorage.prefs(c);
@@ -139,7 +152,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         exerciseProfiles(c,paired);
         require(VehicleProfiles.swap(p,archived,null,null),"select archived car for provider isolation");SharedPreferences.Editor ed=p.edit();SecureStorage.write(c,ed,SecureStorage.Kind.EXTERNAL,bytes("{\"provider\":\"zont\",\"token\":\"synthetic-fixture\"}"));require(ed.putString("direct_provider","zont").putString("online_source","zont").putString("external_device","123").putString("cloud_device","123").remove("tecel_cipher").remove("tecel_iv").commit(),"store new provider");require(OnlineSettings.external(p)&&OnlineSettings.saved(p),"external selected");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null)&&!p.contains("external_cipher"),"external credential isolated from primary");require(VehicleProfiles.swap(p,archived,null,null)&&SecureStorage.readText(c,SecureStorage.Kind.EXTERNAL).contains("synthetic-fixture"),"external archive preserved");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore primary");
         File apk=new File(AppUpdates.folder(c),"upgrade-probe.apk");
-        require(apk.isFile()&&AppUpdates.signed(AppUpdates.archiveInfo(c,apk)),"new archive parser verifies pinned signer");
+        require(apk.isFile()&&(AppUpdates.signed(AppUpdates.archiveInfo(c,apk))!=disposableSigner()),"new archive parser enforces production signer");
         require(!AppUpdates.verified(c,apk,candidateVersion()),"same version rejected");
         apk.delete();new File(c.getExternalFilesDir(null),"rak-candidate.apk").delete();
     }

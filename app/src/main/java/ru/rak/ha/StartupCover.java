@@ -45,7 +45,7 @@ final class StartupCover extends View {
   return new android.graphics.drawable.LayerDrawable(new Drawable[]{layer(c,R.drawable.ic_brand_fill,DesignTokens.tint(p.panel,p.accent,8)),layer(c,R.drawable.ic_brand_glass,DesignTokens.tint(p.bg,p.accent,22)),layer(c,R.drawable.ic_brand_text,p.text),layer(c,R.drawable.ic_brand_accent,p.accent)});
  }
  // Data resolution means snapshot, cached display or a real terminal/error state, not vehicle availability.
- void rendered(boolean initialResolved,String currentStage){ready=true;resolved=initialResolved;stage=currentStage;setContentDescription(getContext().getString(R.string.app_name)+". "+stage);invalidate();}
+ void rendered(boolean initialResolved,String currentStage){ready=true;resolved=initialResolved;stage=currentStage;setContentDescription(getContext().getString(R.string.app_name)+(stage.isEmpty()?"":". "+stage));invalidate();}
  boolean measured(){
   return ready&&hiddenContent.isAttachedToWindow()&&hiddenContent.isLaidOut()&&!hiddenContent.isLayoutRequested()
     &&panes.isAttachedToWindow()&&panes.isLaidOut()&&!panes.isLayoutRequested()&&!panes.layoutKey.isEmpty()

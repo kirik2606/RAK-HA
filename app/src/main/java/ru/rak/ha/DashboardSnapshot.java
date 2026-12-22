@@ -43,9 +43,8 @@ final class DashboardSnapshot {
    if(s==null)continue;
    if(direct&&!retainDirect(c,e)){values.remove(id);continue;}
    JSONObject at=s.optJSONObject("attributes");JSONObject attr=c.obj("unit_of_measurement",at==null?"":at.optString("unit_of_measurement",""),"friendly_name",at==null?"":at.optString("friendly_name",""));
-   JSONObject previous=values.get(id);String observed=s.optString("last_updated","");
-   // Repeated Pandora snapshots do not establish a new speed measurement.
-   if(direct&&"pandora".equals(OnlineSettings.source(c.p))&&id.equals(c.tecelId("sensor",c.selected,"speed"))&&previous!=null&&s.optString("state").equals(previous.optString("state")))observed=previous.optString("last_updated",observed);
+   // Use the field's source timestamp. Replays keep it; a new equal-value sample advances it.
+   String observed=s.optString("last_updated","");
    values.put(id,c.obj("entity_id",id,"state",s.optString("state"),"last_updated",observed,"attributes",attr));
   }
   entities.clear();entities.putAll(next);values.keySet().retainAll(next.keySet());name=c.display(c.selected);if(c.last>0&&!values.isEmpty())time=c.last;

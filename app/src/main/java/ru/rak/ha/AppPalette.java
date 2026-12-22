@@ -30,7 +30,10 @@ final class AppPalette {
  }
  /** Decorative text on a tinted surface must still meet the text contrast target. */
  static int statusSurface(int base,int foreground){
-  for(int n=10;n>=0;n--){int surface=DesignTokens.tint(base,foreground,n);if(MainActivity.contrast(surface,foreground)>=4.5)return surface;}
+  return statusSurface(base,foreground,10);
+ }
+ static int statusSurface(int base,int foreground,int tint){
+  for(int n=tint;n>=0;n--){int surface=DesignTokens.tint(base,foreground,n);if(MainActivity.contrast(surface,foreground)>=4.5)return surface;}
   return base;
  }
  static void tintInput(EditText e,int accent){

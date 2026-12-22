@@ -9,9 +9,10 @@ final class PandoraStreamState {
  private long linkRevision,linkStamp;private boolean streamLink;
  long linkRevision(){return linkRevision;}
  void streamLost(){streamLink=false;}
- private static final String[] FIELDS={"bit_state_1","engine_rpm","speed","voltage","cabin_temp","out_temp","engine_temp","mileage","fuel","x","y"};
+ private static final String[] FIELDS={"bit_state_1","engine_rpm","engine_remains","speed","voltage","cabin_temp","out_temp","engine_temp","mileage","fuel","x","y"};
  PandoraStreamState(JSONObject raw)throws JSONException{device=new JSONObject(raw.toString());id=DirectCloudModel.id(raw.opt("id"));}
  static String rawField(String key){
+  if("remote_start_remaining_minutes".equals(key))return "engine_remains";
   switch(key){case "guard":case "central_lock":case "engine_running":case "remote_start":case "ignition":case "ignition_switch":case "alarm":case "driver_door":case "front_pass_door":case "rear_left_door":case "rear_right_door":case "hood":case "trunk":return "bit_state_1";
    case "rpm":return "engine_rpm";case "battery_voltage":return "voltage";case "temperature":return "cabin_temp";case "outside_temperature":return "out_temp";case "engine_temperature":return "engine_temp";case "odometer":return "mileage";case "fuel_level":return "fuel";case "latitude":return "x";case "longitude":return "y";default:return key;}
  }
@@ -36,6 +37,7 @@ final class PandoraStreamState {
   long command=DirectCloudModel.epochMillis(patch.opt("command_utc"));if(command>0&&command>=DirectCloudModel.epochMillis(times.opt("command")))times.put("command",command/1000);
   if(stamp>System.currentTimeMillis()+30000)return;
   for(String key:FIELDS)if(patch.has(key)){
+   if("engine_remains".equals(key)&&DirectCloudModel.epochMillis(patch.opt("state_utc"))==0)continue;
    long prior=ages.optLong(key,0);
    if((stamp>0&&stamp>=prior)||(!values.has(key)&&stamp==0)){
     values.put(key,patch.opt(key));ages.put(key,stamp);

@@ -3,7 +3,10 @@ package ru.rak.ha;
 import android.os.SystemClock;
 import org.json.JSONObject;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** One foreground live feed. Each renewed channel is authenticated and starts with a new snapshot. */
 final class RakDashboard implements AutoCloseable {
@@ -13,16 +16,30 @@ final class RakDashboard implements AutoCloseable {
     private volatile boolean running;
     private volatile RakApiSession session;
     private final AtomicBoolean refresh=new AtomicBoolean();
+    private final AtomicLong providerManual=new AtomicLong();
+    private final long foreground;
+    private final String refreshScope;
+    private HaVehicleRefresh.Wait providerWait,lateProviderWait;
+    private long lateProviderUntil;
+    private final HaVehicleRefresh.DeferredTecel deferredTecel=new HaVehicleRefresh.DeferredTecel();
+    private HaVehicleRefresh.Status providerStatus;
     private volatile long fastUntil;
     void fastReadFor(long ms){fastUntil=SystemClock.elapsedRealtime()+Math.min(20000,Math.max(0,ms));refresh();}
     void stopFastRead(){fastUntil=0;}
     private boolean fast(){return SystemClock.elapsedRealtime()<fastUntil;}
-    RakDashboard(CloudScreen c) { this.c=c; access=new RakApiVehicle.Access(c.a,c.selected); }
+    RakDashboard(CloudScreen c) {
+        this.c=c;access=new RakApiVehicle.Access(c.a,c.selected);
+        foreground=MainActivity.haRefreshForeground.ticket();
+        refreshScope=VehicleProfiles.active(access.prefs)+"\n"+access.selected;
+        providerManual.set(c.haManualTicket());
+    }
     void start() {
         running = true;
         new Thread(() -> { try { run(); } finally { running = false; } }, "rak-live").start();
     }
     void refresh() { refresh.set(true); }
+    void requestProviderRefresh(long ticket){providerManual.set(ticket);refresh();}
+    void cancelProviderRefresh(){providerManual.set(0);}
     boolean current() { return !cancelled && access.current(); }
     boolean running() { return running && !cancelled; }
     private void check() throws IOException { if(!current())throw new IOException("RAK feed cancelled"); }
@@ -31,6 +48,78 @@ final class RakDashboard implements AutoCloseable {
         java.util.ArrayList<RakSensorCatalog.Sensor> extras=RakSensorCatalog.parse(catalog);
         long received=System.currentTimeMillis();
         c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakSnapshot(cp,st,lo,extras,external,received,full);});
+    }
+    private void admitProvider(long ticket,HaVehicleRefresh.Status status){
+        if(ticket>0)c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakProviderRefreshAdmitted(ticket,status);});
+    }
+    private void finishProvider(long ticket,HaVehicleRefresh.Outcome outcome){
+        if(ticket>0)c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakProviderRefreshFinished(ticket,outcome);});
+    }
+    static Map<String,HaVehicleRefresh.Sample> observations(JSONObject state,long now,boolean currentOnly){
+        Map<String,HaVehicleRefresh.Sample> readings=new HashMap<>();
+        for(String key:RakApiVehicle.STATE){
+            // Metadata alone is not vehicle telemetry and cannot finish a refresh.
+            if("connection".equals(key)||"serial_no".equals(key)||"last_update".equals(key)||"last_device_exchange_time".equals(key))continue;
+            JSONObject field=state.optJSONObject(key);if(field==null)continue;
+            long received=VehicleSafety.observedMillis(RakApiVehicle.observed(field));
+            long measured=VehicleSafety.observedMillis(RakApiVehicle.measured(field));
+            if(received<=0||currentOnly&&("unknown".equals(RakApiVehicle.value(key,field))||
+                !AutostartState.recent(received,now,AutostartState.SAMPLE_MS)||
+                (measured>0&&!AutostartState.recent(measured,now,AutostartState.SAMPLE_MS))))continue;
+            readings.put(key,new HaVehicleRefresh.Sample(received,measured));
+        }
+        return readings;
+    }
+    /** Called only after a primary snapshot was offered to the UI; no extra polling cadence. */
+    private boolean refreshProviderAfterSnapshot(RakApiSession s,JSONObject caps,JSONObject state,boolean stateAllowed)throws Exception{
+        long manual=providerManual.getAndSet(0);
+        boolean canRead=stateAllowed&&RakApiVehicle.permitted(caps,"vehicle.read");
+        boolean supported=canRead&&RakApiVehicle.available(caps,"vehicle_refresh_available");
+        boolean bound=current()&&MainActivity.haRefreshForeground.current(foreground);
+        if(!bound)return false;
+        long wall=System.currentTimeMillis(),mono=SystemClock.elapsedRealtime();
+        if(lateProviderWait!=null){
+            if(!supported||mono>=lateProviderUntil||manual>0)lateProviderWait=null;
+            else if(lateProviderWait.observe(observations(state,wall,true))){
+                finishProvider(lateProviderWait.manual,HaVehicleRefresh.Outcome.OBSERVED);
+                lateProviderWait=null;
+            }
+        }
+        if(providerWait!=null){
+            if(manual>0){providerWait.joinManual(manual);if(supported)admitProvider(manual,providerStatus);}
+            boolean expired=providerWait.expired(mono);
+            boolean observed=supported&&providerWait.observe(observations(state,wall,true));
+            if(observed||expired||!supported||providerWait.pollLimitReached()){
+                HaVehicleRefresh.Outcome outcome=!canRead?HaVehicleRefresh.Outcome.NO_READ:
+                        !supported?HaVehicleRefresh.Outcome.UNAVAILABLE:
+                        observed?HaVehicleRefresh.Outcome.OBSERVED:providerStatus.missing();
+                finishProvider(providerWait.manual,outcome);
+                if(providerWait.manual>0&&outcome.inline()){
+                    lateProviderWait=providerWait;
+                    lateProviderUntil=mono+HaVehicleRefresh.ManualFeedback.SHOW_MS;
+                }
+                providerWait=null;providerStatus=null;
+            }
+            return false;
+        }
+        boolean cold=MainActivity.haRefreshForeground.claimCold(foreground,refreshScope,supported,bound);
+        boolean nativeTecel=supported&&RakApiVehicle.available(caps,"tecel_session_independent");
+        boolean fresh=nativeTecel&&HaVehicleLinkSnapshot.read(caps,state,wall).coreAt>0;
+        boolean deferredRetry=deferredTecel.retry(mono,nativeTecel,fresh,manual>0);
+        if(manual==0&&!cold&&!deferredRetry)return false;
+        if(!supported){finishProvider(manual,canRead?HaVehicleRefresh.Outcome.LEGACY:HaVehicleRefresh.Outcome.NO_READ);return false;}
+        check();if(!MainActivity.haRefreshForeground.current(foreground))return false;
+        providerStatus=s.refreshVehicle();
+        if(cold&&manual==0&&nativeTecel&&!fresh&&providerStatus==HaVehicleRefresh.Status.DEFERRED)
+            deferredTecel.deferred(SystemClock.elapsedRealtime());
+        if(providerStatus.observes()){
+            providerWait=new HaVehicleRefresh.Wait(observations(state,wall,false),wall,mono,manual);
+            admitProvider(manual,providerStatus);
+        }else{
+            finishProvider(manual,providerStatus.missing());
+            providerStatus=null;
+        }
+        return true;
     }
     // Only the read-only dashboard can reconnect after a temporary HTTP failure.
     // Authorization, incompatible API, TLS and rate-limit failures remain blocked.
@@ -45,10 +134,18 @@ final class RakDashboard implements AutoCloseable {
         }
         return false;
     }
+    static ReadRecovery.OptionalOutcome optionalFailure(boolean primaryAccepted,Exception e){
+        RakConnectionLog.Diagnostic d=RakConnectionLog.diagnostic(e);
+        int http=d==null?0:d.http;
+        boolean unavailable=e instanceof RakApiTransport.Refused&&!((RakApiTransport.Refused)e).forbidden;
+        return ReadRecovery.optional(primaryAccepted,http,unavailable,blocksAutomaticReconnect(e)||!(e instanceof IOException));
+    }
     private void run(){
         try{
+            long optionalRetryAfter=0;
             while(current()){
                 refresh.set(false);
+                boolean renewAfterOptional=false;
                 try(RakApiSession s=access.connect()){
                     session=s;check();
                     long until=SystemClock.elapsedRealtime()+780000;
@@ -60,25 +157,47 @@ final class RakDashboard implements AutoCloseable {
                         boolean locationAllowed=RakApiVehicle.available(caps,"location_available");
                         JSONObject stateReply=stateAllowed?(RakSensorCatalog.enabled(caps)?s.stateExtended():s.state()):new JSONObject();
                         JSONObject state=stateAllowed?RakApiVehicle.fields(stateReply):new JSONObject();
-                        if(stateAllowed)post(caps,state,locationAllowed?cachedLocation:new JSONObject(),stateReply,s.external(),false);
+                        if(stateAllowed)post(caps,state,locationAllowed?cachedLocation:new JSONObject(),stateReply,s.external(),!locationAllowed);
+                        if(refreshProviderAfterSnapshot(s,caps,state,stateAllowed))requests++;
                         // In the bounded command window prioritize vehicle state, not GPS.
                         // Continue checking authorization each cycle, and keep the normal request cap.
                         boolean fastRead=fast()&&stateAllowed;
                         requests+=(stateAllowed?1:0);
                         if(!fastRead){
-                            JSONObject location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();cachedLocation=location;
-                            requests+=(locationAllowed?1:0);
-                            JSONObject diagnostic=RakTelemetrySummary.of(caps,state,location,stateReply);
-                            String signature=diagnostic.toString();if(!signature.equals(lastDiagnostic)){s.telemetryDiagnostic(diagnostic);lastDiagnostic=signature;}
-                            post(caps,state,location,stateReply,s.external(),true);
+                            JSONObject location=new JSONObject();
+                            if(locationAllowed&&SystemClock.elapsedRealtime()>=optionalRetryAfter){
+                                requests++;
+                                try{location=RakApiVehicle.fields(s.location());}
+                                catch(Exception problem){
+                                    ReadRecovery.OptionalOutcome recover=optionalFailure(stateAllowed,problem);
+                                    if(recover==ReadRecovery.OptionalOutcome.FAIL)throw problem;
+                                    cachedLocation=new JSONObject();
+                                    optionalRetryAfter=SystemClock.elapsedRealtime()+30000;
+                                    if(recover==ReadRecovery.OptionalOutcome.RENEW){
+                                        post(caps,state,cachedLocation,stateReply,s.external(),true);
+                                        renewAfterOptional=true;
+                                        c.ui.post(()->{if(current()&&c.rakLive==this)c.rakOptionalInterrupted();});
+                                        break;
+                                    }
+                                }
+                            }
+                            cachedLocation=location;
+                            // This diagnostic is local bookkeeping, not a second read of vehicle state.
+                            try{
+                                JSONObject diagnostic=RakTelemetrySummary.of(caps,state,location,stateReply);
+                                String signature=diagnostic.toString();if(!signature.equals(lastDiagnostic)){s.telemetryDiagnostic(diagnostic);lastDiagnostic=signature;}
+                            }catch(org.json.JSONException|IllegalArgumentException ignored){lastDiagnostic="";}
+                            // With no location permission the primary snapshot was already complete.
+                            if(!stateAllowed||locationAllowed)post(caps,state,location,stateReply,s.external(),true);
                         }
                         if(!locationAllowed)cachedLocation=new JSONObject();
                         for(int n=0;n<(fast()?6:20)&&current()&&!refresh.get();n++)Thread.sleep(250);
                         check();refresh.getAndSet(false);
                         caps=s.capabilities();requests++;
                     }
-                    if(current())s.finish();
+                    if(current()&&!renewAfterOptional)s.finish();
                 }finally{session=null;}
+                if(renewAfterOptional)for(int n=0;n<20&&current()&&!refresh.get();n++)Thread.sleep(250);
             }
         }catch(Exception e){
             if(!current())return;

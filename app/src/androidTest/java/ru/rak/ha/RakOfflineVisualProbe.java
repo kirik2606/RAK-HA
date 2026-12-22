@@ -45,6 +45,142 @@ final class RakOfflineVisualProbe {
         for(android.app.Dialog d:new java.util.ArrayList<>(a.dialogs))if(d.isShowing()){View v=described(d.getWindow().getDecorView(),label);if(v!=null)return v;}
         return null;
     }
+    static View textView(View view,String label){
+        if(view instanceof android.widget.TextView&&label.contentEquals(((android.widget.TextView)view).getText()))return view;
+        if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++){View found=textView(group.getChildAt(i),label);if(found!=null)return found;}}
+        return null;
+    }
+    static boolean clickEntry(View root,String label){
+        View view=textView(root,label);
+        while(view!=null){if(view.isClickable())return view.performClick();android.view.ViewParent parent=view.getParent();view=parent instanceof View?(View)parent:null;}
+        return false;
+    }
+    static android.widget.EditText editText(View v,String hint){
+        if(v instanceof android.widget.EditText&&(hint==null||hint.contentEquals(((android.widget.EditText)v).getHint())))return (android.widget.EditText)v;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){android.widget.EditText found=editText(g.getChildAt(i),hint);if(found!=null)return found;}}
+        return null;
+    }
+    static View shownDialog(MainActivity a){
+        for(android.app.Dialog d:a.dialogs)if(d.isShowing())return d.getWindow().getDecorView();
+        throw new AssertionError("Expected app dialog");
+    }
+    MainActivity launch(){
+        return (MainActivity)instrumentation.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+    void declineFreshLegal(){
+        MainActivity declined=launch();
+        instrumentation.waitForIdleSync();
+        ui("decline-first-use",()->{
+            require("legal_accept".equals(declined.page));
+            require(click(declined.root,"Не принимаю — выйти"));
+            require(declined.isFinishing()&&!LegalScreen.accepted(declined.prefs)&&!declined.demo());
+        });
+        instrumentation.waitForIdleSync();
+    }
+    void await(String stage,java.util.function.BooleanSupplier condition)throws Exception{
+        long until=SystemClock.elapsedRealtime()+12000;
+        while(SystemClock.elapsedRealtime()<until){
+            AtomicBoolean pass=new AtomicBoolean();ui(stage,()->pass.set(condition.getAsBoolean()));if(pass.get())return;Thread.sleep(70);
+        }
+        throw new AssertionError("Timed out: "+stage);
+    }
+    static HoldButton engine(MainActivity a){
+        android.widget.LinearLayout row=a.cloud.primaryActionRow;
+        return (HoldButton)row.getChildAt(0);
+    }
+    static void touch(HoldButton button,long down,int action,float x,float y){
+        android.view.MotionEvent e=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
+        try{button.dispatchTouchEvent(e);}finally{e.recycle();}
+    }
+    void nativeTouch(long down,int action,int x,int y){
+        android.view.MotionEvent e=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
+        e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        try{require(instrumentation.getUiAutomation().injectInputEvent(e,true));}finally{e.recycle();}
+    }
+    /** A measured but clipped tile is not a touch target. Scroll the actual pane as a user would. */
+    int[] visibleEngine(MainActivity a)throws Exception{
+        int[] target=new int[2];
+        for(int pass=0;pass<=4;pass++){
+            AtomicBoolean usable=new AtomicBoolean();int[] scroll=new int[3];final int attempt=pass;
+            ui("visible-primary-control",()->{
+                HoldButton b=engine(a);android.graphics.Rect visible=new android.graphics.Rect();int[] at=new int[2];
+                require(b.hasWindowFocus()&&b.isEnabled());
+                b.getLocationOnScreen(at);boolean onScreen=b.getLocalVisibleRect(visible)&&!visible.isEmpty();
+                android.util.Log.i("RakOfflineVisual","Synthetic action viewport: layout="+a.cloud.autostartLayout+
+                    ", attempt="+attempt+", tileY="+at[1]+", visible="+(onScreen?visible.height():0));
+                if(onScreen&&visible.width()>=a.dp(32)&&visible.height()>=a.dp(32)){
+                    target[0]=at[0]+visible.centerX()-b.getScrollX();target[1]=at[1]+visible.centerY()-b.getScrollY();usable.set(true);return;
+                }
+                View pane=b;
+                while(!(pane instanceof android.widget.ScrollView)&&pane.getParent() instanceof View)pane=(View)pane.getParent();
+                require(pane instanceof android.widget.ScrollView&&pane.getLocalVisibleRect(visible));pane.getLocationOnScreen(at);
+                // getLocalVisibleRect includes the scrollable view's content origin, not its viewport origin.
+                visible.offset(-pane.getScrollX(),-pane.getScrollY());
+                require(!visible.isEmpty()&&visible.left>=0&&visible.top>=0&&visible.right<=pane.getWidth()&&visible.bottom<=pane.getHeight());
+                scroll[0]=at[0]+visible.left+visible.width()*(attempt%2==0?1:4)/5;
+                scroll[1]=at[1]+visible.top+visible.height()*7/8;scroll[2]=visible.height()*2/3;
+            });
+            if(usable.get())return target;
+            require(pass<4&&scroll[2]>0);
+            long start=SystemClock.uptimeMillis();
+            nativeTouch(start,android.view.MotionEvent.ACTION_DOWN,scroll[0],scroll[1]);
+            for(int step=1;step<=5;step++){Thread.sleep(55);nativeTouch(start,android.view.MotionEvent.ACTION_MOVE,scroll[0],scroll[1]-scroll[2]*step/5);}
+            nativeTouch(start,android.view.MotionEvent.ACTION_UP,scroll[0],scroll[1]-scroll[2]);
+            Thread.sleep(450);
+        }
+        throw new AssertionError("Primary control cannot be reached by scrolling");
+    }
+    void demoActions(MainActivity a)throws Exception{
+        await("demo-initial-control-focus",()->engine(a).hasWindowFocus()&&engine(a).getWidth()>0&&engine(a).getHeight()>0);
+        visibleEngine(a);
+        ui("demo-tap-confirm-cancel",()->{
+            require(engine(a).isEnabled()&&"Автозапуск".contentEquals(engine(a).getText()));
+            require(engine(a).performClick());require(clickDialog(a,"Отмена"));
+            require(a.cloud.waitingKey().isEmpty()&&"Автозапуск".contentEquals(engine(a).getText()));
+            require(engine(a).performClick());require(clickDialog(a,"Подтвердить"));
+            require("autolaunch_on".equals(a.cloud.waitingKey())&&!engine(a).isEnabled());
+        });
+        await("demo-start-result",()->a.cloud.waitingKey().isEmpty()&&"Отменить запуск".contentEquals(engine(a).getText()));
+        await("demo-control-focus",()->engine(a).hasWindowFocus()&&engine(a).getWidth()>0&&engine(a).getHeight()>0);
+        ui("demo-hold-cancel",()->{
+            HoldButton b=engine(a);long down=SystemClock.uptimeMillis();float x=b.getWidth()/2f,y=b.getHeight()/2f;
+            touch(b,down,android.view.MotionEvent.ACTION_DOWN,x,y);require(b.tracking);
+            touch(b,down,android.view.MotionEvent.ACTION_CANCEL,x,y);require(!b.tracking&&a.cloud.waitingKey().isEmpty());
+        });
+        int[] target=visibleEngine(a);long down=SystemClock.uptimeMillis();
+        nativeTouch(down,android.view.MotionEvent.ACTION_DOWN,target[0],target[1]);
+        try{
+            ui("demo-hold-start",()->require(engine(a).tracking));
+            await("demo-hold-sends-once",()->"autolaunch_off".equals(a.cloud.waitingKey())&&a.dialogs.isEmpty());
+        }finally{nativeTouch(down,android.view.MotionEvent.ACTION_UP,target[0],target[1]);}
+        await("demo-stop-result",()->a.cloud.waitingKey().isEmpty()&&"Автозапуск".contentEquals(engine(a).getText()));
+    }
+    void firstSmsCar(MainActivity a){
+        require(click(a.dashboardPanes.controls,"Подключить мой автомобиль")&&"onboarding".equals(a.page));
+        for(String label:VehicleProfiles.SETUP_LABELS)require(textView(a.root,label)!=null);
+        require(clickEntry(a.root,VehicleProfiles.SETUP_LABELS[1]));
+        require(clickDialog(a,"Отмена")&&"onboarding".equals(a.page)&&!VehicleProfiles.drafting(a.prefs));
+        require(clickEntry(a.root,VehicleProfiles.SETUP_LABELS[5])&&"sms_settings".equals(a.page)&&VehicleProfiles.drafting(a.prefs));
+        require(click(a.root,"Сохранить настройки")&&a.smsPhoneField.getError()!=null);
+        require(click(a.root,"Выбрать производителя и модель")&&clickDialog(a,SmsProtocol.name(SmsProtocol.TEC)));
+        a.smsPhoneField.setText("+12025550123");
+        android.widget.EditText pin=editText(a.root,"Введите код");require(pin!=null);pin.setText("1234");
+        require(click(a.root,"Сохранить настройки")&&a.draftFinishDialog!=null);
+        android.widget.EditText name=editText(shownDialog(a),null);require(name!=null);name.setText("Синтетический автомобиль");
+        require(clickDialog(a,"Готово")&&"controls".equals(a.page)&&!a.demo()&&!VehicleProfiles.drafting(a.prefs)&&a.smsConfigured());
+        String id=VehicleProfiles.active(a.prefs),token=VehicleProfiles.token(a.prefs);
+        require(VehicleProfiles.ids(a.prefs).size()==1&&"Синтетический автомобиль".equals(VehicleProfiles.label(a.prefs,id)));
+        a.settings();
+        require(clickEntry(a.root,"Мои автомобили")&&"vehicle_profiles".equals(a.page));
+        require(clickEntry(a.root,"Добавить автомобиль")&&clickDialog(a,VehicleProfiles.SETUP_LABELS[5])&&"sms_settings".equals(a.page));
+        require(a.handleInternalBack()&&clickDialog(a,"Отменить добавление")&&VehicleProfiles.current(a.prefs,token)&&VehicleProfiles.ids(a.prefs).size()==1);
+        require("vehicle_profiles".equals(a.page));
+        View trash=described(a.root,"Удалить автомобиль Синтетический автомобиль");require(trash!=null&&trash.performClick());
+        require(clickDialog(a,"Отмена")&&VehicleProfiles.current(a.prefs,token)&&VehicleProfiles.ids(a.prefs).size()==1);
+        trash=described(a.root,"Удалить автомобиль Синтетический автомобиль");require(trash!=null&&trash.performClick());
+        require(clickDialog(a,"Удалить")&&"no_vehicles".equals(a.page)&&VehicleProfiles.ids(a.prefs).isEmpty());
+        require(clickEntry(a.root,"Демонстрационный режим")&&a.demo()&&"cloud".equals(a.page));
+    }
     void safeFrame(MainActivity a){
         if(android.os.Build.VERSION.SDK_INT<35)return;
         require(a.bannerHost!=null&&a.bannerHost.getWidth()>0&&a.bannerHost.getHeight()>0);
@@ -57,13 +193,203 @@ final class RakOfflineVisualProbe {
         View shell=a.bannerHost.getChildAt(0);
         require(shell.getTop()>=a.bannerHost.getPaddingTop()&&shell.getBottom()<=a.bannerHost.getHeight()-a.bannerHost.getPaddingBottom());
     }
+    void tecelAutostartReadout(MainActivity a){
+        CloudScreen fixture=new CloudScreen(a);
+        fixture.selected="synthetic-tecel-selected";
+        long wall=System.currentTimeMillis(),elapsed=2000;
+        try{
+            fixture.observeTecelAutostart("synthetic-tecel-other",new org.json.JSONObject().put("autolaunch","EnabledStarted"),elapsed,wall);
+            fixture.observeTecelAutostart(fixture.selected,new org.json.JSONObject().put("rpm",1200),elapsed,wall);
+            AutostartState unknown=fixture.tecelAutostartState(true,true,true,elapsed);
+            require(unknown.phase==AutostartState.Phase.UNKNOWN&&unknown.action(true)==AutostartState.NONE);
+            fixture.observeTecelAutostart(fixture.selected,new org.json.JSONObject().put("autolaunch","EnabledNormalStop"),elapsed+1000,wall+1000);
+            AutostartState off=fixture.tecelAutostartState(false,false,true,elapsed+1000);
+            require(off.phase==AutostartState.Phase.OFF&&off.action(true)==AutostartState.START);
+            fixture.observeTecelAutostart(fixture.selected,new org.json.JSONObject().put("autolaunch","EnabledStarting"),elapsed+2000,wall+2000);
+            AutostartState starting=fixture.tecelAutostartState(true,false,true,elapsed+2000);
+            require(starting.phase==AutostartState.Phase.STARTING&&starting.action(true)==AutostartState.NONE);
+            a.cloud.renderAutostart(starting);
+            require(a.cloud.remoteStatus.getText().toString().toLowerCase(java.util.Locale.ROOT).contains("запускается"));
+            fixture.observeTecelAutostart(fixture.selected,new org.json.JSONObject().put("autolaunch","EnabledStarted"),elapsed+3000,wall+3000);
+            AutostartState started=fixture.tecelAutostartState(true,true,true,elapsed+3000);
+            require(started.phase==AutostartState.Phase.ON&&started.action(true)==AutostartState.STOP&&started.seconds==null&&started.minutes==null);
+            a.cloud.renderAutostart(started);
+            require(a.cloud.remoteStatus.getText().toString().toLowerCase(java.util.Locale.ROOT).contains("активен"));
+            require(a.cloud.engineStatus.getText().toString().toLowerCase(java.util.Locale.ROOT).contains("работает"));
+            fixture.observeTecelAutostart(fixture.selected,new org.json.JSONObject().put("autolaunch",org.json.JSONObject.NULL),elapsed+4000,wall+4000);
+            require(fixture.tecelAutostartState(false,false,true,elapsed+4000).action(true)==AutostartState.NONE);
+            fixture.disconnect("Synthetic disconnect");
+            require(fixture.tecelAutostartState(null,null,true,elapsed+4000).phase==AutostartState.Phase.UNKNOWN);
+        }catch(org.json.JSONException failure){throw new AssertionError(failure);}
+        finally{a.cloud.renderAutostart(a.cloud.autostartStatus());}
+    }
+    static boolean unavailableWithoutLast(android.widget.TextView view){
+        String visible=view.getText().toString().toLowerCase(java.util.Locale.ROOT);
+        CharSequence description=view.getContentDescription();
+        String accessible=description==null?visible:description.toString().toLowerCase(java.util.Locale.ROOT);
+        return visible.contains("нет данных")&&accessible.contains("нет данных")
+            &&!visible.contains("последн")&&!accessible.contains("последн");
+    }
+    void unavailableVehicleReadouts(MainActivity a){
+        CloudScreen cloud=a.cloud;
+        AutostartState disconnected=new AutostartState(true,true,true,null,AutostartState.Phase.ON,
+            AutostartState.Readiness.LEGACY,false,true,123,null);
+        cloud.renderAutostart(disconnected);
+        require(unavailableWithoutLast(cloud.ignitionStatus));
+        require(unavailableWithoutLast(cloud.engineStatus));
+        require(unavailableWithoutLast(cloud.remoteStatus));
+        require(!cloud.remoteStatus.getText().toString().contains("02:03")&&disconnected.action()==AutostartState.NONE);
+        AutostartState connected=new AutostartState(true,true,true,null,AutostartState.Phase.ON,
+            AutostartState.Readiness.LEGACY,true,true,123,null);
+        cloud.renderAutostart(connected);
+        require(cloud.remoteStatus.getText().toString().contains("02:03")&&connected.action()==AutostartState.STOP);
+        boolean connectedBefore=DemoSession.on("connection");
+        try{
+            DemoSession.binary("connection",false);
+            DemoSession.load(cloud);
+            cloud.renderVehicleStatus();
+            String footer=cloud.doorSummary.getText().toString().toLowerCase(java.util.Locale.ROOT);
+            require(footer.contains("данные неактуальны")&&!footer.contains("последн"));
+            String diagram=cloud.diagram.getContentDescription().toString().toLowerCase(java.util.Locale.ROOT);
+            require(diagram.contains("данные неактуальны")&&!diagram.contains("последн"));
+        }finally{
+            DemoSession.binary("connection",connectedBefore);DemoSession.load(cloud);cloud.render();
+        }
+    }
+    void haRpmTileUsesFreshEvidence(MainActivity a){
+        android.content.SharedPreferences prefs=a.getSharedPreferences("settings",0);
+        boolean demo=prefs.getBoolean(DemoSession.FLAG,false);
+        String source=prefs.getString("online_source",null);
+        try{
+            require(prefs.edit().putBoolean(DemoSession.FLAG,false).putString("online_source","ha").commit());
+            require(!a.demo()&&!OnlineSettings.direct(a.prefs));
+            CloudScreen cloud=new CloudScreen(a);
+            cloud.selected="rak-v1:synthetic-rpm";
+            cloud.ready=true; // No active transport, only the real dashboard's wire fixtures.
+            String now=java.time.Instant.now().minusSeconds(1).toString(),old=java.time.Instant.now().minusSeconds(130).toString();
+            org.json.JSONObject rpm=new org.json.JSONObject().put("value",1850).put("quality","unverified")
+                .put("unit","об/мин").put("ha_observed_at",now).put("vehicle_measured_at",old);
+            org.json.JSONObject voltage=new org.json.JSONObject().put("value",14.6).put("quality","unverified")
+                .put("unit","В").put("ha_observed_at",old).put("vehicle_measured_at",old);
+            org.json.JSONObject connection=new org.json.JSONObject().put("value",true).put("quality","valid").put("ha_observed_at",now);
+            cloud.rakAutostartFields.put("rpm",rpm).put("battery_voltage",voltage).put("connection",connection);
+            cloud.rakField("rpm",rpm);cloud.rakField("battery_voltage",voltage);cloud.rakField("connection",connection);
+            require(cloud.autostartStatus().running==null&&cloud.engineCommand()==AutostartState.NONE);
+            require("—".equals(cloud.slotValue("rpm",true)));
+            require("—".equals(cloud.slotValue(RakApiVehicle.id("rpm"),true)));
+            require(!"—".equals(cloud.slotValue("battery_voltage",true)));
+            rpm.put("vehicle_measured_at",org.json.JSONObject.NULL);
+            cloud.rakField("rpm",rpm);
+            require(cloud.slotValue("rpm",true).contains("1850")&&Boolean.TRUE.equals(cloud.autostartStatus().running));
+            // No fake ignition/remote start from a valid RPM value.
+            require(cloud.autostartStatus().ignition==null&&cloud.autostartStatus().phase==AutostartState.Phase.UNKNOWN
+                &&cloud.engineCommand()==AutostartState.NONE);
+        }catch(org.json.JSONException failure){throw new AssertionError(failure);}
+        finally{
+            android.content.SharedPreferences.Editor restore=prefs.edit().putBoolean(DemoSession.FLAG,demo);
+            if(source==null)restore.remove("online_source");else restore.putString("online_source",source);
+            require(restore.commit());
+        }
+    }
+    void haRouteMustNotMaskMissingVehicleEvidence(MainActivity a){
+        final CloudScreen cloud=a.cloud;
+        final android.content.SharedPreferences prefs=a.getSharedPreferences("settings",0);
+        final boolean demo=prefs.getBoolean(DemoSession.FLAG,false);
+        final String source=prefs.getString("online_source",null);
+        final org.json.JSONObject fieldsBefore=cloud.rakAutostartFields,capsBefore=cloud.rakCaps;
+        final long lastBefore=cloud.last;
+        final boolean remoteBefore=cloud.backupRoute,blockedBefore=cloud.blocked;
+        try{
+            require(prefs.edit().putBoolean(DemoSession.FLAG,false).putString("online_source","ha").commit());
+            require(!a.demo()&&!OnlineSettings.direct(a.prefs));
+            cloud.selected="rak-v1:synthetic-native-vehicle";
+            org.json.JSONObject caps=new org.json.JSONObject().put("vehicle_data_available",true)
+                .put("tecel_session_independent",true).put("permissions",new org.json.JSONArray().put("vehicle.read"));
+            String now=java.time.Instant.now().minusSeconds(1).toString(),
+                old=java.time.Instant.now().minusSeconds(180).toString();
+            org.json.JSONObject staleRpm=new org.json.JSONObject().put("value",1850).put("quality","unverified")
+                .put("unit","об/мин").put("ha_observed_at",old).put("vehicle_measured_at",org.json.JSONObject.NULL);
+            org.json.JSONObject metadata=new org.json.JSONObject().put("value",now).put("quality","unverified")
+                .put("ha_observed_at",now).put("vehicle_measured_at",org.json.JSONObject.NULL);
+            org.json.JSONObject state=new org.json.JSONObject().put("rpm",staleRpm).put("last_update",metadata);
+            for(String key:new String[]{"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk"})
+                state.put(key,new org.json.JSONObject().put("value",false).put("quality","unverified").put("ha_observed_at",old));
+            state.put("guard",new org.json.JSONObject().put("value",false).put("quality","unverified").put("ha_observed_at",old));
+            cloud.rakSnapshot(caps,state,new org.json.JSONObject(),true,System.currentTimeMillis(),true);
+            cloud.render();
+            final int existingGuard=cloud.guardCommand();
+            final boolean existingGuardEnabled=cloud.usableCommand(existingGuard);
+            require(cloud.status.getText().toString().contains("HA подключён")&&cloud.status.getText().toString().contains("удалённо"));
+            require(cloud.vehicleLinkStatus.getVisibility()==View.GONE);
+            require(cloud.status.getText().toString().contains("последние данные авто"));
+            require(!cloud.doorSummary.getText().toString().contains("Всё закрыто"));
+            long advanced=SystemClock.elapsedRealtime()+HaVehicleLink.OPEN_GRACE_MS+1000;
+            HaVehicleLink.View quiet=cloud.haVehicleView(System.currentTimeMillis(),advanced);
+            require(quiet.phase==HaVehicleLink.Phase.QUIET&&quiet.at==java.time.Instant.parse(old).toEpochMilli());
+            cloud.renderHaVehicleLink(quiet);
+            require(cloud.vehicleLinkStatus.getVisibility()==View.GONE);
+            // An authenticated door event on a quiet/sleeping Tecel profile must stand on its own.
+            state.put("connection",new org.json.JSONObject().put("value",false)
+                    .put("quality","unverified").put("ha_observed_at",now));
+            state.put("driver_door",new org.json.JSONObject().put("value",true)
+                    .put("quality","unverified").put("ha_observed_at",now));
+            cloud.rakSnapshot(caps,state,new org.json.JSONObject(),true,System.currentTimeMillis(),true);
+            cloud.render();
+            require(cloud.diagram.isOpen(0)&&cloud.diagram.color(0)==VehicleDiagram.SYMBOL_WARN
+                    &&cloud.diagram.doorOld[1]&&!cloud.diagram.isOpen(1));
+            require(cloud.doorSummary.getText().toString().contains("Открыто: водительская")
+                    &&!cloud.doorSummary.getText().toString().contains("Всё закрыто"));
+            require(cloud.engineCommand()==AutostartState.NONE&&cloud.guardCommand()==existingGuard
+                &&cloud.usableCommand(existingGuard)==existingGuardEnabled);
+            // Same bound vehicle: a genuinely observed, current voltage is enough
+            // to remove the badge without inventing engine, ignition or start.
+            org.json.JSONObject voltage=new org.json.JSONObject().put("value",14.6).put("quality","unverified")
+                .put("unit","V").put("ha_observed_at",now).put("vehicle_measured_at",org.json.JSONObject.NULL);
+            state.put("battery_voltage",voltage);
+            cloud.rakSnapshot(caps,state,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
+            cloud.render();
+            require(cloud.status.getText().toString().contains("HA подключён")&&cloud.status.getText().toString().contains("локально"));
+            require(cloud.status.getText().toString().contains("данные авто")&&cloud.vehicleLinkStatus.getVisibility()==View.GONE);
+            require(cloud.autostartStatus().running==null&&cloud.autostartStatus().ignition==null&&cloud.engineCommand()==AutostartState.NONE);
+            long proof=cloud.haVehicleView(System.currentTimeMillis(),SystemClock.elapsedRealtime()).at;
+            org.json.JSONObject missing=new org.json.JSONObject().put("last_update",metadata);
+            cloud.rakSnapshot(caps,missing,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
+            cloud.render();
+            require(cloud.haVehicleView(System.currentTimeMillis(),SystemClock.elapsedRealtime()).at==proof);
+            require(cloud.status.getText().toString().contains("данные авто")&&cloud.vehicleLinkStatus.getVisibility()==View.GONE);
+            org.json.JSONObject older=new org.json.JSONObject().put("battery_voltage",new org.json.JSONObject(voltage.toString())
+                .put("ha_observed_at",java.time.Instant.parse(now).minusSeconds(10).toString()));
+            cloud.rakSnapshot(caps,older,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
+            require(cloud.haVehicleView(System.currentTimeMillis(),SystemClock.elapsedRealtime()).at==proof);
+            require(!cloud.doorSummary.getText().toString().contains("Всё закрыто")); // no sensor snapshot is retained
+            cloud.rakOptionalInterrupted(); // already accepted primary survives the optional 503 recovery
+            cloud.render();
+            require(cloud.vehicleLinkStatus.getVisibility()==View.GONE&&cloud.status.getText().toString().contains("данные авто"));
+            org.json.JSONObject denied=new org.json.JSONObject().put("vehicle_data_available",false);
+            cloud.rakSnapshot(denied,state,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
+            cloud.render();
+            require("Нет доступа к данным автомобиля".contentEquals(cloud.status.getText())&&cloud.vehicleLinkStatus.getVisibility()==View.GONE);
+            require(cloud.rakAutostartFields.length()==0);
+            cloud.rakFailure("Доступ RAK HA отклонён",true,true);
+            cloud.render();
+            require("Нет доступа к данным автомобиля".contentEquals(cloud.status.getText())&&cloud.vehicleLinkStatus.getVisibility()==View.GONE);
+        }catch(org.json.JSONException failure){throw new AssertionError(failure);}
+        finally{
+            cloud.haVehicleLink.clear();cloud.rakAutostartFields=fieldsBefore;cloud.rakCaps=capsBefore;cloud.last=lastBefore;cloud.backupRoute=remoteBefore;
+            cloud.blocked=blockedBefore;cloud.rakOptionalRecovering=false;
+            android.content.SharedPreferences.Editor restore=prefs.edit().putBoolean(DemoSession.FLAG,demo);
+            if(source==null)restore.remove("online_source");else restore.putString("online_source",source);
+            require(restore.commit());DemoSession.load(cloud);cloud.render();
+        }
+    }
     void run(String theme)throws Exception{
         require(!RakApiProfiles.configured(SecureStorage.prefs(context))&&!OnlineSettings.saved(SecureStorage.prefs(context)));
         require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit());
         boolean first=!LegalScreen.accepted(SecureStorage.prefs(context));
         require(java.util.Arrays.asList("system","light","dark","amoled").contains(theme));
         require(SecureStorage.prefs(context).edit().putString("theme_mode",theme).commit());
-        MainActivity a=(MainActivity)instrumentation.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        if(first)declineFreshLegal();
+        MainActivity a=launch();
         try{
             if(first){instrumentation.waitForIdleSync();ui("accept-legal",()->{require("legal_accept".equals(a.page));require(click(a.root,"Принимаю условия"));});}
             AtomicBoolean ready=new AtomicBoolean();
@@ -81,10 +407,41 @@ final class RakOfflineVisualProbe {
                 if("light".equals(theme))require(palette.light);if("dark".equals(theme))require(!palette.light&&!palette.amoled);if("amoled".equals(theme))require(palette.amoled&&palette.bg==0xff000000);
                 a.cloud.render();
                 require("cloud".equals(a.page)&&a.cloud.diagram!=null&&a.cloud.actions!=null);
+                require(a.cloud.autostartLayout!=null);
+                if(a.cloud.autostartLayout==AutostartLayout.Mode.SHELF){
+                    require(a.dashboardPanes.controls.indexOfChild(a.cloud.autostartShelf)>a.dashboardPanes.controls.indexOfChild(a.cloud.actions));
+                    require(a.cloud.remoteStatus.getText().toString().startsWith("Автозапуск"));
+                }else if(a.cloud.autostartLayout==AutostartLayout.Mode.ROW){
+                    require(a.cloud.remoteStatus.getContentDescription().toString().startsWith("Автозапуск"));
+                }
                 require(a.serviceButton!=null&&a.serviceButton.getVisibility()==View.VISIBLE);
                 require(a.scenarioButton!=null&&a.scenarioButton.getVisibility()==View.GONE);
+                require(a.cloud.connectionHelp.getVisibility()==View.GONE);
+                require(a.navigation!=null);
+                for(android.widget.Button tab:a.navigation.items){
+                    require(tab.getHeight()>=a.navigation.minimumItemHeight(tab));
+                    require(tab.getLayout()!=null&&tab.getLayout().getEllipsisCount(tab.getLayout().getLineCount()-1)==0);
+                }
+                for(int raw:palette.light?MainActivity.LIGHT_ACCENTS:MainActivity.DARK_ACCENTS){
+                    int accent=AppPalette.accessibleAccent(raw,palette.light,palette.bg,palette.panel);
+                    require(MainActivity.contrast(accent,AppPalette.statusSurface(palette.panel,accent,14))>=4.5);
+                }
+                CloudScreen empty=new CloudScreen(a);empty.data=a.vertical();empty.renderDashboard();
+                View emptyMessage=empty.data.getChildAt(empty.data.getChildCount()-1);
+                require(emptyMessage instanceof android.widget.TextView&&"Ожидание параметров автомобиля…".contentEquals(((android.widget.TextView)emptyMessage).getText()));
+                empty.renderDashboard();require(empty.data.getChildAt(empty.data.getChildCount()-1)==emptyMessage);
+                empty.ready=true;empty.renderDashboard();
+                View readyEmpty=empty.data.getChildAt(empty.data.getChildCount()-1);
+                require(readyEmpty instanceof android.widget.TextView&&"Нет доступных параметров".contentEquals(((android.widget.TextView)readyEmpty).getText()));
             });
             instrumentation.waitForIdleSync();
+            demoActions(a);
+            ui("direct-tecel-autostart-state",()->tecelAutostartReadout(a));
+            ui("vehicle-status-no-last-known",()->unavailableVehicleReadouts(a));
+            ui("vehicle-rpm-freshness",()->haRpmTileUsesFreshEvidence(a));
+            ui("HA-vehicle-evidence-matrix",HaVehicleLinkProbe::run);
+            ui("separate-HA-and-vehicle-freshness",()->haRouteMustNotMaskMissingVehicleEvidence(a));
+            ui("HA-human-only-Tecel-Start",()->RakManualTecelDashboardProbe.run(a));
             ui("additional-button-editor",()->{
                 DemoSession.engine(false);DemoSession.load(a.cloud);a.cloud.render();
                 View editor=described(a.getWindow().getDecorView(),"Настройка кнопок управления");
@@ -125,8 +482,20 @@ final class RakOfflineVisualProbe {
                 java.util.ArrayList<View> found=new java.util.ArrayList<>();
                 a.root.findViewsWithText(found,"Обратная связь",View.FIND_VIEWS_WITH_TEXT);
                 require(!found.isEmpty());
-                a.aboutPage();require("about".equals(a.page));found.clear();
+                require(a.handleInternalBack()&&"settings".equals(a.page));
+                require(clickEntry(a.root,"О приложении")&&"about".equals(a.page));found.clear();
+                require(("Версия "+AppUpdates.version(a)).contentEquals(a.screenSubtitle.getText()));
+                require(textView(a.root,"Версия "+AppUpdates.version(a)+" · MIT")!=null);
                 a.root.findViewsWithText(found,"Обратная связь",View.FIND_VIEWS_WITH_TEXT);require(found.isEmpty());
+                require(clickEntry(a.root,"Условия использования")&&"legal".equals(a.page));
+                for(String label:java.util.Arrays.asList("Политика конфиденциальности","Политика безопасности","Лицензии проекта и интеграции","Лицензии библиотек")){
+                    require(clickEntry(a.root,label));
+                    View doc=shownDialog(a).findViewWithTag("legal_text");
+                    require(doc instanceof android.widget.TextView&&((android.widget.TextView)doc).isTextSelectable()&&((android.widget.TextView)doc).getText().length()>80);
+                    require(clickDialog(a,"Закрыть")&&"legal".equals(a.page));
+                }
+                require(a.handleInternalBack()&&"about".equals(a.page));
+                require(a.handleInternalBack()&&"settings".equals(a.page));
             });
             instrumentation.waitForIdleSync();
             ui(()->safeFrame(a));
@@ -150,7 +519,8 @@ final class RakOfflineVisualProbe {
             });
             ui("non-secret-form-restore",()->{ConnectionFormState form=new ConnectionFormState();form.begin("synthetic:one");android.widget.EditText login=new android.widget.EditText(a),secret=new android.widget.EditText(a);form.attach("login",login);form.secret(secret);login.setText("synthetic-login");secret.setText("synthetic-secret");require(form.dirty());android.os.Bundle bundle=new android.os.Bundle();form.save(bundle);android.os.Bundle safe=bundle.getBundle("connection_form");require(safe!=null&&!safe.containsKey("password")&&!safe.toString().contains("synthetic-secret"));ConnectionFormState restored=new ConnectionFormState();restored.restore(bundle);restored.begin("synthetic:one");require("synthetic-login".equals(restored.value("login","")));restored.begin("synthetic:two");require("".equals(restored.value("login","")));});
             ui("sms-phone-and-contact",()->{require("+7 (900) 123-45-67".equals(SmsPhoneInput.format("89001234567")));require("+79001234567".equals(SmsPhoneInput.contact("900 123 45 67")));require("+442012345678".equals(SmsPhoneInput.contact("+44 20 1234 5678")));require(SmsPhoneInput.canonical("+7").isEmpty());require(SmsPhoneInput.canonical("+7 (900) 123-45-678").isEmpty());android.database.MatrixCursor row=new android.database.MatrixCursor(new String[]{"number","name"});row.addRow(new Object[]{"8\u00a0900 123-45-67","Synthetic"});SmsContactPicker.Result contact=SmsContactPicker.parse(row);require("+79001234567".equals(contact.number)&&"Synthetic".equals(contact.name));row.close();android.widget.EditText phone=new android.widget.EditText(a);phone.setText("+7");SmsPhoneInput.attach(phone);phone.setText("+79001234567");require("+7 (900) 123-45-67".equals(phone.getText().toString()));phone.setText("+7");phone.getText().append("89001234567");require("+7 (900) 123-45-67".equals(phone.getText().toString()));android.widget.ProgressBar progress=ConnectionProgress.add(a);require(progress.getVisibility()==android.view.View.GONE);ConnectionProgress.set(progress,true);require(progress.getVisibility()==android.view.View.VISIBLE);ConnectionProgress.set(progress,false);require(progress.getVisibility()==android.view.View.GONE);a.root.removeView(progress);});
-            ui("cancel-detached-first-car",()->{require(VehicleProfiles.ids(a.prefs).isEmpty());a.openDemoSetup();require(!a.demo());VehicleProfiles.beginSetup(a,"sms");require(VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());require(VehicleProfiles.cancelDraft(a));require(a.demo()&&!VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());});
+            ui("cancel-detached-first-car",()->{require(VehicleProfiles.ids(a.prefs).isEmpty());require(click(a.dashboardPanes.controls,"Подключить мой автомобиль"));require(clickEntry(a.root,VehicleProfiles.SETUP_LABELS[5]));require(VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());require(a.handleInternalBack()&&clickDialog(a,"Отменить добавление"));require(a.demo()&&!VehicleProfiles.drafting(a.prefs)&&VehicleProfiles.ids(a.prefs).isEmpty());});
+            ui("first-sms-car-commit-cancel-second-and-delete",()->firstSmsCar(a));
         }finally{
             instrumentation.runOnMainSync(a::finish);
             instrumentation.waitForIdleSync();

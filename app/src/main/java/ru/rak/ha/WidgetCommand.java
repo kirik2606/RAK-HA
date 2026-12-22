@@ -22,14 +22,15 @@ public final class WidgetCommand extends BroadcastReceiver {
  static void result(Context c,String action,String message,boolean success){String profile=VehicleProfiles.token(c);ui.post(()->{if(!VehicleProfiles.current(SecureStorage.prefs(c),profile))return;SharedPreferences p=c.getSharedPreferences(VehicleWidgets.CACHE,0);long expiry=System.currentTimeMillis()+(success?3000:5000);p.edit().putString("command_result",message).putString("result_action",action).putBoolean("result_success",success).putLong("result_until",expiry).apply();VehicleWidgets.refresh(c);ui.postDelayed(()->{if(p.getLong("result_until",0)==expiry){p.edit().remove("command_result").remove("result_action").remove("result_success").remove("result_until").apply();VehicleWidgets.refresh(c);}},success?3000:5000);});}
  @Override public void onReceive(Context context,Intent intent){/* legacy receiver intentionally cannot send commands */}
  // Read-only observation in the original authenticated session. Never prepares or resends a command.
- static boolean observeHa(RakApiSession session,String key,String field,org.json.JSONObject baseline,java.util.function.BooleanSupplier valid,java.util.function.Consumer<org.json.JSONObject> publish)throws Exception{
-  String before=RakApiVehicle.observed(baseline);long end=SystemClock.elapsedRealtime()+15000;
+ static boolean observeHa(RakApiSession session,String key,String field,org.json.JSONObject baseline,org.json.JSONObject caps,long attemptedWall,java.util.function.BooleanSupplier valid,java.util.function.Consumer<org.json.JSONObject> publish)throws Exception{
+  String before=RakApiVehicle.baseline(field,baseline);long end=SystemClock.elapsedRealtime()+15000;
   for(int n=0;n<6&&SystemClock.elapsedRealtime()<end&&valid.getAsBoolean();n++){
    if(n>0)Thread.sleep(2000);
    if(SystemClock.elapsedRealtime()>=end||!valid.getAsBoolean())return false;
    org.json.JSONObject fields=RakApiVehicle.fields(session.state());if(!valid.getAsBoolean())return false;
-   publish.accept(fields);org.json.JSONObject observed=fields.optJSONObject(field);
-   if(SystemClock.elapsedRealtime()<end&&RakCommandObservation.confirmed(key,before,RakApiVehicle.observed(observed),RakApiVehicle.value(field,observed)))return true;
+   publish.accept(fields);String observation="guard".equals(field)?field:RakApiVehicle.engineField(caps,fields);org.json.JSONObject observed=fields.optJSONObject(observation);
+   if(SystemClock.elapsedRealtime()<end&&RakApiVehicle.phaseMatchesCommand(fields,key,System.currentTimeMillis())
+       &&RakCommandObservation.confirmed(key,before,RakApiVehicle.observed(observed),RakApiVehicle.measured(observed),attemptedWall,observation,RakApiVehicle.value(observation,observed)))return true;
   }
   return false;
  }
@@ -56,7 +57,8 @@ public final class WidgetCommand extends BroadcastReceiver {
      }
      WidgetTransport.Snapshot before=new WidgetTransport.Snapshot(RakApiVehicle.fields(session.state()),caps);
      transport.publish(before);
-     String value=RakApiVehicle.value(i<2?"guard":"rpm",before.fields.optJSONObject(i<2?"guard":"rpm"));
+     if(i>=2&&RakApiVehicle.autostartAction(before.fields,caps,System.currentTimeMillis())!=i){message="Нет подтверждённого состояния автозапуска";return;}
+     String field=i<2?"guard":RakApiVehicle.engineField(caps,before.fields);String value=RakApiVehicle.commandValue(field,before.fields.optJSONObject(field));
      boolean explicit=RakApiVehicle.explicitManualAction(caps,action);
      if(!explicit&&(!"on".equals(RakApiVehicle.value("connection",before.fields.optJSONObject("connection")))||!known(i,value))){
       message="Нет подтверждённого состояния HA";return;
@@ -67,6 +69,7 @@ public final class WidgetCommand extends BroadcastReceiver {
      RakApiSession.Offer offer=session.prepareConfirmedCommand(action,true);
      if(!valid.getAsBoolean())return;
      executing=true;
+     long attemptedWall=System.currentTimeMillis();
      org.json.JSONObject response=session.executeConfirmedCommand(offer,true);
       String status=response.optString("status");
       if("unknown".equals(status)&&response.has("attempt_id")&&valid.getAsBoolean()){
@@ -74,11 +77,10 @@ public final class WidgetCommand extends BroadcastReceiver {
       }
       if("blocked".equals(status)){message="Команда отклонена";return;}
       message="Выполнение не подтверждено";
-      final String field=i<2?"guard":"rpm";
-      confirmed=observeHa(session,key,field,before.fields.optJSONObject(field),
+      confirmed=observeHa(session,key,field,before.fields,caps,attemptedWall,
         ()->grant.foreground.getAsBoolean()&&transport.current()&&!SecureStorage.deviceLocked(c)&&LegalScreen.accepted(settings)&&grant.verifier.equals(settings.getString("app_pin_mac","")),
         fields->transport.publish(new WidgetTransport.Snapshot(fields,caps)));
-      if(confirmed)message=RakCommandObservation.label(key)+" · по данным HA";
+      if(confirmed)message=RakCommandObservation.label(key,field)+" · по данным HA";
     }
    }catch(Exception e){message=executing?"Результат неизвестен · не повторяйте команду":"Команда не отправлена · проверьте подключение";}
    finally{

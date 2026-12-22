@@ -30,8 +30,17 @@ trap cleanup EXIT
 # Validate the actual offline smoke path on the same full-suite emulator first.
 # No HA profile, no adb reverse and no network commands during the demo.
 bash tests/test_visual_smoke.sh
+if [[ "${RAK_SERVER_VERSION:-}" == 2.0.6rc1 || "${RAK_SERVER_VERSION:-}" == 2.0.6 ]]; then
+  result="$(adb shell am instrument -w -e isolated 1 -e mode telemetry_audit ru.rak.ha.test/ru.rak.ha.RakApiProbe)"
+  grep -q '^INSTRUMENTATION_RESULT: probe=PASS' <<< "$result"
+  grep -q '^INSTRUMENTATION_CODE: -1' <<< "$result"
+  echo "PASS: telemetry_audit"
+fi
 adb shell am force-stop ru.rak.ha
 adb shell pm clear ru.rak.ha | grep -Fxq Success
+# Bind the disposable provider for the native host interaction probe.
+adb shell appwidget grantbind --package ru.rak.ha --user 0
+adb shell input keyevent 82
 if [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 37 ]]; then
   adb shell pm revoke ru.rak.ha android.permission.ACCESS_LOCAL_NETWORK
   for mode in lan_permission_denied lan_permission_granted; do

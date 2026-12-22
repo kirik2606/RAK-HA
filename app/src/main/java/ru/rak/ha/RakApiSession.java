@@ -78,6 +78,13 @@ final class RakApiSession implements AutoCloseable {
     JSONObject capabilities() throws Exception { transport.trace.begin(RakConnectionLog.Stage.CAPABILITIES);try{JSONObject result=call("capabilities",null);transport.trace.ok();return result;}catch(Exception e){transport.trace.fail(e);transport.trace.attach(e);throw e;} }
     JSONObject state() throws Exception { return call("vehicle.state", null); }
     JSONObject stateExtended() throws Exception { return call("vehicle.state_extended", null); }
+    HaVehicleRefresh.Status refreshVehicle() throws Exception {
+        JSONObject result=call("vehicle.refresh",null);
+        Object value=result.opt("status");
+        HaVehicleRefresh.Status status=value instanceof String?HaVehicleRefresh.status((String)value):null;
+        if(result.length()!=1||status==null)throw new IOException("Invalid vehicle refresh result");
+        return status;
+    }
     JSONObject location() throws Exception { return call("vehicle.location", null); }
     JSONObject history(String field, Instant start, Instant end) throws Exception {
         if (!RakApiVehicle.knownField(field) || start == null || end == null || !start.isBefore(end)
@@ -107,12 +114,36 @@ final class RakApiSession implements AutoCloseable {
 
     /** Caller must perform explicit UI confirmation, existing PIN/biometric gate and command exclusion. */
     synchronized Offer prepareConfirmedCommand(String action, boolean confirmed) throws Exception {
+        return prepareConfirmedCommand(action,confirmed,false);
+    }
+
+    private static final String NATIVE_CACHED_BASIS="native_cached_autostart_v1";
+
+    synchronized Offer prepareConfirmedCommand(String action, boolean confirmed, boolean nativeCached) throws Exception {
+        return prepareConfirmedCommand(action,confirmed,nativeCached?NATIVE_CACHED_BASIS:null,null);
+    }
+    synchronized Offer prepareConfirmedManualTecelStart(String action,boolean confirmed,String generation)throws Exception{
+        if(!"start".equals(action))throw new IllegalArgumentException("Invalid manual Tecel action");
+        return prepareConfirmedCommand(action,confirmed,RakApiVehicle.MANUAL_TECEL_START_BASIS,RakApiWire.uuid(generation));
+    }
+    synchronized Offer prepareConfirmedRetainedStart(String action,boolean confirmed,String proofGeneration)throws Exception{
+        if(!"start".equals(action))throw new IllegalArgumentException("Invalid retained action");
+        return prepareConfirmedCommand(action,confirmed,RakApiVehicle.RETAINED_START_BASIS,RakApiWire.uuid(proofGeneration));
+    }
+    private Offer prepareConfirmedCommand(String action,boolean confirmed,String basis,String proofGeneration)throws Exception{
         requireConfirmation(confirmed);
         action(action);
         currentOffer = null;
+        if(basis!=null&&!"start".equals(action)&&!"stop".equals(action))
+            throw new IllegalArgumentException("Invalid native cached action");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        JSONObject result = call("command.prepare", new JSONObject().put("action", action));
-        if (!action.equals(result.opt("action")) || !(result.opt("expires_in") instanceof Integer)
+        JSONObject request=new JSONObject().put("action",action);
+        if(basis!=null)request.put("authorization_basis",basis);
+        if(proofGeneration!=null)request.put("proof_generation",proofGeneration);
+        JSONObject result = call("command.prepare", request);
+        if ((basis!=null&&!basis.equals(result.opt("authorization_basis")))
+                 || (proofGeneration!=null&&!proofGeneration.equals(result.opt("proof_generation")))
+                || !action.equals(result.opt("action")) || !(result.opt("expires_in") instanceof Integer)
                 || result.getInt("expires_in") != 30) {
             close();
             throw new GeneralSecurityException("Invalid command offer");

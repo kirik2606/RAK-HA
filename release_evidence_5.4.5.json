@@ -1,0 +1,17 @@
+{
+  "version": "5.4.5",
+  "signed_review_revision": "dbf1fbc69c2128801ac15848763714eaf1e01bc8",
+  "stable_gateway_sha": "7e7388155f94da68c67b70fbb248db6fce2c14dd",
+  "stable_car_sha": "2cad7fb356f37207adc1ff42f54e6cdf6b0aa59b",
+  "owner_release_approval": {
+    "status": "approved",
+    "basis": "Owner explicitly authorized stable Android release after package and CI verification."
+  },
+  "owner_validation": {
+    "status": "not_retested",
+    "basis": "Signed review and final APK tested in emulators; no physical user-device or vehicle test."
+  },
+  "ci": {
+    "status": "required_before_publish"
+  }
+}

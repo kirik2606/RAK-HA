@@ -54,6 +54,8 @@ final class DirectCloudModel {
    return v.state.optLong("provider_state_at",0);
   }
   if(STARLINE.equals(provider)&&Arrays.asList("fuel_level","fuel_percent","odometer").contains(field))return v.state.optLong("starline_obd_at",0);
+  if(STARLINE.equals(provider)&&Arrays.asList("remote_start","engine_running","ignition","program_neutral").contains(field))return v.state.optLong("starline_state_at",v.activity);
+  if(ZONT.equals(provider)&&ZontGps.field(field))return v.state.optLong("provider_gps_at",0);
   if(ZONT.equals(provider)&&"battery_voltage".equals(field))return v.state.optLong("provider_voltage_at",0);
   return received;
  }
@@ -99,7 +101,7 @@ final class DirectCloudModel {
   if(controls instanceof JSONArray){JSONArray items=(JSONArray)controls;for(int i=0;i<items.length();i++){Object value=items.opt(i);if(value instanceof String)types.add((String)value);else if(value instanceof JSONObject&&((JSONObject)value).opt("type") instanceof String)types.add(((JSONObject)value).optString("type"));}}
   else if(controls instanceof JSONObject){JSONObject items=(JSONObject)controls;Iterator<String> it=items.keys();while(it.hasNext()){String k=it.next();if(items.opt(k) instanceof JSONObject)types.add(k);}}
   String[][] mapping={{"guard_on","arm","arm_start"},{"guard_off","arm","arm_stop"},{"autolaunch_on","ign","ign_start"},{"autolaunch_off","ign","ign_stop"}};
-  for(String[] m:mapping){Object observed=m[0].startsWith("guard_")?car.opt("arm"):car.has("r_start")?car.opt("r_start"):car.opt("ign");if(bool(observed)==null)continue;if(types.contains(m[1]))out.put(m[0],m[1]);else if(types.contains(m[2]))out.put(m[0],m[2]);}
+  for(String[] m:mapping){Object observed=m[0].startsWith("guard_")?car.opt("arm"):car.opt("r_start");if(bool(observed)==null)continue;if(types.contains(m[1]))out.put(m[0],m[1]);else if(types.contains(m[2]))out.put(m[0],m[2]);}
   if(types.contains("ign_start")&&bool(car.opt("r_start"))!=null)out.put("autolaunch_extend","ign_start");
   if(types.contains("disarm_trunk"))out.put("trunk_open","disarm_trunk");
   if(types.contains("poke"))out.put("search_on","poke");
@@ -112,8 +114,7 @@ final class DirectCloudModel {
   String id=id(raw.opt("device_id"));Boolean online=bitBoolean(raw.opt("status"));if(id.isEmpty()||online==null)return null;
   JSONObject state=new JSONObject(),car=object(raw,"car_state");Set<String> commands=new HashSet<>();
   toggle(state,"connection_state",online,"Connected","Disconnected");
-  guard(state,bool(car.opt("arm")));toggle(state,"ignition_switch",bool(car.opt("run")),"EngineOn","EngineOff");
-  Boolean remote=bool(car.has("r_start")?car.opt("r_start"):car.opt("ign"));if(remote!=null)state.put("remote_start",remote);
+  guard(state,bool(car.opt("arm")));starlineEngineBits(state,car);
   toggle(state,"hood",bool(car.opt("hood")),"Open","Close");toggle(state,"trunk",bool(car.opt("trunk")),"Open","Close");
   toggle(state,"alarm",bool(car.opt("alarm")),"On","Off");toggle(state,"parking_brake",bool(car.opt("hbrake")),"On","Off");
   if(bool(car.opt("door"))!=null)state.put("doors",car.opt("door"));
@@ -124,6 +125,73 @@ final class DirectCloudModel {
   JSONObject balance=object(object(raw,"balance"),"active");Double b=numeric(balance.opt("value"),false);if(b!=null)state.put("balance",obj("value",b));
   Map<String,String> controls=starlineControls(raw,owned);commands.addAll(controls.keySet());
   return new Vehicle(id,name(raw,"alias","Автомобиль StarLine"),state,commands,controls,starlineActivity(raw));
+ }
+ static void starlineEngineBits(JSONObject state,JSONObject car)throws JSONException{
+  toggle(state,"ignition_switch",bool(car.opt("run")),"EngineOn","EngineOff");
+  for(String[] pair:new String[][]{{"ign","engine_running"},{"r_start","remote_start"},{"neutral","program_neutral"}}){
+   Boolean value=bool(car.opt(pair[0]));if(value!=null)state.put(pair[1],value);
+  }
+ }
+ /** Official v3 selected-vehicle data can replace one read; never carries command grants. */
+ static Vehicle starlineDetail(Vehicle before,JSONObject reply,long now)throws JSONException{
+  if(before==null||reply==null)return null;
+  JSONObject data=reply.optJSONObject("data");if(data==null||!before.id.equals(id(data.opt("device_id"))))return null;
+  JSONObject car=data.optJSONObject("state");
+  Object status=data.opt("status");long activity=epochMillis(data.opt("activity_ts"));
+  if(car==null||!(status instanceof Integer)||((Integer)status!=1&&(Integer)status!=2)||activity<=0||activity>now+30000)return null;
+  long measured=epochMillis(car.opt("ts")),prior=before.state.optLong("starline_state_at",0);
+  if(measured<=0||measured>now+30000||measured<prior||before.activity>0&&activity<before.activity)return null;
+  JSONObject state=new JSONObject(before.state.toString());
+  for(String k:new String[]{"starline_timer_raw","starline_timer_observed","starline_timer_deadline_elapsed","ignition_switch","engine_running","remote_start","program_neutral","guard","central_lock","central_lock_source","hood","trunk","alarm","parking_brake","doors"})state.remove(k);
+  state.put("starline_state_at",measured);
+  toggle(state,"connection_state",(Integer)status==1,"Connected","Disconnected");
+  starlineEngineBits(state,car);
+  guard(state,bool(car.opt("arm")));toggle(state,"hood",bool(car.opt("hood")),"Open","Close");
+  toggle(state,"trunk",bool(car.opt("trunk")),"Open","Close");toggle(state,"alarm",bool(car.opt("alarm")),"On","Off");
+  toggle(state,"parking_brake",bool(car.opt("hbrake")),"On","Off");
+  if(car.opt("door") instanceof Boolean)state.put("doors",car.opt("door"));
+  Object timer=car.opt("r_start_timer");
+  if(timer instanceof Integer&&(Integer)timer>=0&&(Integer)timer<=86400)state.put("starline_timer_raw",timer);
+  return new Vehicle(before.id,before.name,state,before.commands,before.starControls,activity);
+ }
+ /** A delayed account response is not newer evidence than the same vehicle's detailed state. */
+ static Vehicle reconcileStarline(Vehicle prior,Vehicle incoming)throws JSONException{
+  if(prior==null||!prior.id.equals(incoming.id)||incoming.activity>prior.activity||prior.state.optLong("starline_state_at",0)<=0)return incoming;
+  JSONObject state=new JSONObject(incoming.state.toString());
+  state.put("starline_state_at",prior.state.optLong("starline_state_at"));
+  for(String key:new String[]{"ignition_switch","engine_running","remote_start","program_neutral"}){
+   Object earlier=incoming.state.opt(key),detail=prior.state.opt(key);
+   state.remove(key);
+   if(detail!=null&&(incoming.activity<prior.activity||Objects.equals(earlier,detail)))state.put(key,detail);
+  }
+  return new Vehicle(incoming.id,incoming.name,state,incoming.commands,incoming.starControls,prior.activity);
+ }
+ static AutostartState autostart(Vehicle v,String provider,long now,long elapsed){
+  if(v==null)return new AutostartState(null,null,null,null,AutostartState.Phase.UNKNOWN,AutostartState.Readiness.UNKNOWN,false,true,null,null);
+  JSONObject s=v.state;
+  boolean online="Connected".equals(s.opt("connection_state"))&&commandFresh(v,provider,now);
+  long core=measuredAt(v,provider,"remote_start",now);
+  boolean current=online&&AutostartState.recent(core,now,AutostartState.SAMPLE_MS);
+  Boolean active=current?bool(s.opt("remote_start")):null, neutral=current?bool(s.opt("program_neutral")):null;
+  long physicalAt=measuredAt(v,provider,"engine_running",now),rpmAt=measuredAt(v,provider,"rpm",now);
+  Boolean explicit=online&&AutostartState.recent(physicalAt,now,AutostartState.SAMPLE_MS)?bool(s.opt("engine_running")):null;
+  String rpm=online&&AutostartState.recent(rpmAt,now,AutostartState.SAMPLE_MS)?s.optString("rpm"):"";
+  Boolean running=AutostartState.physical(explicit,physicalAt,rpm,rpmAt);
+  Boolean ignition=current?"EngineOn".equals(s.opt("ignition_switch"))?Boolean.TRUE:"EngineOff".equals(s.opt("ignition_switch"))?Boolean.FALSE:null:null;
+  boolean starting=current&&"starting".equals(s.opt("remote_start_phase"));
+  AutostartState.Readiness readiness=AutostartState.readiness(s.optString("remote_start_readiness"),s.has("remote_start_readiness"));
+  Integer seconds=null,minutes=null;
+  if(Boolean.TRUE.equals(active)){
+   if(STARLINE.equals(provider)){
+    long seen=s.optLong("starline_timer_observed",0),expiry=s.optLong("starline_timer_deadline_elapsed",0);
+    if(seen>0&&elapsed>=seen&&elapsed-seen<=AutostartState.SAMPLE_MS&&expiry>elapsed)seconds=(int)((expiry-elapsed+999)/1000);
+   }else if(ZONT.equals(provider)){
+    int amount=AutostartState.exactDeadlineSeconds(s.optLong("remote_until",0)*1000L,now);if(amount>=0)seconds=amount;
+   }else if(PANDORA.equals(provider)&&AutostartState.recent(measuredAt(v,provider,"remote_start_remaining_minutes",0),now,AutostartState.SAMPLE_MS)){
+    int amount=s.optInt("remote_start_remaining_minutes",-1);if(amount>0)minutes=amount;
+   }
+  }
+  return new AutostartState(ignition,running,active,neutral,AutostartState.phase(active,starting),readiness,online,true,seconds,minutes);
  }
  static Vehicle zont(JSONObject raw,JSONObject modern)throws JSONException{
   String id=id(raw.has("id")?raw.opt("id"):raw.opt("device_id"));if(id.isEmpty())return null;
@@ -141,7 +209,13 @@ final class DirectCloudModel {
   JSONObject auto=object(io,"auto-ignition");if(Boolean.TRUE.equals(auto.opt("available"))){engineCommands(commands);if(fw>=236)commands.add("autolaunch_extend");
    JSONObject config=object(auto,"configuration");
    if(fw>=241&&Boolean.TRUE.equals(config.opt("engine"))&&Boolean.TRUE.equals(config.opt("webasto"))){commands.add("autolaunch_combined");state.put("zont_combined_supported",true);}
-   if(auto.opt("state") instanceof String&&state.opt("engine_running") instanceof Boolean)state.put("zont_autostart_idle","disabled".equals(auto.opt("state"))&&Boolean.FALSE.equals(state.opt("engine_running")));if(auto.opt("state") instanceof String&&object(auto,"current_mode").opt("engine") instanceof Boolean)state.put("remote_start","enabled".equals(auto.opt("state"))&&Boolean.TRUE.equals(object(auto,"current_mode").opt("engine")));Double until=numeric(auto.opt("until"),false);if(until!=null&&until>0&&until<4102444800L)state.put("remote_until",until.longValue());}
+   Object status=auto.opt("state"),motor=object(auto,"current_mode").opt("engine");
+   if(status instanceof String&&state.opt("engine_running") instanceof Boolean)state.put("zont_autostart_idle","disabled".equals(status)&&Boolean.FALSE.equals(state.opt("engine_running")));
+   if("disabled".equals(status)||Boolean.FALSE.equals(motor)&&Arrays.asList("webasto","webasto-confirmed","enabled").contains(status))state.put("remote_start",false);
+   if("enabled".equals(status)&&Boolean.TRUE.equals(motor))state.put("remote_start",true);
+   if("enabling".equals(status)||Arrays.asList("webasto","webasto-confirmed").contains(status)&&Boolean.TRUE.equals(motor))state.put("remote_start_phase","starting");
+   long until=epochMillis(auto.opt("until"));if(until>0)state.put("remote_until",until/1000);}
+  if(Boolean.FALSE.equals(auto.opt("available"))||Boolean.FALSE.equals(object(auto,"configuration").opt("engine")))state.put("remote_start_readiness","blocked");
   if(Boolean.TRUE.equals(auto.opt("available"))){
    JSONObject config=object(auto,"configuration"),mode=object(auto,"current_mode");
    if(Boolean.TRUE.equals(config.opt("webasto"))){
@@ -172,6 +246,7 @@ final class DirectCloudModel {
    toggle(state,"connection_state",bitBoolean(stats.opt("online")),"Connected","Disconnected");
    stats=pandoraStats(stats);
    long measured=epochMillis(stats.opt("state_utc"));if(measured>0)state.put("provider_state_at",measured);
+   Object remains=stats.opt("engine_remains");if(remains instanceof Integer&&(Integer)remains>=0&&(Integer)remains<=1440)state.put("remote_start_remaining_minutes",remains);
    long online=epochMillis(times==null?stats.opt("online_utc"):times.opt("online"));if(online>0)state.put("provider_online_at",online);
    long command=epochMillis(times==null?stats.opt("command_utc"):times.opt("command"));if(command>0)state.put("provider_command_at",command);
    String[][] fields={{"accum_voltage","voltage"},{"inside_temp","cabin_temp"},{"outside_temp","out_temp"},{"engine_temp","engine_temp"},{"rpm","engine_rpm"},{"speed","speed"},{"route","mileage"}};
@@ -229,6 +304,14 @@ final class DirectCloudModel {
   if(v==null||!v.commands.contains("autolaunch_extend")||!Boolean.TRUE.equals(v.state.opt("remote_start")))return false;
   if(v.state.has("remote_until")){long until=v.state.optLong("remote_until",0);long remaining=until-now/1000;return Boolean.TRUE.equals(v.state.opt("engine_running"))&&remaining>0&&remaining<300&&v.state.optInt("zont_firmware_build",-1)>=236;}
   return !v.state.has("engine_running")||Boolean.TRUE.equals(v.state.opt("engine_running"));
+ }
+ static boolean extendCommandAllowed(Vehicle v,String provider,long now,long elapsed){
+  if(!extendAllowed(v,now))return false;
+  AutostartState live=autostart(v,provider,now,elapsed);
+  if(STARLINE.equals(provider)&&(live.seconds==null||live.seconds<=AutostartState.STARLINE_REUSE_MARGIN_SECONDS))return false;
+  long coarseAt=PANDORA.equals(provider)?measuredAt(v,provider,"remote_start_remaining_minutes",0):0;
+  return AutostartState.canExtend(live.connected,Boolean.TRUE.equals(live.active),live.seconds,ZONT.equals(provider),live.minutes,
+   coarseAt>0&&coarseAt<=now?now-coarseAt:-1);
  }
  static JSONObject zontExtension(Vehicle v,long now)throws JSONException{
   if(!extendAllowed(v,now)||!v.state.has("remote_until"))throw new IllegalArgumentException("No active remote start timer");

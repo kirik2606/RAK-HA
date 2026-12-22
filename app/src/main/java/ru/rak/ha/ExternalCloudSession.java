@@ -7,15 +7,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class ExternalCloudSession implements AutoCloseable {
  static final AtomicInteger active=new AtomicInteger();
  final CloudScreen c;final DirectCloudApi api;final String profile,provider,device,cipher,iv;final int generation;
- volatile boolean closed,busy;PandoraLiveSocket stream;boolean streamReady;DirectCloudModel.Vehicle latest;long lastRead;boolean readStarted;final PandoraWakePolicy wake=new PandoraWakePolicy();volatile int initialPandoraReads;volatile long wakeObservationAfter;volatile long lastAlive;volatile boolean aliveRequested=true,reopenStream=true;long commandReadUntil;int commandReads;boolean commandReadRequired;final Runnable commandPoll=this::commandRead;final Runnable poll=this::refresh;
+ volatile boolean closed,busy;PandoraLiveSocket stream;boolean streamReady;DirectCloudModel.Vehicle latest;long lastRead;boolean readStarted,readInFlight,coldRecoveryUsed;final PandoraWakePolicy wake=new PandoraWakePolicy();volatile int initialPandoraReads;volatile long wakeObservationAfter;volatile long lastAlive;volatile boolean aliveRequested=true,reopenStream=true;long commandReadUntil;int commandReads;boolean commandReadRequired;final Runnable commandPoll=this::commandRead;final Runnable poll=this::refresh;
  ExternalCloudSession(CloudScreen c)throws Exception{this.c=c;profile=VehicleProfiles.token(c.p);provider=OnlineSettings.source(c.p);device=c.selected;generation=c.gen;cipher=c.p.getString("external_cipher","");iv=c.p.getString("external_iv","");api=new DirectCloudApi(provider,new JSONObject(SecureStorage.readText(c.a,SecureStorage.Kind.EXTERNAL,cipher,iv)));active.incrementAndGet();}
- boolean current(){return !closed&&c.active&&c.gen==generation&&VehicleProfiles.current(c.p,profile)&&provider.equals(OnlineSettings.source(c.p))&&device.equals(c.selected)&&device.equals(c.p.getString("cloud_device",""))&&cipher.equals(c.p.getString("external_cipher",""))&&iv.equals(c.p.getString("external_iv",""));}
+ boolean current(){return !closed&&c.active&&c.gen==generation&&VehicleProfiles.current(c.p,profile)&&provider.equals(OnlineSettings.source(c.p))&&device.equals(c.selected)&&device.equals(c.p.getString("cloud_device",""))&&device.equals(c.p.getString("external_device",""))&&!device.isEmpty()&&cipher.equals(c.p.getString("external_cipher",""))&&iv.equals(c.p.getString("external_iv",""));}
  void schedule(long delay){c.ui.removeCallbacks(poll);if(current())c.ui.postDelayed(poll,Math.max(delay,DirectCloudApi.cooldown(provider)));}
  void startCommandReads(){commandReadUntil=SystemClock.elapsedRealtime()+20000;commandReads=0;commandReadRequired=true;if(!nextCommandRead(1000))next(false);}
  boolean nextCommandRead(long delay){
   c.ui.removeCallbacks(commandPoll);
   long wait=Math.max(delay,DirectCloudApi.cooldown(provider));
-  if(!current()||c.blocked||commandReads>=3||SystemClock.elapsedRealtime()+wait>=commandReadUntil||(!commandReadRequired&&c.pendingAction==null))return false;
+  if(!current()||c.blocked||!AutostartState.acceptPostCommandRead(commandReads,wait,SystemClock.elapsedRealtime(),commandReadUntil,!commandReadRequired&&c.pendingAction==null))return false;
   c.ui.removeCallbacks(poll);c.ui.postDelayed(commandPoll,wait);return true;
  }
  void commandRead(){
@@ -26,7 +26,14 @@ final class ExternalCloudSession implements AutoCloseable {
   if(DirectCloudApi.cooldown(provider)>0){if(!nextCommandRead(1000))next(false);return;}
   commandReadRequired=false;commandReads++;read(true);
  }
- void refresh(){if(!current()||busy||c.blocked)return;long wait=Math.max(DirectCloudApi.cooldown(provider),readStarted?lastRead+("starline".equals(provider)?60000:10000)-SystemClock.elapsedRealtime():0);if(wait>0){schedule(wait);return;}read(false);}
+ void refresh(){
+  if(!current()||c.blocked)return;
+  if(busy){if(readInFlight)c.startManualFeedback();else c.deferExternalManual(0,false);return;}
+  long cooldown=DirectCloudApi.cooldown(provider);
+  long wait=ReadRecovery.minimumWait(provider,readStarted,lastRead,SystemClock.elapsedRealtime(),cooldown);
+  if(wait>0){c.deferExternalManual(wait,cooldown>0);schedule(wait);return;}
+  read(false);
+ }
  void manualRefresh(){wake.request();initialPandoraReads=0;if("pandora".equals(provider)){aliveRequested=true;reopenStream=true;}refresh();}
  void ensureStream(){
   if(!current()||!"pandora".equals(provider)||stream!=null||c.blocked)return;
@@ -79,7 +86,7 @@ final class ExternalCloudSession implements AutoCloseable {
   }catch(Exception e){wake.complete(generation);}
   finally{finishPandoraWake(reservation,retain);if(retain){wakeObservationAfter=attemptedAt;initialPandoraReads=0;}}
  }
- void read(boolean confirming){if(!current()||busy)return;busy=true;readStarted=true;lastRead=SystemClock.elapsedRealtime();new Thread(()->{
+ void read(boolean confirming){if(!current()||busy)return;busy=true;readInFlight=true;c.startManualFeedback();readStarted=true;lastRead=SystemClock.elapsedRealtime();new Thread(()->{
   try{
    if("pandora".equals(provider)&&!confirming&&(aliveRequested||SystemClock.elapsedRealtime()-lastAlive>=60000)){
     long now=SystemClock.elapsedRealtime();
@@ -90,10 +97,26 @@ final class ExternalCloudSession implements AutoCloseable {
      catch(Exception e){android.util.Log.d("RAK-Pandora","Alive response unavailable");}
     }
    }
-   DirectCloudModel.Vehicle found=null;for(DirectCloudModel.Vehicle v:api.read())if(device.equals(v.id)){found=v;break;}DirectCloudModel.Vehicle result=found;
+   DirectCloudModel.Vehicle found=null;
+   CloudScreen.PendingAction pending=c.pendingAction;
+   boolean starlineDetail="starline".equals(provider)&&latest!=null&&(confirming&&pending!=null&&pending.key.startsWith("autolaunch_")
+     ||!confirming&&Boolean.TRUE.equals(latest.state.opt("remote_start"))&&latest.state.optLong("starline_state_at",0)==0);
+   if(starlineDetail){
+    try{found=api.readStarlineSelected(device);}
+    catch(DirectCloudApi.Failure e){if(e.auth||e.limited)throw e;c.ui.post(()->{busy=false;readInFlight=false;if(current()){c.finishManual(false,"Нет нового снимка StarLine");next(confirming);}});return;}
+   }
+   if(found==null)for(DirectCloudModel.Vehicle v:api.read(device,!confirming))if(device.equals(v.id)){found=v;break;}
+   DirectCloudModel.Vehicle result=found;
    if(!confirming&&"pandora".equals(provider)&&result!=null)tryPandoraWake();
-   c.ui.post(()->{busy=false;if(!current())return;if(result==null){c.ready=false;c.message="Выбранный автомобиль недоступен";c.finishManual(false,c.message);c.queue();}else{latest=api.vehicles.getOrDefault(device,result);c.externalSnapshot(latest);if("pandora".equals(provider)&&reopenStream){reopenStream=false;if(stream!=null){stream.close();stream=null;streamReady=false;api.pandoraStreamLost(device);}}ensureStream();}next(confirming);});}
-  catch(Exception e){c.ui.post(()->{busy=false;if(!current())return;c.ready=false;c.message=e instanceof DirectCloudApi.Failure?e.getMessage():"Не удалось получить данные";c.finishManual(false,c.message);c.queue();if(e instanceof DirectCloudApi.Failure&&((DirectCloudApi.Failure)e).auth){c.blocked=true;c.clearAction();return;}next(false);});}
+   c.ui.post(()->{busy=false;readInFlight=false;if(!current())return;if(result==null){c.ready=false;c.message="Выбранный автомобиль недоступен";c.finishManual(false,c.message);c.queue();}else{latest=api.vehicles.getOrDefault(device,result);c.externalSnapshot(latest);if("pandora".equals(provider)&&reopenStream){reopenStream=false;if(stream!=null){stream.close();stream=null;streamReady=false;api.pandoraStreamLost(device);}}ensureStream();}next(confirming);});}
+  catch(Exception e){c.ui.post(()->{
+   busy=false;readInFlight=false;if(!current())return;
+   String reason=e instanceof DirectCloudApi.Failure?e.getMessage():"Не удалось получить данные";
+   if(e instanceof DirectCloudApi.Failure&&((DirectCloudApi.Failure)e).auth){latest=null;c.externalAccessDenied(reason);return;}
+   boolean limited=e instanceof DirectCloudApi.Failure&&((DirectCloudApi.Failure)e).limited;
+   if(!limited||latest==null)c.ready=false;
+   c.message=reason;c.finishManual(false,reason);c.queue();next(false);
+  });}
  },"external-read").start();}
  void next(boolean confirming){if(!current())return;c.ui.removeCallbacks(poll);if(nextCommandRead(5000))return;// A cold Pandora HTTP snapshot can still contain the last offline state.
   // Read only, at most three short follow-ups, then resume normal polling.
@@ -102,11 +125,15 @@ final class ExternalCloudSession implements AutoCloseable {
    initialPandoraReads++;schedule(10000);return;
   }
   if("pandora".equals(provider)&&wake.pending()!=0&&latest!=null&&"Disconnected".equals(latest.state.optString("connection_state"))&&c.a.resumed&&!c.blocked){schedule(30000);return;}
+  boolean unavailable=latest==null||!"Connected".equals(latest.state.optString("connection_state"))||
+    "starline".equals(provider)&&!AutostartState.recent(latest.activity,System.currentTimeMillis(),AutostartState.SAMPLE_MS);
+  long recovery=ReadRecovery.coldDelay(provider,unavailable,coldRecoveryUsed);
+  if(recovery>0){coldRecoveryUsed=true;schedule(recovery);return;}
   schedule("pandora".equals(provider)&&streamReady?300000:"zont".equals(provider)||"starline".equals(provider)?300000:120000);}
  void command(String id,String key){if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}busy=true;c.ui.removeCallbacks(poll);c.ui.removeCallbacks(commandPoll);commandReadUntil=0;
   CloudScreen.PendingAction pending=c.pendingAction;
-  new Thread(()->{boolean executed=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;if(pending!=null)pending.sentWall=System.currentTimeMillis();executed=api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
-   final boolean confirmed=executed&&"starline".equals(provider);
+  new Thread(()->{boolean executed=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;if(pending!=null){pending.sentWall=System.currentTimeMillis();if("starline".equals(provider)&&latest!=null)pending.starlineBefore=DirectCloudModel.measuredAt(latest,provider,"remote_start",0);}executed=api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
+   final boolean confirmed=executed&&"starline".equals(provider)&&!key.startsWith("autolaunch_");
    c.ui.post(()->{busy=false;if(!current())return;
     if(confirmed&&pending!=null&&c.pendingAction==pending)c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");
     startCommandReads();
@@ -120,7 +147,7 @@ final class ExternalCloudSession implements AutoCloseable {
    try{if(current()&&LegalScreen.accepted(c.p)&&!SecureStorage.deviceLocked(c.a))acknowledged=api.send(id,key);}catch(Exception ignored){/* Never retry an uncertain command. */}
    final boolean accepted=acknowledged;
    c.ui.post(()->{busy=false;if(!current())return;if(c.pendingAction==pending){
-    if(accepted&&"starline".equals(provider))c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");else c.endAction(false,accepted?"Команда принята сервером":"Результат не подтверждён",accepted?"Выполнение автомобилем не подтверждено.":"Проверьте автомобиль перед повторной командой.");
+    if(accepted&&"starline".equals(provider)&&!"autolaunch_extend".equals(key))c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");else c.endAction(false,accepted?"Команда принята сервером":"Результат не подтверждён",accepted?"Выполнение автомобилем не подтверждено.":"Проверьте автомобиль перед повторной командой.");
    }startCommandReads();c.queue();});
   },"external-additional-command").start();
  }
