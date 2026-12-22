@@ -96,6 +96,49 @@ final class RakApiVehicle {
         try{int n=Integer.parseInt(freshValue(fields,key,now,receipt));return n>0&&n<=max?n:null;}
         catch(NumberFormatException invalid){return null;}
     }
+    static Integer rawTecelMinutes(JSONObject row){
+        if(row==null||!"min".equals(unit(row)))return null;
+        Object n=row.opt("value");
+        if(!(n instanceof Number))return null;
+        double v=((Number)n).doubleValue();
+        return v>=1&&v<=1440&&v==Math.rint(v)?(int)v:null;
+    }
+    static long tecelTimerReference(JSONObject row){
+        if(row==null)return 0;
+        long at=VehicleSafety.observedMillis(observed(row));if(at<=0)return 0;
+        if(row.has("tecel_timer_reference_at")){
+            if(!Boolean.TRUE.equals(row.opt("tecel_active_timer")))return 0;
+            long ref=VehicleSafety.observedMillis(row.optString("tecel_timer_reference_at",""));
+            if(ref<=0||ref>at)return 0;
+            at=ref;
+        }
+        if(!row.isNull("vehicle_measured_at")){
+            long measuredAt=VehicleSafety.observedMillis(measured(row));
+            if(measuredAt<=0||measuredAt>VehicleSafety.observedMillis(observed(row)))return 0;
+            at=Math.min(at,measuredAt);
+        }
+        return at;
+    }
+    static boolean scopedTecelTimer(JSONObject fields,JSONObject caps){
+        if(!available(caps,"tecel_session_independent")||!available(caps,"vehicle_data_available")||!permitted(caps,"vehicle.read"))return false;
+        JSONObject row=fields.optJSONObject("remote_start_remaining_minutes"),phase=fields.optJSONObject(REMOTE_PHASE),
+            session=fields.optJSONObject("remote_start_session");
+        if(row==null||!Boolean.TRUE.equals(row.opt("tecel_active_timer"))||tecelTimerReference(row)<=0
+            ||!java.util.Arrays.asList("valid","stale","unverified").contains(row.optString("quality","")))return false;
+        return clearedPhaseRow(phase)&&clearedPhaseRow(session)
+            ||phase!=null&&session!=null&&"on".equals(value(REMOTE_PHASE,phase))&&"on".equals(value("remote_start_session",session))
+            &&!observed(phase).isEmpty()&&observed(phase).equals(observed(session));
+    }
+    private static Integer tecelMinutes(JSONObject fields,long now){
+        String key="remote_start_remaining_minutes";JSONObject row=fields.optJSONObject(key);
+        if(row==null)return null;
+        boolean continuing=Boolean.TRUE.equals(row.opt("tecel_active_timer"));
+        String quality=row.optString("quality","");
+        if(!"unverified".equals(quality)&&!"valid".equals(quality)&&!(continuing&&"stale".equals(quality)))return null;
+        if(!continuing&&!currentSample(row,now))return null;
+        long at=tecelTimerReference(row);if(at<=0)return null;
+        return AutostartState.remainingMinutes(rawTecelMinutes(row),now-at);
+    }
     // New native provider phase and canonical Boolean must be one current authenticated sample.
     // The field is strictly additive; legacy gateways and other providers omit it.
     static boolean reportsAutostartPhase(JSONObject fields){return fields.has(REMOTE_PHASE);}
@@ -152,8 +195,7 @@ final class RakApiVehicle {
         Integer seconds=null,minutes=null;
         if(Boolean.TRUE.equals(active)&&online){
             if(independent){
-                if(currentSample(fields.optJSONObject("remote_start_remaining_minutes"),now))
-                    minutes=quantity(fields,"remote_start_remaining_minutes","min",now,false,1440);
+                minutes=tecelMinutes(fields,now);
             }else if(!typed||caps!=null){
                 int amount=typed&&!currentSample(fields.optJSONObject("remote_start_until"),now)?-1:
                     AutostartState.exactDeadlineSeconds(VehicleSafety.observedMillis(freshValue(fields,"remote_start_until",now,true)),now);
@@ -166,6 +208,12 @@ final class RakApiVehicle {
                 }
                 if(seconds==null&&!typed)minutes=quantity(fields,"remote_start_remaining_minutes","min",now,false,1440);
             }
+        }
+        if(independent&&online&&phase==AutostartState.Phase.UNKNOWN&&permitted(caps,"vehicle.read")){
+            JSONObject timer=fields.optJSONObject("remote_start_remaining_minutes");
+            if(timer!=null&&Boolean.TRUE.equals(timer.opt("tecel_active_timer"))
+                &&clearedPhaseRow(fields.optJSONObject(REMOTE_PHASE))&&clearedPhaseRow(fields.optJSONObject("remote_start_session")))
+                minutes=tecelMinutes(fields,now);
         }
         String reportedReadiness=freshValue(fields,read,now,false);
         boolean scopedBlock=typed&&currentSample(fields.optJSONObject(read),now)&&"blocked".equals(reportedReadiness);
@@ -309,8 +357,11 @@ final class RakApiVehicle {
     static boolean autostartExtend(JSONObject fields,long now){return autostartExtend(fields,null,now);}
     static boolean autostartExtend(JSONObject fields,JSONObject caps,long now){
         boolean typed=reportsAutostartPhase(fields);
-        if(typed&&(caps==null||available(caps,"tecel_session_independent")))return false; // Tecel minutes are display-only
+        if(typed&&caps==null)return false;
         AutostartState live=autostart(fields,caps,now);
+        if(typed&&available(caps,"tecel_session_independent"))
+            return live.activeMinuteTimer()
+                &&additionalCatalog(caps,"autolaunch_extend",true); // dedicated provider operation only
         String until="remote_start_until",min="remote_start_remaining_minutes";
         int dedicated=AutostartState.exactDeadlineSeconds(VehicleSafety.observedMillis(freshValue(fields,until,now,true)),now);
         if(typed&&(dedicated<=0||live.seconds==null))return false;

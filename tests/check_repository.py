@@ -20,16 +20,18 @@ is_telemetry_stable = version == "5.4.5"
 is_ui_ux_stable = version == "5.4.13"
 is_retained_tecel_stable = version == "5.4.14"
 is_inline_refresh_stable = version == "5.4.16"
-is_manual_tecel_stable = version in {"5.4.15", "5.4.16"}
+is_tecel_timer_stable = version == "5.4.17"
+is_manual_tecel_stable = version in {"5.4.15", "5.4.16", "5.4.17"}
 is_nonpublishing_full = is_ui_ux_stable or is_retained_tecel_stable or is_manual_tecel_stable
 is_telemetry_ux_stable = version == "5.4.12"
-is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16"}
+is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17"}
 is_tecel_recovery_stable = version == "5.4.10"
 is_ha_vehicle_link_stable = version == "5.4.9"
-is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16"}
-is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16"}
-is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16"}
-autostart_workflow_name = ("ha-inline-verify-v5416.yml" if is_inline_refresh_stable else
+is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17"}
+is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17"}
+is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17"}
+autostart_workflow_name = ("tecel-timer-verify-v5417.yml" if is_tecel_timer_stable else
+                          "ha-inline-verify-v5416.yml" if is_inline_refresh_stable else
                           "tecel-manual-start-verify-v5415.yml" if is_manual_tecel_stable else
                           "tecel-retained-stable-v5414.yml" if is_retained_tecel_stable else
                           "ui-ux-stable-v5413.yml" if is_ui_ux_stable else
@@ -51,7 +53,7 @@ if is_telemetry_review:
 assert "v5.4.4 " in workflow and "RAK-HA-v5.4.4.apk" in workflow
 assert "v" + version + " " in workflow
 if is_nonpublishing_full:
-    code = "156" if is_inline_refresh_stable else "155" if is_manual_tecel_stable else "154" if is_retained_tecel_stable else "153"
+    code = "157" if is_tecel_timer_stable else "156" if is_inline_refresh_stable else "155" if is_manual_tecel_stable else "154" if is_retained_tecel_stable else "153"
     assert "candidate.apk" in autostart_stable_workflow and f"versionCode='{code}' versionName='{version}'" in autostart_stable_workflow
 else:
     assert "RAK-HA-v" + version + ".apk" in workflow
@@ -430,7 +432,7 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == ("2.0.12" if is_manual_tecel_stable else "2.0.11" if is_retained_tecel_stable else "2.0.10" if is_ui_ux_stable or is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
+    assert current["stable_integration"]["version"] == ("2.0.13" if is_tecel_timer_stable else "2.0.12" if is_manual_tecel_stable else "2.0.11" if is_retained_tecel_stable else "2.0.10" if is_ui_ux_stable or is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
@@ -471,13 +473,17 @@ elif is_autostart_stable:
         if is_manual_tecel_stable:
             expected_versions.add("2.0.12")
             expected_car_versions.add("2.0.9")
+        if is_tecel_timer_stable:
+            expected_versions.add("2.0.13")
+            expected_car_versions.add("2.0.10")
+            assert "tecel-cross-layer-exact:" in autostart_stable_workflow and "tecel-next-product-contracts:" in autostart_stable_workflow
         assert {row["version"] for row in current["integration"]} == expected_versions
         assert {row["version"] for row in current["rak_car"]} == expected_car_versions
         assert "tests/stage_native_phase_fixture.py" in autostart_stable_workflow
         assert "matrix.car_revision" in autostart_stable_workflow
         if is_dashboard_freshness_stable:
-            prior = "5.4.15" if is_inline_refresh_stable else "5.4.14" if is_manual_tecel_stable else "5.4.13" if is_retained_tecel_stable else "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
-            feature = "release/verified-ha-refresh-v5416" if is_inline_refresh_stable else "fix/tecel-manual-start-request-20261221" if is_manual_tecel_stable else "feature/verified-tecel-stable-v5414" if is_retained_tecel_stable else "feature/verified-android-inset-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
+            prior = "5.4.16" if is_tecel_timer_stable else "5.4.15" if is_inline_refresh_stable else "5.4.14" if is_manual_tecel_stable else "5.4.13" if is_retained_tecel_stable else "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
+            feature = "release/verified-tecel-timer-v5417" if is_tecel_timer_stable else "release/verified-ha-refresh-v5416" if is_inline_refresh_stable else "fix/tecel-manual-start-request-20261221" if is_manual_tecel_stable else "feature/verified-tecel-stable-v5414" if is_retained_tecel_stable else "feature/verified-android-inset-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
             assert f"previous: ['{prior}']" in autostart_stable_workflow and current["previous_apk"] == prior
             assert f"git/ref/heads/{feature}" in autostart_stable_workflow
             if not is_nonpublishing_full:
@@ -491,7 +497,7 @@ elif is_autostart_stable:
                 assert "Package exact unsigned release and inventory" in autostart_stable_workflow
                 assert "gh release create" not in autostart_stable_workflow and "contents: write" not in autostart_stable_workflow
                 checks_only_refs = f"['{feature}']"
-                if is_manual_tecel_stable and not is_inline_refresh_stable:
+                if is_manual_tecel_stable and not (is_inline_refresh_stable or is_tecel_timer_stable):
                     checks_only_refs = f"['{feature}', 'fix/ha-manual-refresh-inline-20261221']"
                 assert f"branches: {checks_only_refs}" in autostart_stable_workflow
                 for name, script in (("native-fold","test_fold_layout_ci.sh"),("native-rail","test_short_navigation_ci.sh"),("native-mechanics","test_android_mechanics_evidence.sh fixed")):
@@ -516,7 +522,7 @@ elif is_autostart_stable:
                 assert current["android_api"] == previous["android_api"]
                 if is_manual_tecel_stable:
                     assert (current["rak_car"] if is_inline_refresh_stable else current["rak_car"][:-1]) == previous["rak_car"]
-                    assert previous["apk_revision"] == ("1b3f666e894db0e814d69b5f62b7cacf982a1a66" if is_inline_refresh_stable
+                    assert previous["apk_revision"] == ("a0f196897215521df08ea58774e0dc8ee2ad86e9" if is_tecel_timer_stable else "1b3f666e894db0e814d69b5f62b7cacf982a1a66" if is_inline_refresh_stable
                         else "25e4778cf8f6ae17cf08150e62c9f725f1697c72")
                     assert "PRIZRAK_SIGNING" not in autostart_stable_workflow and "secrets." not in autostart_stable_workflow
                     assert "test_signed_upgrade.sh" in autostart_stable_workflow and "RAK_DISPOSABLE_SIGNER=1" in autostart_stable_workflow

@@ -45,6 +45,7 @@ final class CloudScreen {
  LinkStatus.InitialObservation initialTecel;String initialTecelDevice="";Runnable initialTecelRetry,initialTecelDeadline;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute; boolean routeMonitorRegistered; ConnectivityManager.NetworkCallback routeCallback;
  JSONObject rakAutostartFields=new JSONObject();final AutostartState.DisplayClock haAutostartClock=new AutostartState.DisplayClock();
+ final AutostartState.MinuteClock observedMinuteClock=new AutostartState.MinuteClock();
  final HaVehicleLink haVehicleLink=new HaVehicleLink();TextView vehicleLinkStatus;
  final HaVehicleLink.StartHint haStartHint=new HaVehicleLink.StartHint();
  volatile NativeCachedAutostart rakNativeAutostart;
@@ -373,7 +374,7 @@ final class CloudScreen {
   if(activeNetwork()!=null)connect();
  }
  void close(){pause();}
- void disconnect(String m){clearHaManualFeedback();rakOptionalRecovering=false;rakAutostartFields=new JSONObject();haVehicleLink.detach();haStartHint.clear();rakNativeAutostart=null;haAutostartClock.clear();ui.removeCallbacks(autostartTick);clearInitialTecel();closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;tecelAutostart.clear();refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}if(external!=null){external.close();external=null;}ready=false;requests.clear();message=m;queue();}
+ void disconnect(String m){clearHaManualFeedback();rakOptionalRecovering=false;rakAutostartFields=new JSONObject();haVehicleLink.detach();haStartHint.clear();rakNativeAutostart=null;haAutostartClock.clear();observedMinuteClock.clear();ui.removeCallbacks(autostartTick);clearInitialTecel();closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;tecelAutostart.clear();refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}if(external!=null){external.close();external=null;}ready=false;requests.clear();message=m;queue();}
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));if((type&InputType.TYPE_MASK_VARIATION)==InputType.TYPE_TEXT_VARIATION_PASSWORD){SecretField entry=SecretField.themed(a,hint,false);entry.input.setText(value);a.root.addView(entry);return entry.input;}EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  final RakPairingScreen pairing=new RakPairingScreen(this);
  final RakScenarioScreen scenarios=new RakScenarioScreen(this);
@@ -400,6 +401,9 @@ final class CloudScreen {
    boolean canRead=RakApiVehicle.available(caps,"vehicle_data_available");
    if(!canRead||!RakApiVehicle.permitted(caps,"vehicle.read")||!RakApiVehicle.available(caps,"vehicle_refresh_available"))haManualFeedback.hide();
    rakAutostartFields=canRead?state:new JSONObject();
+   if(!canRead||!RakApiVehicle.permitted(caps,"vehicle.read")||independentTecel()
+       &&!RakApiVehicle.scopedTecelTimer(rakAutostartFields,caps)
+       &&RakApiVehicle.autostart(rakAutostartFields,caps,received).minutes==null)observedMinuteClock.clear();
    boolean startGranted=canRead&&RakApiVehicle.hasTecelStartUiPermission(caps);
    haStartHint.accept(received,startGranted,startGranted&&RakApiVehicle.tecelStartUiProjectionMissing(state,received),
        startGranted?RakApiVehicle.tecelStartUiProof(state,caps,received):0);
@@ -538,6 +542,7 @@ final class CloudScreen {
     ArrayList<String> ids=cars();if(selected.isEmpty()&&ids.size()==1)selected=ids.get(0);p.edit().putString("cloud_device",selected).apply();initialTecelDevice=ids.contains(selected)?selected:"";ready=true;attempt=0;message=ids.isEmpty()?"Tecel: автомобили не найдены":!selected.isEmpty()&&!ids.contains(selected)?"Выбранный автомобиль недоступен":"Tecel · ожидание данных";if(ids.isEmpty())finishManual(false,"Автомобили не найдены");queue();
    }catch(Exception e){failed("Некорректный список автомобилей Tecel");}}
    public void watchRequested(){if(current()){
+    for(AutostartState.TecelObservation state:tecelAutostart.values())state.watchRenewed();
     for(TecelRetainedStart state:tecelRetainedStarts.values())state.endGroup();
     for(TecelManualStart state:manualStartInterlocks.values())state.newWatch();
    }}
@@ -616,9 +621,31 @@ final class CloudScreen {
  // Guard commands are not independent central-lock commands. Never infer engine operation from ignition alone.
  AutostartState autostartStatus(){
   long now=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
-  if(!a.demo()&&OnlineSettings.external(p))return DirectCloudModel.autostart(external==null?null:external.latest,OnlineSettings.source(p),now,elapsed);
+  if(!a.demo()&&OnlineSettings.external(p)){
+   String provider=OnlineSettings.source(p);DirectCloudModel.Vehicle v=external==null?null:external.latest;
+   AutostartState auto=DirectCloudModel.autostart(v,provider,now,elapsed);
+   if(v!=null&&"pandora".equals(provider)&&auto.minutes!=null)
+    return auto.withMinutes(observedMinuteClock.read(provider+":"+selected,auto.minutes,
+       DirectCloudModel.measuredAt(v,provider,"remote_start_remaining_minutes",0),now,elapsed));
+   observedMinuteClock.clear();return auto;
+  }
   if(!a.demo()&&!OnlineSettings.direct(p)){
    AutostartState auto=RakApiVehicle.autostart(rakAutostartFields,rakCaps,now);
+   if(auto.minutes!=null){
+    JSONObject row=rakAutostartFields.optJSONObject("remote_start_remaining_minutes");
+    boolean tecel=independentTecel();Integer raw=RakApiVehicle.rawTecelMinutes(row);
+    long at=tecel?RakApiVehicle.tecelTimerReference(row):VehicleSafety.observedMillis(RakApiVehicle.evidenceTime(row));
+    return auto.withMinutes(raw==null?null:observedMinuteClock.read("ha:"+haVehicleScope(),raw,at,now,elapsed));
+   }
+   if(auto.connected&&RakApiVehicle.scopedTecelTimer(rakAutostartFields,rakCaps)){
+    JSONObject row=rakAutostartFields.optJSONObject("remote_start_remaining_minutes");
+    Integer raw=RakApiVehicle.rawTecelMinutes(row);
+    if(raw!=null){
+     Integer left=observedMinuteClock.retained("ha:"+haVehicleScope(),raw,RakApiVehicle.tecelTimerReference(row),elapsed);
+     if(left!=null)return auto.withMinutes(left);
+    }
+   }
+   observedMinuteClock.clear();
    if(auto.seconds==null)return auto;
    JSONObject expiry=rakAutostartFields.optJSONObject("remote_start_until"),remaining=rakAutostartFields.optJSONObject("remote_start_remaining_seconds");
    String absolute=RakApiVehicle.freshValue(rakAutostartFields,"remote_start_until",now,true);
@@ -639,13 +666,13 @@ final class CloudScreen {
   if(!patch.has("autolaunch")&&!patch.has("autolaunch_remaining_time"))return;
   long exchange=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));
   AutostartState.TecelObservation o=tecelAutostart.computeIfAbsent(device,k->new AutostartState.TecelObservation());
-  if(patch.has("autolaunch"))o.observe(TecelModel.raw(patch,"autolaunch"),elapsed,exchange,wall);
-  if(patch.has("autolaunch_remaining_time"))o.observeTimer(TecelModel.raw(patch,"autolaunch_remaining_time"),elapsed,exchange,wall,patch.has("autolaunch"));
+  if(patch.has("autolaunch"))o.observe(TecelModel.raw(patch,"autolaunch"),elapsed,exchange,wall,tecel==null?-1:tecel.timerReplayFloor(elapsed));
+  if(patch.has("autolaunch_remaining_time")&&(!patch.has("last_device_exchange_time")||exchange>0))o.observeTimer(TecelModel.raw(patch,"autolaunch_remaining_time"),elapsed,exchange,wall,patch.has("autolaunch"),tecel!=null&&tecel.ordinaryManualStream(elapsed),tecel==null?-1:tecel.timerReplayFloor(elapsed));
  }
  AutostartState tecelAutostartState(Boolean ignition,Boolean running,boolean connected,long elapsed){
   AutostartState.TecelObservation observation=tecelAutostart.get(selected);
   return observation==null?new AutostartState(ignition,running,null,null,AutostartState.Phase.UNKNOWN,
-    AutostartState.Readiness.LEGACY,connected,false,null,null):observation.state(ignition,running,connected,elapsed,OnlineSettings.tecelMinutes(p,selected));
+    AutostartState.Readiness.LEGACY,connected,false,null,null):observation.state(ignition,running,connected,elapsed);
  }
  private String retainedStartKey(String device){return TecelRetainedStart.privateBinding(VehicleProfiles.active(p),device);}
  private SharedPreferences retainedStartAttempts(){return TecelStartAttempts.prefs(a);}
@@ -1162,6 +1189,7 @@ final class CloudScreen {
   AutostartState.Phase phase=state.connected?state.phase:AutostartState.Phase.UNKNOWN;
   String key=ignition==null?"нет данных":ignition?"включено":"выключено";
   String motor=running==null?"нет данных":running?"работает":"заглушён";
+  if(phase==AutostartState.Phase.UNKNOWN&&state.activeMinuteTimer())phase=AutostartState.Phase.ON; // presentation only
   String timer=phase==AutostartState.Phase.ON?AutostartState.timer(state.seconds,state.minutes):"";
   String remote=phase==AutostartState.Phase.STARTING?"запускается":phase==AutostartState.Phase.ON?
     timer.isEmpty()?"активен · время неизвестно":"активен · "+timer:phase==AutostartState.Phase.OFF?"выключен":"нет данных";

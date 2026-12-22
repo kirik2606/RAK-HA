@@ -23,10 +23,6 @@ final class OnlineSettings {
  static boolean direct(Context c){return direct(c.getSharedPreferences("settings",0));}
  static boolean saved(SharedPreferences p){return external(p)?externalSaved(p):tecelSaved(p);}
  static final String TECEL_MINUTES="tecel_timer_minutes_device";
- static boolean tecelMinutes(SharedPreferences p,String device){
-  return device!=null&&!device.isEmpty()&&"tecel".equals(source(p))&&tecelSaved(p)
-      &&device.equals(p.getString("cloud_device",""))&&device.equals(p.getString(TECEL_MINUTES,""));
- }
  static boolean tecelSaved(SharedPreferences p){return p.contains("tecel_cipher")&&p.contains("tecel_iv");}
  static boolean externalSaved(SharedPreferences p){return p.contains("external_cipher")&&p.contains("external_iv")&&!p.getString("external_device","").isEmpty();}
  static boolean haSaved(SharedPreferences p){return RakApiProfiles.configured(p);}
@@ -81,11 +77,6 @@ final class OnlineSettings {
   if(external(a.prefs))a.settingsEntry("Настроить подключение",label(source(a.prefs))+" · учётная запись",R.drawable.ic_signal,()->ExternalSettings.show(a,source(a.prefs)));
   else if(direct)a.settingsEntry("Настроить подключение","Tecel · логин и пароль",R.drawable.ic_signal,()->tecel(a));
   else if("ha".equals(source(a.prefs)))a.settingsEntry("Настроить подключение","Home Assistant · сопряжение и адреса",R.drawable.ic_signal,()->a.cloud.settings());
-  if("tecel".equals(source(a.prefs))&&tecelSaved(a.prefs)&&!a.prefs.getString("cloud_device","").isEmpty()){
-   String device=a.prefs.getString("cloud_device","");
-   a.settingsEntry("Время автозапуска",tecelMinutes(a.prefs,device)?"Приблизительные минуты включены":"Подтвердите единицы для этой машины",
-      R.drawable.ic_nav_settings,()->tecelTimerSettings(a));
-  }
   a.settingsEntry("Изменить источник","Home Assistant или прямая сигнализация",R.drawable.ic_nav_car,()->chooseSource(a,true));
   int checkFrom=a.root.getChildCount();
   TextView result=a.text("Проверка не запускает команды автомобилю",13,MainActivity.MUTED);
@@ -98,23 +89,6 @@ final class OnlineSettings {
   a.wrapCard(checkFrom,"Проверка связи",R.drawable.ic_signal);
   if(a.haConfigured())a.settingsEntry("Отключить онлайн-подключение","SMS и профиль сохранятся",R.drawable.ic_signal,()->new ProfileConnectionEdit(a,VehicleProfiles.active(a.prefs)).disable());
   a.root.addView(a.text("Один активный источник на автомобиль. Для другой машины добавьте отдельный профиль. SMS настраивается отдельно. Прямые подключения экспериментальны; используйте только разрешённый доступ.",13,MainActivity.MUTED));
- }
- private static void tecelTimerSettings(MainActivity a){
-  if(!VehicleProfiles.allowed(a)||VehicleProfiles.drafting(a.prefs)||!"tecel".equals(source(a.prefs))||!tecelSaved(a.prefs))return;
-  ProfileConnectionEdit edit=new ProfileConnectionEdit(a,VehicleProfiles.active(a.prefs));
-  String device=edit.oldDevice;
-  if(device.isEmpty())return;
-  boolean shown=tecelMinutes(a.prefs,device);
-  String details=shown?"Скрыть приблизительное время автозапуска для этого автомобиля?":
-      "Включайте только если для этой машины проверили, что показание Tecel уменьшается примерно на единицу за минуту. Если сигнализация не присылает свежий таймер, приложение не рассчитывает время само.";
-  new UiDialog(a).setTitle("Время автозапуска · "+VehicleProfiles.label(a.prefs,edit.id)).setMessage(details)
-      .setNegativeButton("Отмена",null).setPositiveButton(shown?"Выключить":"Включить минуты",(d,k)->{
-       if(!edit.current()||VehicleProfiles.drafting(a.prefs)||shown!=tecelMinutes(a.prefs,device))return;
-       SharedPreferences.Editor save=a.prefs.edit();
-       if(shown)save.remove(TECEL_MINUTES);else save.putString(TECEL_MINUTES,device);
-       if(!save.commit()){a.notice("Не удалось сохранить настройку");return;}
-       a.cloud.queue();show(a);
-      }).show();
  }
  static void tecel(MainActivity a){tecel(a,VehicleProfiles.active(a.prefs));}
  static void tecel(MainActivity a,String target){if(!VehicleProfiles.editable(a.prefs,target)){VehicleProfiles.manage(a);return;}ProfileConnectionEdit edit=new ProfileConnectionEdit(a,target);a.connectionProfile=target;a.base("tecel_settings","Tecel",VehicleProfiles.label(a.prefs,target)+" · экспериментально");a.settingsBack(()->show(a));ConnectionHelp.attach(a,"tecel");a.beginConnectionForm("tecel",target,"tecel");

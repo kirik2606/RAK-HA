@@ -37,6 +37,15 @@ final class TecelModel {
    case "gps":return "Actual".equals(value)?"on":"NotActual".equals(value)||"Invalid".equals(value)?"off":"unknown";
    default:return "Open".equals(value)?"on":"Closed".equals(value)||"Close".equals(value)?"off":"unknown";
   }}
+ static boolean extendRevoked(JSONObject row){
+  if(row==null)return false;
+  JSONObject rights=row.optJSONObject("permissions");Object caps=row.opt("possible_commands");
+  if(rights!=null&&rights.has("Control")&&!Boolean.TRUE.equals(rights.opt("Control")))return true;
+  if(caps instanceof JSONArray)return !extraCapability(caps,"AutolaunchProlongate");
+  if(caps instanceof JSONObject){JSONObject x=(JSONObject)caps;
+   if(x.has("AutolaunchProlongate")||x.has("autolaunchProlongate"))return !extraCapability(x,"AutolaunchProlongate");}
+  return false;
+ }
  static boolean extraCapability(Object capabilities,String command){
   if(command.isEmpty())return false;
   if(capabilities instanceof JSONArray){JSONArray rows=(JSONArray)capabilities;boolean found=false;for(int i=0;i<rows.length();i++){Object row=rows.opt(i);if(!(row instanceof String))return false;if(command.equals(row))found=true;}return found;}

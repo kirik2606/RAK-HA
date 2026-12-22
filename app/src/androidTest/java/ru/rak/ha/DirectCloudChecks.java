@@ -1,5 +1,6 @@
 package ru.rak.ha;
 import org.json.JSONObject;
+import org.json.JSONArray;
 final class DirectCloudChecks {
  static void require(boolean value){if(!value)throw new AssertionError("Direct cloud projection");}
  static void pandoraAuthChecks()throws Exception{
@@ -62,6 +63,21 @@ final class DirectCloudChecks {
   require(active.phase==AutostartState.Phase.ON&&Boolean.TRUE.equals(active.active)&&active.action(true)==AutostartState.STOP);
   require(active.seconds==null&&Integer.valueOf(19).equals(active.minutes)&&!RakApiVehicle.autostartExtend(fields,now));
   require(RakApiVehicle.phaseMatchesCommand(fields,"autolaunch_on",now)&&!RakApiVehicle.phaseMatchesCommand(fields,"autolaunch_off",now));
+  JSONObject granted=new JSONObject(nativeCaps.toString()).put("commands_available",true)
+    .put("permissions",new JSONArray().put("vehicle.read").put("command.autolaunch_extend"))
+    .put("additional_action_catalog_version",1).put("additional_actions",new JSONArray().put(new JSONObject()
+        .put("id","autolaunch_extend").put("available",true)));
+  require(RakApiVehicle.autostartExtend(fields,granted,now));
+  JSONObject none=new JSONObject().put("value",JSONObject.NULL).put("quality","unavailable")
+    .put("ha_observed_at",JSONObject.NULL).put("vehicle_measured_at",JSONObject.NULL);
+  JSONObject quiet=new JSONObject(fields.toString()).put("remote_start_phase",none).put("remote_start_session",none);
+  quiet.put("remote_start_remaining_minutes",haSample(1,"min","unverified",now-1000).put("tecel_active_timer",true));
+  require(RakApiVehicle.autostart(quiet,granted,now).activeMinuteTimer()&&RakApiVehicle.autostartExtend(quiet,granted,now)
+    &&RakApiVehicle.autostart(quiet,granted,now).action(true)!=AutostartState.STOP);
+  quiet.put("remote_start_remaining_minutes",haSample(16,"min","stale",now-180000).put("tecel_active_timer",true));
+  require(Integer.valueOf(13).equals(RakApiVehicle.autostart(quiet,granted,now).minutes)&&RakApiVehicle.autostartExtend(quiet,granted,now));
+  quiet.getJSONObject("remote_start_remaining_minutes").remove("tecel_active_timer");
+  require(!RakApiVehicle.autostartExtend(quiet,granted,now));
   fields.put("remote_start_remaining_minutes",haSample(19,"min","unverified",now-121000));
   require(RakApiVehicle.autostart(fields,nativeCaps,now).minutes==null);
   fields.put("remote_start_session",haSample(true,null,"unverified",now-999));

@@ -54,6 +54,8 @@ final class AutostartState {
  static boolean acceptPostCommandRead(int reads,long wait,long now,long deadline,boolean targetAlreadyObserved){
   return !targetAlreadyObserved&&reads>=0&&reads<3&&wait>=0&&now>=0&&deadline>now&&wait<deadline-now;
  }
+ // This display proof is intentionally separate from action()/Stop and command confirmation.
+ boolean activeMinuteTimer(){return connected&&minutes!=null&&minutes>0&&(phase==Phase.ON||phase==Phase.UNKNOWN);}
  // Reused START is not an extension if the existing session can expire during transport.
  static final int REUSED_START_MARGIN_SECONDS=10,STARLINE_REUSE_MARGIN_SECONDS=20;
  static boolean canExtend(boolean connected,boolean active,Integer seconds,boolean dedicated,Integer minutes,long ageMillis){
@@ -74,6 +76,12 @@ final class AutostartState {
   if(seconds!=null&&seconds>=0)return String.format(java.util.Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
   return minutes!=null&&minutes>0?"≈ "+minutes+" мин":"";
  }
+ AutostartState withMinutes(Integer projected){
+  return new AutostartState(ignition,running,active,neutral,phase,readiness,connected,sessionReported,seconds,projected);
+ }
+ static Integer remainingMinutes(Integer raw,long age){
+  return raw==null||raw<1||raw>1440||age<0||age>=raw*60_000L?null:(int)(raw-age/60_000);
+ }
  AutostartState withSeconds(Integer projected){
   return new AutostartState(ignition,running,active,neutral,phase,readiness,connected,sessionReported,projected,minutes);
  }
@@ -83,9 +91,12 @@ final class AutostartState {
   private boolean reported,ordinaryStopFallback;
   private long received,validUntil,exchange;
   private long sessionAt,sessionExchange,timerAt,timerUntil,timerExchange;
-  private boolean seenTransition,seenSessionBoundary,startedFromStarting;
-  private Integer timerMinutes,lastPositive;
-  void observe(Object raw,long elapsed,long deviceExchange,long wall){
+  private boolean seenTransition,seenSessionBoundary,startedFromStarting,timerPhaseVeto;
+  private Integer timerMinutes,lastPositive,pending;
+  private long pendingExchange,pendingAt;
+  void watchRenewed(){pending=null;pendingAt=pendingExchange=0;}
+  void observe(Object raw,long elapsed,long deviceExchange,long wall){observe(raw,elapsed,deviceExchange,wall,-1);}
+  void observe(Object raw,long elapsed,long deviceExchange,long wall,long replayFloor){
    boolean first=!reported;
    reported=true;
    if(elapsed<=0||elapsed<received)return;
@@ -99,9 +110,12 @@ final class AutostartState {
     if(next!=Phase.OFF)ordinaryStopFallback=false;
     return;
    }
+   boolean admissible=replayFloor<0||deviceExchange>replayFloor&&deviceExchange<=wall;
+   if(!admissible&&active(next)&&phase==Phase.OFF)timerPhaseVeto=true;
+   else if(admissible)timerPhaseVeto=false;
    // An unstamped replay cannot prolong a live state.
    if(received>0&&next==phase&&deviceExchange<=exchange)return;
-   boolean oldActive=active(phase)&&elapsed<validUntil;
+   boolean oldActive=active(phase)&&(elapsed<validUntil||phase==Phase.ON&&timerMinutes!=null&&elapsed<timerUntil);
    if(next==Phase.OFF||next==Phase.STARTING)seenSessionBoundary=true;
    if(!active(next)||!oldActive||next==Phase.STARTING&&phase!=Phase.STARTING){
     sessionAt=active(next)?elapsed:0;sessionExchange=active(next)?deviceExchange:0;
@@ -112,6 +126,10 @@ final class AutostartState {
    phase=next;received=elapsed;ordinaryStopFallback=next==Phase.OFF;
    validUntil=elapsed+SAMPLE_MS-(deviceExchange>0?Math.max(0,wall-deviceExchange):0);
    if(deviceExchange>0)exchange=deviceExchange;
+   if(pending!=null&&active(next)&&deviceExchange>0&&deviceExchange==pendingExchange){
+    timerMinutes=pending;timerAt=elapsed;timerUntil=pendingAt+pending*60_000L;timerExchange=deviceExchange;
+   }
+   pending=null;pendingAt=pendingExchange=0;
   }
   static Phase tecelPhase(Object raw){
    if("EnabledNormalStop".equals(raw))return Phase.OFF;
@@ -122,36 +140,53 @@ final class AutostartState {
   private static boolean active(Phase p){return p==Phase.STARTING||p==Phase.ON;}
   void observeTimer(Object raw,long elapsed,long deviceExchange,long wall){observeTimer(raw,elapsed,deviceExchange,wall,false);}
   void observeTimer(Object raw,long elapsed,long deviceExchange,long wall,boolean phaseInFrame){
+   observeTimer(raw,elapsed,deviceExchange,wall,phaseInFrame,false);
+  }
+  void observeTimer(Object raw,long elapsed,long deviceExchange,long wall,boolean phaseInFrame,boolean ordinaryStream){
+   observeTimer(raw,elapsed,deviceExchange,wall,phaseInFrame,ordinaryStream,-1);
+  }
+  void observeTimer(Object raw,long elapsed,long deviceExchange,long wall,boolean phaseInFrame,boolean ordinaryStream,long replayFloor){
+   if(timerPhaseVeto||replayFloor>=0&&(deviceExchange<=replayFloor||deviceExchange>wall||!recent(deviceExchange,wall,SAMPLE_MS)
+       ||replayFloor>0&&deviceExchange<=timerExchange))return;
+   long age=deviceExchange>0?Math.max(0,wall-deviceExchange):0;
    double numeric=raw instanceof Number?((Number)raw).doubleValue():0;
    Integer next=numeric>=1&&numeric<=1440&&numeric==Math.rint(numeric)?(int)numeric:null;
-   if(!active(phase)){if(next!=null)lastPositive=next;return;}
-   if(sessionAt<=0||elapsed<sessionAt||elapsed>=validUntil||elapsed<timerAt)return;
+   if(!active(phase)){
+    if(next!=null)lastPositive=next;
+    pending=null;
+    if(next!=null&&!phaseInFrame&&deviceExchange>0&&deviceExchange<=wall&&recent(deviceExchange,wall,SAMPLE_MS)
+        &&(!reported||exchange>0&&deviceExchange>exchange)){pending=next;pendingAt=elapsed-age;pendingExchange=deviceExchange;}
+    return;
+   }
+   boolean continuing=phase==Phase.ON&&timerMinutes!=null&&next!=null&&(next<timerMinutes||ordinaryStream||deviceExchange>timerExchange)
+       &&elapsed>=timerAt&&elapsed<timerUntil;
+   if(sessionAt<=0||elapsed<sessionAt||elapsed>=validUntil&&!continuing&&next!=null||elapsed<timerAt)return;
    if(deviceExchange>0&&(deviceExchange>wall||deviceExchange<sessionExchange||deviceExchange<timerExchange
        ||!recent(deviceExchange,wall,SAMPLE_MS)||sessionExchange<=0&&seenSessionBoundary&&!phaseInFrame&&timerMinutes==null))return;
    boolean changed=next!=null&&!next.equals(lastPositive);
    if(next!=null)lastPositive=next;
    // A changed delta right after a stamped STARTING can precede the ON
    // message. Neither an uncorrelated cold ON nor a previous raw echo suffices.
-   boolean linked=changed&&(phaseInFrame&&received==elapsed&&seenTransition
-       ||startedFromStarting&&sessionExchange>0&&elapsed-sessionAt<=15_000&&timerAt==0);
+   boolean linked=changed&&(phaseInFrame&&received==elapsed&&(seenTransition||!seenSessionBoundary&&phase==Phase.ON)
+       ||startedFromStarting&&sessionExchange>0&&elapsed-sessionAt<=15_000&&timerAt==0
+       ||ordinaryStream&&phase==Phase.ON&&elapsed<validUntil&&timerMinutes==null);
    if(next==null){timerMinutes=null;timerAt=elapsed;timerUntil=0;timerExchange=Math.max(timerExchange,deviceExchange);return;}
-   if(deviceExchange<=0&&!linked&&(timerMinutes==null||next>=timerMinutes||elapsed>=timerUntil))return;
-   if(next.equals(timerMinutes)&&deviceExchange<=timerExchange)return;
+   if(deviceExchange<=0&&!linked&&(timerMinutes==null||next>=timerMinutes&&!ordinaryStream||elapsed>=timerUntil))return;
+   if(next.equals(timerMinutes))return;
    if(deviceExchange==timerExchange&&deviceExchange>0&&timerAt>0&&(timerMinutes==null||next>timerMinutes))return;
    timerAt=elapsed;timerMinutes=next;timerExchange=Math.max(timerExchange,deviceExchange);
-   long age=deviceExchange>0?wall-deviceExchange:0;
-   long until=elapsed+Math.min(SAMPLE_MS,next*60_000L)-age;
-   // An unlabeled delta may lower an existing still-current display, not keep it alive.
-   timerUntil=deviceExchange<=0&&!linked?Math.min(timerUntil,until):until;
+   long until=elapsed+next*60_000L-age;
+   // A changing, correlated counter can continue this timer, never the independent phase proof.
+   timerUntil=deviceExchange<=0&&!linked&&!continuing?Math.min(timerUntil,until):until;
   }
   AutostartState state(Boolean ignition,Boolean running,boolean connected,long elapsed){
-   return state(ignition,running,connected,elapsed,false);
+   return state(ignition,running,connected,elapsed,true);
   }
   AutostartState state(Boolean ignition,Boolean running,boolean connected,long elapsed,boolean unitsConfirmed){
    Phase live=connected&&received>0&&elapsed>=received&&elapsed<validUntil?phase:Phase.UNKNOWN;
    Boolean active=live==Phase.ON?Boolean.TRUE:live==Phase.OFF?Boolean.FALSE:null;
    Readiness readiness=!connected||reported&&live==Phase.UNKNOWN&&!ordinaryStopFallback?Readiness.UNKNOWN:Readiness.LEGACY;
-   Integer minutes=unitsConfirmed&&live==Phase.ON&&timerAt>=sessionAt&&elapsed>=timerAt&&elapsed<timerUntil?timerMinutes:null;
+   Integer minutes=unitsConfirmed&&connected&&timerMinutes!=null&&phase==Phase.ON&&timerAt>=sessionAt&&elapsed>=timerAt&&elapsed<timerUntil?(int)((timerUntil-elapsed+59_999)/60_000):null;
    return new AutostartState(ignition,running,active,null,live,readiness,connected,reported,null,minutes);
   }
   boolean confirms(Phase target,long attempted,long elapsed){
@@ -169,6 +204,30 @@ final class AutostartState {
    return result>=0?result:null;
   }
   void clear(){sample="";deadline=0;}
+ }
+ /** Observe wall-clock age once; render using elapsed time. Never re-anchor on a duplicate poll. */
+ static final class MinuteClock {
+  String scope="";long stamp,deadline,lastElapsed;int initial;
+  Integer read(String key,int raw,long at,long wall,long elapsed){
+   if(key==null||key.isEmpty()||raw<1||raw>1440||at<=0||elapsed<0){clear();return null;}
+   if(!scope.equals(key)){clear();scope=key;}
+   if(stamp>0&&(at<stamp||elapsed<lastElapsed))return null;
+   if(at!=stamp){
+    if(wall<at||remainingMinutes(raw,wall-at)==null)return null;
+    // A provider repeating an identical observation in a new envelope must not restart it.
+    if(stamp==0||raw!=initial){initial=raw;deadline=elapsed+raw*60_000L-(wall-at);}
+    stamp=at;
+   }else if(raw!=initial)return null;
+   lastElapsed=elapsed;
+   long left=deadline-elapsed;
+   return left>0?(int)((left+59_999)/60_000):null;
+  }
+  Integer retained(String key,int raw,long at,long elapsed){
+   if(!scope.equals(key)||stamp<=0||at!=stamp||raw!=initial||elapsed<lastElapsed)return null;
+   long left=deadline-elapsed;lastElapsed=elapsed;
+   return left>0?(int)((left+59_999)/60_000):null;
+  }
+  void clear(){scope="";stamp=deadline=lastElapsed=0;initial=0;}
  }
  /** Only valid, device-bound, active samples reach this 10-minute-call-rate-independent reducer. */
  static final class Counter {

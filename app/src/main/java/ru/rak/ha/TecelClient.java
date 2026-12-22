@@ -42,7 +42,7 @@ final class TecelClient {
  volatile String candidateLogin,candidatePassword;
  boolean handshake,listed,watchConfirmed;int seq,devicesRequest,watchRequest=-1;
  private final TecelManualStart.StreamRights streamStartRights=new TecelManualStart.StreamRights();
- final Map<Long,Object> manualCapabilities=new HashMap<>();final Set<Long> controlDenied=new HashSet<>(),serverDecidedStartDevices=new HashSet<>(),explicitHumanStartDevices=new HashSet<>();final Map<Long,String> manualSessionStates=new HashMap<>();
+ final Map<Long,Object> manualCapabilities=new HashMap<>();final Set<Long> extendRevoked=new HashSet<>(),controlDenied=new HashSet<>(),serverDecidedStartDevices=new HashSet<>(),explicitHumanStartDevices=new HashSet<>();final Map<Long,String> manualSessionStates=new HashMap<>();
  JSONArray watched=new JSONArray();final HashSet<Integer> commands=new HashSet<>();
 
  interface HistoryReply{void done(List<VehicleJournal.Event> events,String error);}
@@ -256,7 +256,7 @@ final class TecelClient {
    JSONObject data=result.optJSONObject("data");JSONArray list=data==null?null:data.optJSONArray("devices");
    if(list==null){fail("Tecel не вернул список автомобилей",false);return;}
    listed=true;
-   manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();serverDecidedStartDevices.clear();explicitHumanStartDevices.clear();streamStartRights.freshDiscovery();
+   manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();extendRevoked.clear();serverDecidedStartDevices.clear();explicitHumanStartDevices.clear();streamStartRights.freshDiscovery();
    for(int i=0;i<list.length();i++){JSONObject row=list.optJSONObject(i);if(row==null)continue;long id=row.optLong("device_id",-1);if(id>0){manualCapabilities.put(id,row.opt("possible_commands"));if(TecelManualStart.authoritativeRow(row,id))explicitHumanStartDevices.add(id);if(TecelModel.serverDecidedStartRow(row,id))serverDecidedStartDevices.add(id);JSONObject permissions=row.optJSONObject("permissions");if(permissions!=null&&Boolean.FALSE.equals(permissions.opt("Control")))controlDenied.add(id);}}
    if(validationOnly){close();listener.devices(list);return;}
    listener.devices(list);watched=new JSONArray();
@@ -268,6 +268,7 @@ final class TecelClient {
  void eventObject(JSONObject event){
   if(closed)return;
   JSONObject state=event.optJSONObject("device_state");long id=event.optLong("device_id",-1);
+  if(id>0&&watchedDevice(id)&&(TecelModel.extendRevoked(event)||TecelModel.extendRevoked(state)))extendRevoked.add(id);
   if(id>0&&watchedDevice(id)&&(streamStartRights.observe(id,event)|streamStartRights.observe(id,state)))
    listener.manualStartRevoked(String.valueOf(id)); // no forged observation or state timestamp for an ACL-only update
   if(state!=null&&id>0&&watchedDevice(id)){if(state.has("connection_state"))manualSessionStates.put(id,TecelModel.value(state,"connection_state"));listener.event(String.valueOf(id),state);}
@@ -280,7 +281,7 @@ final class TecelClient {
   int request=++seq;watchRequest=request;
   ui.postDelayed(()->{if(!closed&&watchRequest==request){watchRequest=-1;fail("Tecel не подтвердил подписку на автомобиль",false);}},15000);
   if(!watchConfirmed)initialWatchElapsed=SystemClock.elapsedRealtime();
-  if(watchConfirmed)retainedWatchReplay.renewal(SystemClock.elapsedRealtime());
+  if(watchConfirmed){timerRewatchWall=System.currentTimeMillis();retainedWatchReplay.renewal(SystemClock.elapsedRealtime());}
   listener.watchRequested();
   invokeAsync("WatchDevice",json("device_ids",watched),result->{
    if(watchRequest!=request)return;watchRequest=-1;
@@ -289,7 +290,9 @@ final class TecelClient {
   },error->{if(watchRequest==request){watchRequest=-1;fail("Tecel отклонил подписку на автомобиль",false);}});
  }
 
- private long initialWatchElapsed=-1;
+ private long initialWatchElapsed=-1,timerRewatchWall;
+ long timerReplayFloor(long elapsed){return ordinaryManualStream(elapsed)?-1:timerRewatchWall;}
+
  boolean ordinaryManualStream(long elapsed){return watchConfirmed&&initialWatchElapsed>=0&&elapsed-initialWatchElapsed>=10000&&splitTelemetryAllowed(elapsed);}
  private final TecelRetainedStart.WatchReplay retainedWatchReplay=new TecelRetainedStart.WatchReplay();
  boolean splitTelemetryAllowed(long elapsed){
@@ -300,7 +303,7 @@ final class TecelClient {
  void refreshAfterCommand(String device){
   long now=SystemClock.elapsedRealtime();
   if(commandRefreshBusy||commandRefreshAt>0&&now-commandRefreshAt<10000||!startupRefreshEligible(device))return;
-  commandRefreshBusy=true;commandRefreshAt=now;retainedWatchReplay.renewal(now);
+  commandRefreshBusy=true;commandRefreshAt=now;timerRewatchWall=System.currentTimeMillis();retainedWatchReplay.renewal(now);
   try{
    listener.watchRequested();
    invokeAsync("WatchDevice",json("device_ids",watched),result->{if(commandRefreshAt==now)commandRefreshBusy=false;},error->{if(commandRefreshAt==now)commandRefreshBusy=false;});
@@ -316,7 +319,7 @@ final class TecelClient {
  static String manualTarget(String key){switch(key){case "guard_on":return "GuardOn";case "guard_off":return "GuardOff";case "autolaunch_on":return "AutolaunchOn";case "autolaunch_off":return "AutolaunchOff";case "autolaunch_extend":return "AutolaunchProlongate";case "trunk_open":return "TrunkOpen";case "search_on":return "ParkingSearchOn";case "search_off":return "ParkingSearchOff";case "heater_on":return "HeaterOn";case "heater_off":return "HeaterOff";case "trunk_close":return "TrunkClose";case "heater_extend":return "HeaterProlongate";case "preheat_on":return "PreHeatOn";case "preheat_off":return "PreHeatOff";case "fan_on":return "FanOn";case "fan_off":return "FanOff";case "video_on":return "VideoRecorderOn";case "video_off":return "VideoRecorderOff";case "comfort_on":return "SeasonalComfortOn";case "comfort_off":return "SeasonalComfortOff";case "alarm_on":return "AlarmOn";case "alarm_off":return "AlarmOff";default:return "";}}
  boolean supportsExtra(String device,String key){
   if(!ExtraVehicleActions.known(key))return false;
-  try{long id=Long.parseLong(device);return watchedDevice(id)&&!controlDenied.contains(id)&&TecelModel.extraCapability(manualCapabilities.get(id),manualTarget(key));}catch(RuntimeException invalid){return false;}
+  try{long id=Long.parseLong(device);return watchedDevice(id)&&!controlDenied.contains(id)&&(!"autolaunch_extend".equals(key)||!extendRevoked.contains(id)&&TecelModel.uniqueWatchedDevice(watched,id))&&TecelModel.extraCapability(manualCapabilities.get(id),manualTarget(key));}catch(RuntimeException invalid){return false;}
  }
  boolean manualSessionAvailable(String device,String key){return !explicitCredentials&&confirmedCommandAvailable(device,key);}
  boolean explicitHumanStartSupported(String device){
@@ -358,7 +361,7 @@ final class TecelClient {
 
  synchronized void close(){
   if(closed)return;
-  closed=true;watchConfirmed=false;manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();serverDecidedStartDevices.clear();explicitHumanStartDevices.clear();streamStartRights.freshDiscovery();candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
+  closed=true;watchConfirmed=false;manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();extendRevoked.clear();serverDecidedStartDevices.clear();explicitHumanStartDevices.clear();streamStartRights.freshDiscovery();candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
   Call call=currentCall;if(call!=null)call.cancel();
   Subscription subscription=eventSubscription;eventSubscription=null;if(subscription!=null)subscription.unsubscribe();
   HubConnection connection=hub;hub=null;
