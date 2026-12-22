@@ -274,7 +274,7 @@ jobs:
             exit 1
           fi
   dependency-review:
-    if: github.repository == 'kirik2606/RAK-HA' && (github.ref == 'refs/heads/fix/tecel-manual-start-request-20261221' || github.ref == 'refs/heads/fix/ha-manual-refresh-inline-20261221') && github.event_name == 'push'
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/release/verified-tecel-timer-v5417' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
