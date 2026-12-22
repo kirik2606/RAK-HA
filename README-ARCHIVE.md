@@ -10,7 +10,7 @@ RAK — Remote Access Key (ключ удалённого доступа). HA —
 
 Без рекламы, подписок и платных функций.
 
-## Стабильная версия
+## Архивный выпуск 5.4.16 (не текущая версия)
 
 [Скачать подписанный APK 5.4.16](https://github.com/kirik2606/RAK-HA/releases/download/v5.4.16/RAK-HA-v5.4.16.apk) · [Описание выпуска и контрольная сумма](https://github.com/kirik2606/RAK-HA/releases/tag/v5.4.16)
 
