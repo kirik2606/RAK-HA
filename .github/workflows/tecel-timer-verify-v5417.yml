@@ -6,14 +6,14 @@ permissions:
   contents: read
 concurrency:
   group: rak-tecel-timer-v5417-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 # Exact self commit is attested externally after completion, not self-pinned.
 env:
   BASELINE_SHA: 'a0f196897215521df08ea58774e0dc8ee2ad86e9'
   PREVIOUS_515_SHA: '1b3f666e894db0e814d69b5f62b7cacf982a1a66'
   BASELINE_APK_SHA256: '9e1e340a8c2e29f51249d95c4fd92fd2f271b814a50649841756b638dcce5a94'
   CURRENT_README: '87441246e301f878bb8ea658126cc440b5baada3'
-  TARGET_GATEWAY: '47a168a234b66f5c53ade6bd2bdeeaf923672383'
+  TARGET_GATEWAY: 'eb46bbaa8c35e9adea39109a93acd18bf2084c84'
   TARGET_CAR: 'bfb95fcab4c15057c2a80ad135caf6342864458e'
 jobs:
   exact-candidate:
@@ -301,25 +301,25 @@ jobs:
         include:
           - api: 29
             server: '2.0.13'
-            revision: 47a168a234b66f5c53ade6bd2bdeeaf923672383
+            revision: eb46bbaa8c35e9adea39109a93acd18bf2084c84
             extra_candidate: true
             car_version: '2.0.10'
             car_revision: 'bfb95fcab4c15057c2a80ad135caf6342864458e'
           - api: 35
             server: '2.0.13'
-            revision: 47a168a234b66f5c53ade6bd2bdeeaf923672383
+            revision: eb46bbaa8c35e9adea39109a93acd18bf2084c84
             extra_candidate: true
             car_version: '2.0.10'
             car_revision: 'bfb95fcab4c15057c2a80ad135caf6342864458e'
           - api: 36
             server: '2.0.13'
-            revision: 47a168a234b66f5c53ade6bd2bdeeaf923672383
+            revision: eb46bbaa8c35e9adea39109a93acd18bf2084c84
             extra_candidate: true
             car_version: '2.0.10'
             car_revision: 'bfb95fcab4c15057c2a80ad135caf6342864458e'
           - api: '37.0'
             server: '2.0.13'
-            revision: 47a168a234b66f5c53ade6bd2bdeeaf923672383
+            revision: eb46bbaa8c35e9adea39109a93acd18bf2084c84
             extra_candidate: true
             car_version: '2.0.10'
             car_revision: 'bfb95fcab4c15057c2a80ad135caf6342864458e'
@@ -890,7 +890,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: kirik2606/RAK-HA-Integration
-          ref: '47a168a234b66f5c53ade6bd2bdeeaf923672383'
+          ref: 'eb46bbaa8c35e9adea39109a93acd18bf2084c84'
           path: bridge
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -1916,7 +1916,7 @@
         },
         {
           "version": "2.0.13",
-          "revision": "47a168a234b66f5c53ade6bd2bdeeaf923672383"
+          "revision": "eb46bbaa8c35e9adea39109a93acd18bf2084c84"
         }
       ],
       "android_api": [
@@ -1962,7 +1962,7 @@
       "previous_apk": "5.4.16",
       "stable_integration": {
         "version": "2.0.13",
-        "revision": "47a168a234b66f5c53ade6bd2bdeeaf923672383"
+        "revision": "eb46bbaa8c35e9adea39109a93acd18bf2084c84"
       },
       "backward_compatibility": "Existing Gateway/Car pairs preserve legacy behavior. Native Tecel timer and Extend use the contract of Car 2.0.10 and Gateway 2.0.13. Direct Android Tecel does not require either component."
     }
