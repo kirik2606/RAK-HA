@@ -1,0 +1,101 @@
+name: RAK HA 5.4.18 exact native rail API 35 replay
+on:
+  push:
+    branches: ['audit/exact-rail-5418-20261222']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rak-5418-exact-native-rail
+  cancel-in-progress: false
+jobs:
+  native-rail:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/audit/exact-rail-5418-20261222' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c044215d33cc86ec4f9f6fa9a755549acb5eb2a2
+          persist-credentials: false
+      - name: Confirm exact product, original job evidence and fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          product=c044215d33cc86ec4f9f6fa9a755549acb5eb2a2
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$product"
+          test "$(git rev-parse 'HEAD^{tree}')" = 6ee523562204e983bf573756c03589e9a67f3aa5
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq '[.parents[].sha] | join(",")')" = "$product"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/verified-zont-gps-v5418" --jq .object.sha)" = "$product"
+          test "$(git rev-parse HEAD:tests/test_short_navigation_ci.sh)" = 4e2898e4b2233a48244007133fd6056eb28ce45c
+          test "$(git rev-parse HEAD:app/src/androidTest/java/ru/rak/ha/RakShortNavProbe.java)" = 57f9aaaddee104a0dd47cebee84529ca789dd0fa
+          src=51010136895
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$src" | jq -e --arg sha "$product" '
+            .head_sha==$sha and .run_attempt==1 and .workflow_id==463602716 and .check_suite_id==137813695143 and
+            .head_branch=="release/verified-zont-gps-v5418" and .path==".github/workflows/zont-gps-verify-v5418.yml" and
+            .repository.full_name==.head_repository.full_name and .repository.full_name=="kirik2606/RAK-HA" and
+            .event=="push" and .conclusion=="failure" and .status=="completed"' >/dev/null
+          jobs="$RUNNER_TEMP/original-jobs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$src/attempts/1/jobs?per_page=100" > "$jobs"
+          test "$(jq -r '.jobs[].name' "$jobs" | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = 4d910da1c1b7c01b9e732aab32f54109fc2b272009e45296373f5fff680b18e8
+          jq -e --arg sha "$product" '
+            (.jobs|length)==48 and all(.jobs[];.head_sha==$sha and .run_id==51010136895 and .run_attempt==1) and
+            ([.jobs[]|select(.conclusion=="success")]|length)==47 and
+            ([.jobs[]|select(.conclusion!="success")|[.name,.id,.conclusion]]==[["native-rail (35)",157485616818,"failure"]])' "$jobs" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$src/artifacts?per_page=100" | jq -e --arg sha "$product" '
+            [.artifacts[]|select(.name=="rak-debug-fixture-51010136895")]|length==1 and
+            (.[0]|.id==17526556751 and .size_in_bytes==4844264 and .expired==false and
+             .digest=="sha256:59dab65f98e97a41098913dc6098bd54a47dc4e7a234e022230b706858f72f3a" and
+             .workflow_run.id==51010136895 and .workflow_run.head_sha==$sha)' >/dev/null
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rak-debug-fixture-51010136895
+          github-token: ${{ github.token }}
+          run-id: 51010136895
+          repository: kirik2606/RAK-HA
+          path: ${{ runner.temp }}/rak-build/debug
+      - name: Verify the exact same-run debug APKs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = c044215d33cc86ec4f9f6fa9a755549acb5eb2a2
+          cd "$RUNNER_TEMP/rak-build/debug"
+          sha256sum --check SHA256SUMS
+          test "$(cat source-sha)" = c044215d33cc86ec4f9f6fa9a755549acb5eb2a2
+          printf '%s  %s\n' 1e99a7e81782728eab9e85ca2171f4ba62267155e62102921ccc70eb335b9434 app-debug.apk 8e0b005996342498cf97427735b612d4d43f7e426b0b6c73e8e73d5babb660a0 app-debug-androidTest.apk | sha256sum --check -
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare pinned SDK tools and system image
+        run: bash tests/prepare_android_emulator.sh "${{ matrix.api }}" "${{ matrix.api == 29 && 'default' || 'google_apis' }}"
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 29 && 'default' || 'google_apis' }}
+          arch: x86_64
+          disable-animations: true
+          cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash tests/check_emulator_ready.sh "${{ matrix.api }}"
+            RAK_AUDIT_DEBUG_DIR="$RUNNER_TEMP/rak-build/debug" RAK_SKIP_EXISTING_OFFLINE_SMOKE=1 bash tests/test_short_navigation_ci.sh after "${{ matrix.api }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: synthetic-rail-regression-${{ matrix.api }}-${{ github.run_id }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nav-evidence/
+          if-no-files-found: warn
+          retention-days: 5
+
