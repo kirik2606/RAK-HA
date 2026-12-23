@@ -101,6 +101,8 @@ jobs:
           curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$RUNNER_TEMP/bundletool.jar"
           printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$RUNNER_TEMP/bundletool.jar" | sha256sum -c
           python3 "$GITHUB_WORKSPACE/tests/store/verify_artifacts.py" --unsigned --apk RAK-HA-SE-5.4.21-unsigned.apk --aab RAK-HA-SE-5.4.21-unsigned.aab --full-apk full.apk --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" --bundletool "$RUNNER_TEMP/bundletool.jar" | tee artifacts.txt
+      - name: Release Gradle worker memory before a disposable emulator
+        run: gradle --stop
       - name: Enable KVM for disposable emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -112,7 +114,11 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -no-snapshot -noaudio -gpu swiftshader_indirect -no-boot-anim
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 8G
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
           script: bash tests/store/device_smoke.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'rc=$?; echo "Emulator probe failed at line $LINENO (rc=$rc)"; adb devices || true; adb shell logcat -d -t 90 -s StoreIsolationProbe:E AndroidRuntime:E || true; exit "$rc"' ERR
+bash tests/check_emulator_ready.sh 35
 out="$RUNNER_TEMP/rak-store-evidence"
 # Synthetic foreground only. Never log in to a car, import a profile or dispatch a command.
 curl -fsSL --retry 3 https://github.com/kirik2606/RAK-HA/releases/download/v5.4.21/RAK-HA-v5.4.21.apk -o "$RUNNER_TEMP/full-public.apk"
