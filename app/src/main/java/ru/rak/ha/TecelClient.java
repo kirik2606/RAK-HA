@@ -19,14 +19,14 @@ import okhttp3.*;
 import org.json.*;
 
 /** Tecel client. Passport uses HTTPS; the resource hub uses Microsoft's official SignalR Java client. */
-final class TecelClient {
+class TecelClient {
  static final String BASE="https://services.tecel.ru",PASSPORT=BASE+"/prod/passport",HUB=BASE+"/prod/das/Control";
  static final long CLIENT_TYPE=2695318341L;
  static final MediaType JSON=MediaType.parse("application/json");
  static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
  static final class AuthCache{private String token="",identity="";private long at,generation;private final Handler timer=new Handler(Looper.getMainLooper());private final Runnable expire=this::clear; synchronized long generation(){return generation;}synchronized String get(String id){if(!identity.equals(id)||SystemClock.elapsedRealtime()-at>=43200000L){clear();return "";}return token;}synchronized void set(String t,String id,long expected){if(expected!=generation)return;timer.removeCallbacks(expire);token=t;identity=id;at=SystemClock.elapsedRealtime();timer.postDelayed(expire,43200000L);}synchronized void clear(){generation++;timer.removeCallbacks(expire);token="";identity="";at=0;}}
  static final AuthCache SHARED_AUTH=new AuthCache();
- interface Listener{void devices(JSONArray list);default String selectedDevice(){return "";}void event(String device,JSONObject state);void completion(int id,boolean ok);void failure(String reason,boolean credentials);default void confirmedRefusal(int request){}default void manualStartRevoked(String device){}default void subscriptionConfirmed(){}default void watchRequested(){}default void cacheRequested(String device){}default void cacheUnavailable(String device){}}
+ interface Listener{void devices(JSONArray list);default String selectedDevice(){return "";}void event(String device,JSONObject state);void completion(int id,boolean ok);void failure(String reason,boolean credentials);default boolean postReadCurrent(String device){return false;}default void confirmedRefusal(int request){}default void manualStartRevoked(String device){}default void subscriptionConfirmed(){}default void watchRequested(){}default void cacheRequested(String device){}default void cacheUnavailable(String device){}}
  private static TecelClient owner;
  static synchronized boolean inUse(){return owner!=null;}
  private static synchronized boolean acquire(TecelClient client){if(owner!=null)return false;owner=client;return true;}
@@ -271,13 +271,96 @@ final class TecelClient {
   },error->fail("Tecel не вернул список автомобилей",false));
  }
 
+ // One selected vehicle, one immutable command identity. Timers never capture an actuator.
+ static final class Post {
+  final int id; final String device,key,field,before; final long wall,baselineSource; final TecelAfterCommand window;
+  boolean ack,proof,disabled;
+  Post(int id,String device,String key,String field,String before,long started,long wall,long source){
+   this.id=id;this.device=device;this.key=key;this.field=field;this.before=before;this.wall=wall;
+   baselineSource=source;window=new TecelAfterCommand(started);
+  }
+ }
+ Post post;Runnable nextRead;
+ final Map<String,String> postValues=new HashMap<>();
+ final Map<String,Long> postSources=new HashMap<>();
+ String postField(String key){return key.startsWith("guard_")?"guard":
+     "autolaunch_extend".equals(key)?"autolaunch_remaining_time":key.startsWith("autolaunch_")?"autolaunch":"";}
+ long postNow(){return SystemClock.elapsedRealtime();}
+ long postWall(){return System.currentTimeMillis();}
+ boolean hubConnected(){HubConnection c=hub;return c!=null&&c.getConnectionState()==HubConnectionState.CONNECTED;}
+ void postLater(Runnable action,long ms){ui.postDelayed(action,ms);}
+ void clearNext(){if(nextRead!=null){ui.removeCallbacks(nextRead);nextRead=null;}}
+ void cancelPost(){clearNext();post=null;}
+ boolean postConfirmed(int request){return post!=null&&post.id==request&&post.ack&&post.proof;}
+ JSONObject postFrame(String device,JSONObject state)throws JSONException{
+  long now=postNow(),wall=postWall();
+  long source=VehicleSafety.observedMillis(TecelModel.value(state,"last_device_exchange_time"));
+  Post p=post;boolean replay=cacheReads.inWindow(device,now),modified=false;
+  for(String field:new String[]{"guard","autolaunch","autolaunch_remaining_time","ignition_switch","rpm"}){
+   if(!state.has(field))continue;
+   long high=postSources.getOrDefault(field,0L);
+   boolean target=p!=null&&p.device.equals(device)&&p.field.equals(field);
+   // Late/undated cache frames have no authority over a newer confirmed push.
+   boolean protectedTarget=target&&p.proof&&replay&&now<p.window.started+20000;
+   if((source>0&&high>0&&source<high)||(protectedTarget&&(source<=0||source<=high))){
+    if(!modified){state=new JSONObject(state.toString());modified=true;}state.remove(field);continue;
+   }
+   String value=TecelModel.value(state,field);
+   boolean normalPush=!replay&&initialWatchElapsed>=0&&now>=initialWatchElapsed+10000;
+   if(target&&!p.proof&&!p.disabled&&now<p.window.started+20000&&
+       TecelAfterCommand.target(p.key,p.before,value,postValues.get("autolaunch"),state.optString("autolaunch",""))
+       &&((source>p.wall&&source<=wall&&source>p.baselineSource)||
+          (source<=0&&normalPush&&p.window.count==0&&TecelAfterCommand.transition(p.key,p.before,value)))){
+    p.proof=true;clearNext();
+   }
+   if(source>0&&source<=wall){postSources.put(field,Math.max(source,high));}
+   postValues.put(field,value);
+  }
+  return state;
+ }
+ boolean postAllowed(Post p){
+  if(post!=p||p.disabled||!p.ack||p.proof||!listener.postReadCurrent(p.device)||closed)return false;
+  HubConnection h=hub;
+  if(explicitCredentials&&(explicitCommandGrant==null||!explicitCommandGrant.getAsBoolean()||!p.device.equals(selectedOnly)))return false;
+  long id;try{id=Long.parseLong(p.device);}catch(RuntimeException e){return false;}
+  return id>0&&watchedDevice(id)&&!controlDenied.contains(id)&&
+     (!"autolaunch_on".equals(p.key)||!streamStartRights.denied(id))&&
+     (!"autolaunch_extend".equals(p.key)||!extendRevoked.contains(id))&&
+     !explicitReadOnly&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&
+     !historyBusy()&&hubConnected()&&restriction(context).isEmpty();
+ }
+ void armPost(Post p){
+  clearNext();if(!postAllowed(p))return;
+  long now=postNow(),due=p.window.due(now,cacheReads.nextAllowed(p.device));
+  if(due<0)return;
+  nextRead=()->{
+   nextRead=null;if(!postAllowed(p))return;
+   long t=postNow(),when=p.window.due(t,cacheReads.nextAllowed(p.device));
+   if(when<0)return;if(when>t){armPost(p);return;}
+   p.window.readAt(t);
+   if(!readSnapshot(p.device,p)){p.disabled=true;return;}
+   armPost(p);
+  };
+  postLater(nextRead,Math.max(0,due-now));
+ }
+
  void eventObject(JSONObject event){
   if(closed)return;
   JSONObject state=event.optJSONObject("device_state");long id=event.optLong("device_id",-1);
   if(id>0&&watchedDevice(id)&&(TecelModel.extendRevoked(event)||TecelModel.extendRevoked(state)))extendRevoked.add(id);
   if(id>0&&watchedDevice(id)&&(streamStartRights.observe(id,event)|streamStartRights.observe(id,state)))
    listener.manualStartRevoked(String.valueOf(id)); // no forged observation or state timestamp for an ACL-only update
-  if(state!=null&&id>0&&watchedDevice(id)){if(state.has("connection_state"))manualSessionStates.put(id,TecelModel.value(state,"connection_state"));listener.event(String.valueOf(id),state);}
+  Post p=post;if(p!=null&&String.valueOf(id).equals(p.device)){
+   for(JSONObject record:new JSONObject[]{event,state}){if(record==null)continue;JSONObject rights=record.optJSONObject("permissions");
+    Object caps=record.opt("possible_commands");String target=manualTarget(p.key);
+    boolean denied=caps!=null&&caps!=JSONObject.NULL&&!(ExtraVehicleActions.known(p.key)?TecelModel.extraCapability(caps,target):TecelModel.manualCapability(caps,target));
+    if((rights!=null&&rights.has("Control")&&!Boolean.TRUE.equals(rights.opt("Control")))||denied){p.disabled=true;clearNext();}
+   }
+  }
+  if(state!=null&&id>0&&watchedDevice(id)){
+   try{state=postFrame(String.valueOf(id),state);}catch(JSONException invalid){return;}
+   if(state.length()==0)return;
+   if(state.has("connection_state"))manualSessionStates.put(id,TecelModel.value(state,"connection_state"));listener.event(String.valueOf(id),state);}
  }
 
  void refresh()throws Exception{
@@ -304,21 +387,32 @@ final class TecelClient {
  final TecelCacheReads cacheReads=new TecelCacheReads();
  // The optional read addresses one device, never re-subscribes or wakes the car.
  // Its completion (whatever its payload) is not evidence; real fields arrive separately.
- void refreshAfterCommand(String device){refreshSnapshot(device);}
- boolean refreshSnapshot(String device){
-  long now=SystemClock.elapsedRealtime();
+ boolean refreshSnapshot(String device){return readSnapshot(device,null);}
+ boolean readSnapshot(String device,Post owner){
+  long now=postNow();
+  if(owner==null&&post!=null&&post.device.equals(device)&&!post.proof&&!post.disabled&&now<post.window.started+20000)
+   return cacheReads.joinable(device,now); // join an outstanding command read; never add a third
   if(cacheReads.inWindow(device,now))return cacheReads.joinable(device,now);
-  if(!startupRefreshEligible(device))return false;
+  if(owner==null?!startupRefreshEligible(device):!postAllowed(owner))return false;
   long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
-  cacheReads.request(device,now,System.currentTimeMillis());
+  cacheReads.request(device,now,postWall());
   listener.cacheRequested(device);
+  return invokeCache(device,id,now,owner);
+ }
+ boolean invokeCache(String device,long id,long now,Post owner){
   try{
    JsonObject payload=new JsonObject();payload.addProperty("device_id",id);
-   // Use SignalR's no-result overload: this method's ACK body is not a state frame.
+   // No-result RPC: only EventObject carries telemetry. A transport refusal stops the plan.
    HubConnection h=hub;
    h.invoke("RequestCachedState",payload).subscribe(
     ()->ui.post(()->{if(!closed)cacheReads.complete(device,now,true);}),
-    err->ui.post(()->{if(!closed&&cacheReads.complete(device,now,false))listener.cacheUnavailable(device);}));
+    err->ui.post(()->{if(!closed&&cacheReads.complete(device,now,false)){
+     if(owner!=null&&post==owner){owner.disabled=true;clearNext();}
+     for(Throwable cause=err;cause!=null;cause=cause.getCause())if(cause instanceof HttpRequestException){
+      rememberRestriction(context,((HttpRequestException)cause).getStatusCode(),null);break;
+     }
+     listener.cacheUnavailable(device);
+    }}));
    ui.postDelayed(()->{if(!closed&&cacheReads.complete(device,now,false))listener.cacheUnavailable(device);},TecelCacheReads.WINDOW_MS);
    return true;
   }catch(RuntimeException failed){cacheReads.complete(device,now,false);return false;}
@@ -348,7 +442,7 @@ final class TecelClient {
  }
  boolean confirmedCommandAvailable(String device,String key){
   HubConnection connection=hub;long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
-  return !explicitReadOnly&&(!explicitCredentials||explicitCommandGrant!=null&&explicitCommandGrant.getAsBoolean()&&device.equals(selectedOnly))&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&connection!=null&&connection.getConnectionState()==HubConnectionState.CONNECTED&&restriction(context).isEmpty()&&id>0&&watchedDevice(id)&&!controlDenied.contains(id)&&(!"autolaunch_on".equals(key)||!streamStartRights.denied(id))&&(ExtraVehicleActions.known(key)?supportsExtra(device,key):TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key)));
+  return !explicitReadOnly&&(!explicitCredentials||explicitCommandGrant!=null&&explicitCommandGrant.getAsBoolean()&&device.equals(selectedOnly))&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&hubConnected()&&restriction(context).isEmpty()&&id>0&&watchedDevice(id)&&!controlDenied.contains(id)&&(!"autolaunch_on".equals(key)||!streamStartRights.denied(id))&&(ExtraVehicleActions.known(key)?supportsExtra(device,key):TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key)));
  }
  int manualSessionCommand(String device,String key)throws Exception{
   if(!manualSessionAvailable(device,key))throw new IllegalStateException("Manual command unavailable");
@@ -359,11 +453,15 @@ final class TecelClient {
   if(!confirmedCommandAvailable(device,key))throw new IllegalStateException("Command unavailable");
   String target=manualTarget(key);if(target.isEmpty())throw new IllegalArgumentException();
   long id=Long.parseLong(device);boolean found=false;for(int i=0;i<watched.length();i++)if(watched.optLong(i)==id)found=true;if(!found||id<=0||controlDenied.contains(id))throw new IllegalArgumentException();
-  int request=++seq;commands.add(request);
+  cancelPost();int request=++seq;commands.add(request);String field=postField(key);
+  Post attempt=new Post(request,device,key,field,postValues.get(field),postNow(),postWall(),postSources.getOrDefault(field,0L));post=attempt;
   invokeAsync(target,json("device_id",id),result->{
    if(!commands.remove(request))return;
    try{if(Boolean.FALSE.equals(result.opt("success")))listener.confirmedRefusal(request);
-    listener.completion(request,!TecelModel.commandRejected(new JSONObject().put("result",result)));}
+    boolean ok=!TecelModel.commandRejected(new JSONObject().put("result",result));
+    if(post==attempt){attempt.ack=ok;if(!ok)attempt.disabled=true;}
+    listener.completion(request,ok);
+    if(post==attempt&&ok&&!closed)armPost(attempt);}
    catch(Exception e){listener.completion(request,false);}
   },error->{if(commands.remove(request))listener.completion(request,false);});
   ui.postDelayed(()->commands.remove(request),20000);
@@ -374,7 +472,7 @@ final class TecelClient {
 
  synchronized void close(){
   if(closed)return;
-  closed=true;watchConfirmed=false;manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();extendRevoked.clear();serverDecidedStartDevices.clear();explicitHumanStartDevices.clear();streamStartRights.freshDiscovery();candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
+  cancelPost();postValues.clear();postSources.clear();closed=true;watchConfirmed=false;manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();extendRevoked.clear();serverDecidedStartDevices.clear();explicitHumanStartDevices.clear();streamStartRights.freshDiscovery();candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
   Call call=currentCall;if(call!=null)call.cancel();
   Subscription subscription=eventSubscription;eventSubscription=null;if(subscription!=null)subscription.unsubscribe();
   HubConnection connection=hub;hub=null;

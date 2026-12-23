@@ -91,7 +91,11 @@
 
 # История версий
 
-### Provider lifecycle parity
+### 5.4.20
+
+Призрак: приложение сразу принимает обычные события выбранного автомобиля. Если после команды подтверждения нужного состояния ещё нет, читает серверный кэш на 5-й и, при необходимости, на 15-й секунде. Поздний ACK не продлевает 20-секундное окно. Между чтениями одного автомобиля минимум 10 секунд; команда автомобилю не повторяется. Это работает на экране и на виджетах, включая виджет с закреплённой машиной. Старый снимок не заменяет более новое подтверждённое состояние. Для подключения через Home Assistant нужен RAK Car 2.0.13; шлюз остаётся 2.0.13.
+
+## Provider lifecycle parity
 
 - Pandora: read state_utc separately from online/command timestamps; flatten CAN and heater fields as upstream; reject stale command evidence. ZONT: optional measured voltage from bounded history. StarLine: accept catalog object or list. Add regression tests for stale timestamps and default sensor filtering.
 

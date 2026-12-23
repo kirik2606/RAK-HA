@@ -2137,6 +2137,100 @@
         "version": "2.0.13",
         "revision": "eb46bbaa8c35e9adea39109a93acd18bf2084c84"
       },
+      "backward_compatibility": "Gateway 2.0.13 remains unchanged. Prior provider routes retain their contracts.",
+      "apk_revision": "1681de6bf06dbfdd37178a8b5992b4c61e57bb6a"
+    },
+    "5.4.20": {
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        },
+        {
+          "version": "2.0.10",
+          "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+        },
+        {
+          "version": "2.0.11",
+          "revision": "64649504dd9752e916ddca28f3f403209c1c2acc"
+        },
+        {
+          "version": "2.0.12",
+          "revision": "fa4e0c8305a3b344c302753fe6942665beae9eac"
+        },
+        {
+          "version": "2.0.13",
+          "revision": "eb46bbaa8c35e9adea39109a93acd18bf2084c84"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        },
+        {
+          "version": "2.0.7",
+          "revision": "410d41a2618b6f725a0e8c7732fc108dc8cadfb1",
+          "verification": "Pinned paired Car source for the Gateway 2.0.10 end-to-end protocol matrix."
+        },
+        {
+          "version": "2.0.8",
+          "revision": "38ec6f9f24266bcaa590b3df373e56e5bb42d497",
+          "verification": "Exact co-versioned Car source for Gateway 2.0.11 across the Android matrix."
+        },
+        {
+          "version": "2.0.9",
+          "revision": "b2564b6db9db27ebd58b0ca6320597f817478064",
+          "verification": "Exact candidate Car source for Gateway 2.0.12 in the Android matrix."
+        },
+        {
+          "version": "2.0.10",
+          "revision": "bfb95fcab4c15057c2a80ad135caf6342864458e",
+          "verification": "Same exact Car source paired with Gateway 2.0.13 in Android tests and in the real-code synthetic bridge check."
+        },
+        {
+          "version": "2.0.11",
+          "revision": "4fc7568c20d33fc7d01fb0bc41507ef26b9eef41",
+          "verification": "Current Gateway 2.0.13 pair, ZONT GNSS projection and TECEL economy with unchanged timer/command semantics. Synthetic transport only."
+        },
+        {
+          "version": "2.0.12",
+          "revision": "fc5f2ce7585b20dec8da1d5e6b477df5f1c4f503",
+          "verification": "Selected-device Tecel cloud snapshot, independent telemetry and passive push; offline tests only."
+        },
+        {
+          "version": "2.0.13",
+          "revision": "61279942824810b2a7b5119ab13373ddb5d6b300",
+          "verification": "Paired Tecel 5/15 post-command state reads; Gateway 2.0.13 unchanged."
+        }
+      ],
+      "version_code": 160,
+      "channel": "stable",
+      "previous_apk": "5.4.19",
+      "stable_integration": {
+        "version": "2.0.13",
+        "revision": "eb46bbaa8c35e9adea39109a93acd18bf2084c84"
+      },
       "backward_compatibility": "Gateway 2.0.13 remains unchanged. Prior provider routes retain their contracts."
     }
   }

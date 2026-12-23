@@ -13,6 +13,7 @@ final class TecelCacheReads {
  private final Map<String,Long> pending=new HashMap<>();
  private final Set<String> failed=new HashSet<>();
  void request(String id,long elapsed,long wall){last.put(id,elapsed);wallAt.put(id,wall);pending.put(id,elapsed);failed.remove(id);}
+ long nextAllowed(String id){Long t=last.get(id);return t==null?0:t+WINDOW_MS;}
  boolean joinable(String id,long now){return inWindow(id,now)&&!failed.contains(id);}
  boolean complete(String id,long elapsed,boolean ok){
   Long active=pending.get(id);if(active==null||active.longValue()!=elapsed)return false;

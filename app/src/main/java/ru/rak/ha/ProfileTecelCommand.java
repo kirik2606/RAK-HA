@@ -11,13 +11,13 @@ import java.util.function.BooleanSupplier;
 /** Explicit Tecel profile command, using the existing single-session and fresh-event rules. */
 final class ProfileTecelCommand implements TecelClient.Listener {
  static final class Outcome {final String message;final boolean confirmed;Outcome(String message,boolean confirmed){this.message=message;this.confirmed=confirmed;}}
- final Context c;final ProfileWidgetRead.Route route;final int index;final BooleanSupplier valid;
+ final String postSelection;final Context c;final ProfileWidgetRead.Route route;final int index;final BooleanSupplier valid;
  final JSONObject raw=new JSONObject();final Map<String,Long> observed=new HashMap<>();
  final CountDownLatch done=new CountDownLatch(1);
  final AtomicReference<Outcome> outcome=new AtomicReference<>();
  final AtomicBoolean attempted=new AtomicBoolean(),cancelled=new AtomicBoolean();
  TecelClient client;String baseline="";int request=-1;long deadline;
- ProfileTecelCommand(Context c,ProfileWidgetRead.Route route,int index,BooleanSupplier valid){this.c=c;this.route=route;this.index=index;this.valid=valid;}
+ ProfileTecelCommand(Context c,ProfileWidgetRead.Route route,int index,BooleanSupplier valid){this.postSelection=VehicleProfiles.token(c);this.c=c;this.route=route;this.index=index;this.valid=valid;}
  static Outcome run(Context c,ProfileWidgetRead.Route route,int index,BooleanSupplier valid)throws Exception{
   if(TecelClient.inUse()||ExternalCloudSession.active.get()>0)return new Outcome("Источник занят · повторите позже",false);
   JSONObject credentials=new JSONObject(route.credentials(c));String login=credentials.optString("login",""),password=credentials.optString("password","");credentials.remove("login");credentials.remove("password");
@@ -76,10 +76,9 @@ final class ProfileTecelCommand implements TecelClient.Listener {
  }
  boolean acknowledged;long sentAt;
  @Override public void subscriptionConfirmed(){trySend();}
+ public boolean postReadCurrent(String id){return !cancelled.get()&&outcome.get()==null&&route.device.equals(id)&&route.current(c)&&valid.getAsBoolean()&&VehicleProfiles.token(c).equals(postSelection);}
  void checkObservation(){
-  String sensor=index<2?"guard":VehicleSafety.engineField(observed.getOrDefault("rpm",0L),observed.getOrDefault("engine_running",0L),value("engine_running"));
-  if(acknowledged&&attempted.get()&&observed.getOrDefault(sensor,0L)>sentAt&&WidgetCommand.target(index,VehicleSafety.commandValue(sensor,value(sensor))))
-   finish("Состояние получено · по данным Tecel",true);
+  if(acknowledged&&attempted.get()&&client!=null&&client.postConfirmed(request))finish("Состояние получено · по данным Tecel",true);
  }
  void trySend(){
   if(cancelled.get()||outcome.get()!=null||attempted.get()||client==null||!client.watchConfirmed)return;

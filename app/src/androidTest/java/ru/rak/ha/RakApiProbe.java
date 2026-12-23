@@ -249,6 +249,10 @@ public final class RakApiProbe extends Instrumentation {
                 new RakFoldLayoutProbe(this,context).run(args.getString("fixture"),
                     "1".equals(args.getString("center")), "1".equals(args.getString("expanded_text")),
                     "1".equals(args.getString("audit_only")), "1".equals(args.getString("resize")));
+            } else if ("tecel_after_command".equals(mode)) {
+                java.util.concurrent.atomic.AtomicReference<Throwable> error=new java.util.concurrent.atomic.AtomicReference<>();
+                runOnMainSync(()->{try{TecelPostCommandProbe.run(context);}catch(Throwable e){error.set(e);}});
+                if(error.get()!=null)throw new AssertionError(error.get());
             } else if ("mechanics_evidence".equals(mode)) {
                 new RakMechanicsEvidenceProbe(this,context).run(args.getString("topic"));
             } else if ("offline_visual".equals(mode)) {

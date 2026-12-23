@@ -125,6 +125,10 @@ final class CloudScreen {
  void clearAction(){PendingAction old=pendingAction;pendingAction=null;if(old!=null){finishWaitingVisual(old.key);if(rakCommand==null)WidgetCommand.appCommand.set(false);stopBurst();}if(old!=null&&old.session==gen&&old.request>=0&&"command".equals(requests.get(old.request)))requests.remove(old.request);ui.removeCallbacks(actionTimeout);queue();}
  void endAction(boolean success,String title,String detail){if(pendingAction==null)return;long remaining=pendingAction.deadline-SystemClock.elapsedRealtime();clearAction();if(success&&independentTecel()&&rakLive!=null&&remaining>0)rakLive.fastReadFor(remaining);if(active&&a.resumed&&!a.gate.locked)a.banner(title,detail,success);}
  void checkAction(){PendingAction action=pendingAction;if(action!=null&&SystemClock.elapsedRealtime()>=action.deadline){actionTimeout.run();return;}if(action==null||ExtraVehicleActions.known(action.key)||action.session!=gen||!action.device.equals(selected)||!ready||!action.directManualSession&&!action.rakManualSession&&!"on".equals(stateOf("binary_sensor","connection")))return;
+  if(OnlineSettings.direct(p)&&tecel!=null&&tecel.post!=null&&tecel.post.id==action.request){
+   if(action.accepted&&tecel.postConfirmed(action.request))endAction(true,"Состояние изменилось",RakCommandObservation.label(action.key)+" · по показаниям Tecel");
+   return; // A cache ACK or old/missing target field cannot confirm physical execution.
+  }
   if(action.directManualSession&&action.key.startsWith("autolaunch_")){
    AutostartState.TecelObservation observation=tecelAutostart.get(action.device);
    if(observation!=null){
@@ -613,7 +617,8 @@ final class CloudScreen {
      ui.postDelayed(()->{if(current())queue();},10000); // repaint only; never retry the command
     }
    }
-   public void completion(int request,boolean ok){if(!current()||pendingAction==null||pendingAction.session!=session||pendingAction.request!=request)return;if(SystemClock.elapsedRealtime()>=pendingAction.deadline){actionTimeout.run();return;}if(ok&&ExtraVehicleActions.known(pendingAction.key)){TecelClient source=tecel;String device=selected;endAction(false,"Команда принята сервером","Выполнение автомобилем пока не подтверждено.");ui.postDelayed(()->{if(current()&&tecel==source&&device.equals(selected)&&a.resumed&&a.gate!=null&&!a.gate.locked)source.refreshAfterCommand(device);},5000);queue();return;}if(ok){TecelClient source=tecel;String device=selected;pendingAction.accepted=true;checkAction();ui.postDelayed(()->{if(current()&&tecel==source&&device.equals(selected)&&a.resumed&&a.gate!=null&&!a.gate.locked)source.refreshAfterCommand(device);},5000);}else if(pendingAction.directManualSession)endAction(false,"Результат не подтверждён","Tecel не подтвердил команду. Проверьте автомобиль; не повторяйте вслепую.");else endAction(false,"Команда отклонена","Tecel вернул ошибку выполнения.");queue();}
+   public boolean postReadCurrent(String device){return current()&&device.equals(selected)&&a.resumed&&a.gate!=null&&!a.gate.locked;}
+   public void completion(int request,boolean ok){if(!current()||pendingAction==null||pendingAction.session!=session||pendingAction.request!=request)return;if(SystemClock.elapsedRealtime()>=pendingAction.deadline){actionTimeout.run();return;}if(ok&&ExtraVehicleActions.known(pendingAction.key)){endAction(false,"Команда принята сервером","Выполнение автомобилем пока не подтверждено.");queue();return;}if(ok){pendingAction.accepted=true;checkAction();}else if(pendingAction.directManualSession)endAction(false,"Результат не подтверждён","Tecel не подтвердил команду. Проверьте автомобиль; не повторяйте вслепую.");else endAction(false,"Команда отклонена","Tecel вернул ошибку выполнения.");queue();}
    public void failure(String reason,boolean credentials){if(!current())return;if(credentials){blocked=true;tecelRateLimited=TecelClient.rateLimited(a);ui.removeCallbacks(retry);disconnect(reason);finishManual(false,reason);}else failed(reason);}
   });tecel.start();
  }
