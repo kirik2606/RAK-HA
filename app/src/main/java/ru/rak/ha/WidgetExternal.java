@@ -12,7 +12,7 @@ final class WidgetExternal {
  WidgetExternal(Context context){c=context.getApplicationContext();prefs=SecureStorage.prefs(c);profile=VehicleProfiles.token(prefs);provider=OnlineSettings.source(prefs);device=prefs.getString("cloud_device","");cipher=prefs.getString("external_cipher","");iv=prefs.getString("external_iv","");}
  boolean current(){return LegalScreen.accepted(prefs)&&!DemoSession.enabled(c)&&VehicleProfiles.current(prefs,profile)&&OnlineSettings.external(provider)&&provider.equals(OnlineSettings.source(prefs))&&!device.isEmpty()&&device.equals(prefs.getString("cloud_device",""))&&device.equals(prefs.getString("external_device",""))&&!cipher.isEmpty()&&cipher.equals(prefs.getString("external_cipher",""))&&iv.equals(prefs.getString("external_iv",""));}
  DirectCloudApi open()throws Exception{if(!current()||ExternalCloudSession.active.get()>0)throw new IllegalStateException();return new DirectCloudApi(provider,new JSONObject(SecureStorage.readText(c,SecureStorage.Kind.EXTERNAL,cipher,iv)));}
- DirectCloudModel.Vehicle selected(DirectCloudApi api)throws Exception{for(DirectCloudModel.Vehicle v:api.read())if(device.equals(v.id))return v;throw new IllegalStateException();}
+ DirectCloudModel.Vehicle selected(DirectCloudApi api)throws Exception{for(DirectCloudModel.Vehicle v:api.read(device,false))if(device.equals(v.id))return v;throw new IllegalStateException();}
  static String value(DirectCloudModel.Vehicle v,String key){for(String[] m:TecelModel.BINARY)if(key.equals(m[0]))return TecelModel.binary(key,TecelModel.value(v.state,m[1]));for(String[] m:TecelModel.SENSORS)if(key.equals(m[0]))return TecelModel.sensorValue(v.state,key,m[1]);return "unknown";}
  static String engine(DirectCloudModel.Vehicle v){Object e=v.state.opt("engine_running");if(e instanceof Boolean)return Boolean.TRUE.equals(e)?"on":"off";int rpm=VehicleSafety.rpm(value(v,"rpm"));return rpm<0?"unknown":rpm==0?"off":"on";}
  static String remote(DirectCloudModel.Vehicle v){Object e=v.state.opt("remote_start");return e instanceof Boolean?(Boolean.TRUE.equals(e)?"on":"off"):"unknown";}
@@ -41,9 +41,9 @@ final class WidgetExternal {
   AutostartState auto=DirectCloudModel.autostart(v,OnlineSettings.source(prefs),received,SystemClock.elapsedRealtime());ed.putInt("autostart_action",auto.action()).putLong("autostart_checked",received).putString("engine_running",auto.running==null?"unknown":auto.running?"on":"off").putString("remote_start",auto.active==null?"unknown":auto.active?"on":"off").putLong("starline_activity",v.activity);ed.apply();
   VehicleWidgets.publish(c,v.id,values,!"on".equals(value(v,"connection"))||!fresh(v,OnlineSettings.source(prefs)),received,Collections.emptyMap(),new long[]{known(value(v,"guard"))&&fresh(v,OnlineSettings.source(prefs))?DirectCloudModel.measuredAt(v,OnlineSettings.source(prefs),"guard",received):0,known(engine(v))&&fresh(v,OnlineSettings.source(prefs))?DirectCloudModel.measuredAt(v,OnlineSettings.source(prefs),"rpm",received):0,known(value(v,"connection"))?received:0});
  }
- static void read(Context c,Consumer<Boolean> callback){
+ static void read(Context c,VehicleReadScope.Read read,Consumer<Boolean> callback){
   WidgetExternal w=new WidgetExternal(c);new Thread(()->{
-   boolean ok=false;try(DirectCloudApi api=w.open()){DirectCloudModel.Vehicle v=w.selected(api);if(w.current()){ok=true;WidgetCommand.ui.post(()->{if(w.current())publish(w.c,v,System.currentTimeMillis());});}}catch(Exception ignored){}
+   boolean ok=false;try(DirectCloudApi api=w.open()){if(read.attach(api::close)){DirectCloudModel.Vehicle v=w.selected(api);if(read.current()&&w.current()){ok=true;WidgetCommand.ui.post(()->{if(read.current()&&w.current())publish(w.c,v,System.currentTimeMillis());});}}}catch(Exception ignored){}
    boolean result=ok;WidgetCommand.ui.post(()->callback.accept(result&&w.current()));
   },"external-widget-read").start();
  }

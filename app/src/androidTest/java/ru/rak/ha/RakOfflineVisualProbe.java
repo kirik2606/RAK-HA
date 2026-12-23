@@ -82,6 +82,9 @@ final class RakOfflineVisualProbe {
         while(SystemClock.elapsedRealtime()<until){
             AtomicBoolean pass=new AtomicBoolean();ui(stage,()->pass.set(condition.getAsBoolean()));if(pass.get())return;Thread.sleep(70);
         }
+        // stage is a compile-time label of a local demo probe; no vehicle, IDs or UI text.
+        android.os.Bundle status=new android.os.Bundle();status.putString("demo_timeout",stage);
+        instrumentation.sendStatus(1,status);android.util.Log.w("RakOfflineVisual","Synthetic wait timed out: "+stage);
         throw new AssertionError("Timed out: "+stage);
     }
     static HoldButton engine(MainActivity a){

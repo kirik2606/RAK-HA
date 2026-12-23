@@ -20,18 +20,21 @@ is_telemetry_stable = version == "5.4.5"
 is_ui_ux_stable = version == "5.4.13"
 is_retained_tecel_stable = version == "5.4.14"
 is_inline_refresh_stable = version == "5.4.16"
-is_zont_gps_stable = version == "5.4.18"
-is_tecel_timer_stable = version in {"5.4.17", "5.4.18"}
-is_manual_tecel_stable = version in {"5.4.15", "5.4.16", "5.4.17", "5.4.18"}
+is_silent_deferred_stable = version == "5.4.21"
+is_post_command_stable = version == "5.4.20" or is_silent_deferred_stable
+is_cache_read_stable = version in {"5.4.19","5.4.20","5.4.21"}
+is_zont_gps_stable = version in {"5.4.18","5.4.19","5.4.20","5.4.21"}
+is_tecel_timer_stable = version in {"5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
+is_manual_tecel_stable = version in {"5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
 is_nonpublishing_full = is_ui_ux_stable or is_retained_tecel_stable or is_manual_tecel_stable
 is_telemetry_ux_stable = version == "5.4.12"
-is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18"}
+is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
 is_tecel_recovery_stable = version == "5.4.10"
 is_ha_vehicle_link_stable = version == "5.4.9"
-is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18"}
-is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18"}
-is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18"}
-autostart_workflow_name = ("zont-gps-verify-v5418.yml" if is_zont_gps_stable else "tecel-timer-verify-v5417.yml" if is_tecel_timer_stable else
+is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
+is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
+is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
+autostart_workflow_name = ("ha-deferred-verify-v5421.yml" if is_silent_deferred_stable else "tecel-command-verify-v5420.yml" if is_post_command_stable else "tecel-cache-verify-v5419.yml" if is_cache_read_stable else "zont-gps-verify-v5418.yml" if is_zont_gps_stable else "tecel-timer-verify-v5417.yml" if is_tecel_timer_stable else
                           "ha-inline-verify-v5416.yml" if is_inline_refresh_stable else
                           "tecel-manual-start-verify-v5415.yml" if is_manual_tecel_stable else
                           "tecel-retained-stable-v5414.yml" if is_retained_tecel_stable else
@@ -54,7 +57,7 @@ if is_telemetry_review:
 assert "v5.4.4 " in workflow and "RAK-HA-v5.4.4.apk" in workflow
 assert "v" + version + " " in workflow
 if is_nonpublishing_full:
-    code = "158" if is_zont_gps_stable else "157" if is_tecel_timer_stable else "156" if is_inline_refresh_stable else "155" if is_manual_tecel_stable else "154" if is_retained_tecel_stable else "153"
+    code = "161" if is_silent_deferred_stable else "160" if is_post_command_stable else "159" if is_cache_read_stable else "158" if is_zont_gps_stable else "157" if is_tecel_timer_stable else "156" if is_inline_refresh_stable else "155" if is_manual_tecel_stable else "154" if is_retained_tecel_stable else "153"
     assert "candidate.apk" in autostart_stable_workflow and f"versionCode='{code}' versionName='{version}'" in autostart_stable_workflow
 else:
     assert "RAK-HA-v" + version + ".apk" in workflow
@@ -480,6 +483,8 @@ elif is_autostart_stable:
             assert "tecel-cross-layer-exact:" in autostart_stable_workflow and "tecel-next-product-contracts:" in autostart_stable_workflow
         if is_zont_gps_stable:
             expected_car_versions.add("2.0.11")
+            if is_cache_read_stable: expected_car_versions.add("2.0.12")
+            if is_post_command_stable: expected_car_versions.add("2.0.13")
             assert "ZontGpsChecks.run();" in (app / "src/androidTest/java/ru/rak/ha/DirectCloudChecks.java").read_text()
             assert "Zont.test_real_native_pair" in autostart_stable_workflow
         assert {row["version"] for row in current["integration"]} == expected_versions
@@ -487,8 +492,8 @@ elif is_autostart_stable:
         assert "tests/stage_native_phase_fixture.py" in autostart_stable_workflow
         assert "matrix.car_revision" in autostart_stable_workflow
         if is_dashboard_freshness_stable:
-            prior = "5.4.17" if is_zont_gps_stable else "5.4.16" if is_tecel_timer_stable else "5.4.15" if is_inline_refresh_stable else "5.4.14" if is_manual_tecel_stable else "5.4.13" if is_retained_tecel_stable else "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
-            feature = "release/verified-zont-gps-v5418" if is_zont_gps_stable else "release/verified-tecel-timer-v5417" if is_tecel_timer_stable else "release/verified-ha-refresh-v5416" if is_inline_refresh_stable else "fix/tecel-manual-start-request-20261221" if is_manual_tecel_stable else "feature/verified-tecel-stable-v5414" if is_retained_tecel_stable else "feature/verified-android-inset-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
+            prior = "5.4.20" if is_silent_deferred_stable else "5.4.19" if is_post_command_stable else "5.4.18" if is_cache_read_stable else "5.4.17" if is_zont_gps_stable else "5.4.16" if is_tecel_timer_stable else "5.4.15" if is_inline_refresh_stable else "5.4.14" if is_manual_tecel_stable else "5.4.13" if is_retained_tecel_stable else "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
+            feature = "release/ha-deferred-v5421" if is_silent_deferred_stable else "release/tecel-post-command-v5420" if is_post_command_stable else "release/verified-tecel-cache-v5419" if is_cache_read_stable else "release/verified-zont-gps-v5418" if is_zont_gps_stable else "release/verified-tecel-timer-v5417" if is_tecel_timer_stable else "release/verified-ha-refresh-v5416" if is_inline_refresh_stable else "fix/tecel-manual-start-request-20261221" if is_manual_tecel_stable else "feature/verified-tecel-stable-v5414" if is_retained_tecel_stable else "feature/verified-android-inset-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
             assert f"previous: ['{prior}']" in autostart_stable_workflow and current["previous_apk"] == prior
             assert f"git/ref/heads/{feature}" in autostart_stable_workflow
             if not is_nonpublishing_full:
@@ -526,8 +531,8 @@ elif is_autostart_stable:
                 assert "NativeCachedAutostartChecks" in autostart_stable_workflow
                 assert current["android_api"] == previous["android_api"]
                 if is_manual_tecel_stable:
-                    assert (current["rak_car"] if is_inline_refresh_stable else current["rak_car"][:-1]) == previous["rak_car"]
-                    assert previous["apk_revision"] == ("f072a9b800cbbf9412e925880edc4ebe47d79716" if is_zont_gps_stable else "a0f196897215521df08ea58774e0dc8ee2ad86e9" if is_tecel_timer_stable else "1b3f666e894db0e814d69b5f62b7cacf982a1a66" if is_inline_refresh_stable
+                    assert (current["rak_car"] if is_inline_refresh_stable or is_silent_deferred_stable else current["rak_car"][:-1]) == previous["rak_car"]
+                    assert previous["apk_revision"] == ("54ca9725d4132b1f13cde1fa8338c2580d47dc6c" if is_silent_deferred_stable else "1681de6bf06dbfdd37178a8b5992b4c61e57bb6a" if is_post_command_stable else "c044215d33cc86ec4f9f6fa9a755549acb5eb2a2" if is_cache_read_stable else "f072a9b800cbbf9412e925880edc4ebe47d79716" if is_zont_gps_stable else "a0f196897215521df08ea58774e0dc8ee2ad86e9" if is_tecel_timer_stable else "1b3f666e894db0e814d69b5f62b7cacf982a1a66" if is_inline_refresh_stable
                         else "25e4778cf8f6ae17cf08150e62c9f725f1697c72")
                     assert "PRIZRAK_SIGNING" not in autostart_stable_workflow and "secrets." not in autostart_stable_workflow
                     assert "test_signed_upgrade.sh" in autostart_stable_workflow and "RAK_DISPOSABLE_SIGNER=1" in autostart_stable_workflow
@@ -697,8 +702,9 @@ profile_widget=(java/'ProfileWidgetRead.java').read_text()
 assert 'SecureStorage.readProfileText' in profile_widget and 'VehicleProfiles.swap' not in profile_widget
 # The unified authorization guard is mandatory for every direct Tecel command.
 tecel_command_guard=tecel_client.split("boolean confirmedCommandAvailable(String device,String key){",1)[1].split("int manualSessionCommand(",1)[0]
-for required_guard in ("!explicitReadOnly", "!closed", "listed", "handshake", "watchConfirmed", "watchRequest<0", "commands.isEmpty()", "HubConnectionState.CONNECTED", "restriction(context).isEmpty()", "watchedDevice(id)", "!controlDenied.contains(id)", "TecelModel.manualCapability", "explicitCommandGrant.getAsBoolean()", "device.equals(selectedOnly)"):
+for required_guard in ("!explicitReadOnly", "!closed", "listed", "handshake", "watchConfirmed", "watchRequest<0", "commands.isEmpty()", "hubConnected()", "restriction(context).isEmpty()", "watchedDevice(id)", "!controlDenied.contains(id)", "TecelModel.manualCapability", "explicitCommandGrant.getAsBoolean()", "device.equals(selectedOnly)"):
     assert required_guard in tecel_command_guard, required_guard
+assert "return c!=null&&c.getConnectionState()==HubConnectionState.CONNECTED;" in tecel_client.split("boolean hubConnected()",1)[1].split("void postLater",1)[0]
 tecel_command_body=tecel_client.split("int command(String device,String key)throws Exception{",1)[1]
 assert tecel_command_body.index("if(!confirmedCommandAvailable(device,key))") < tecel_command_body.index("invokeAsync(target,")
 assert 'ProfileWidgetRead.cache(c,pinned)' in widgets and 'archived&&!ProfileWidgetCommand.supported(route)?-1:allowedAction' in widgets
@@ -747,7 +753,10 @@ assert "sync-main-5-4-2:" not in workflow  # historical one-off synchronization 
 
 # Tested Tecel maintainer guidance: ordinary mobile subscription and stable IDs.
 tecel_setup = (java / "TecelSetup.java").read_text()
-assert 'selectedOnly.equals(String.valueOf(device.optLong("device_id")))' in tecel
+assert 'watched=watchTarget(list,selectedOnly!=null?selectedOnly:listener.selectedDevice())' in tecel
+assert 'target.equals(String.valueOf(id))){result.put(id);break;}' in tecel
+assert 'String selectedDevice(){return current()?selected:"";}' in cloud
+assert '!device.equals(selected)||!devices.containsKey(device)' in cloud
 assert 'long id=d==null?-1:d.optLong("device_id",-1)' in tecel_setup
 assert 'edit.commitDirect("tecel",device,name' in tecel_setup
 assert 'json("device_ids",watched)' in tecel and 'keep_offline' not in tecel
@@ -757,8 +766,12 @@ assert 'Math.min(60000,5000L<<Math.min(attempt++,4))' in cloud_identity
 
 # Initial Tecel observation is selected-device/session scoped; only one bounded recovery.
 assert 'initialTecelAcknowledged(session)' in cloud and 'clearInitialTecel();closeHistory()' in cloud
-assert 'observation.consumeRetry(SystemClock.elapsedRealtime(),eligible)' in cloud
-assert 'client.startupRefreshEligible(device)' in cloud and 'directStartupPending()' in cloud
+assert 'client.initialSnapshot(device,eligible)' in cloud and 'initialTecelRetry' not in cloud
+assert 'initialObservation.acknowledge(postNow());listener.subscriptionConfirmed()' in tecel
+assert 'initialObservation.takeCacheRead(eligible&&listener.postReadCurrent(device))' in tecel
+assert 'directStartupPending()' in cloud and 'TecelModel.vehicleTelemetry(state)' in tecel
+initial_policy = (java / 'LinkStatus.java').read_text().split('boolean takeCacheRead(boolean eligible)',1)[1].split('\n  }',1)[0]
+assert 'return eligible;' in initial_policy and 'return eligible&&' not in initial_policy
 assert 'listener.subscriptionConfirmed()' in tecel and 'watchRequest<0&&commands.isEmpty()&&!historyBusy()' in tecel
 
 assert 'HUB=BASE+"/prod/das/Control"' in tecel
@@ -811,7 +824,7 @@ assert "5.4.2-rc.9" in workflow and "previous-rc9.sha256" in workflow
 
 # RC10 -> stable candidate: foreground resume refreshes live sessions and retries dead ones.
 assert "if(external!=null){" in cloud and "else external.refresh();" in cloud
-assert "else rakLive.refresh();" in cloud and "tecel.refresh();" in cloud
+assert "else rakLive.refresh();" in cloud and "tecel.refreshSnapshot(selected);" in cloud
 assert "boolean running()" in (java/"RakDashboard.java").read_text()
 assert "extraActionsButton.setVisibility(View.GONE)" in main
 assert "ExtraVehicleActions.editorAvailable(this)?View.VISIBLE:View.GONE" in cloud
@@ -857,7 +870,15 @@ assert 'external.manualRefresh()' in cloud
 
 # RC13: command reads are bounded and never repeat vehicle control.
 assert "rakLive!=null)startBurst()" in cloud
-assert "source.refreshAfterCommand(device)" in cloud and "pendingAction==awaiting" not in cloud
+assert "pendingAction.sentWall=System.currentTimeMillis();pendingAction.request=tecel.command(device,key)" in cloud
+assert "source.refreshAfterCommand(device)" not in cloud and "pendingAction==awaiting" not in cloud
+assert "if(post==attempt&&ok&&!closed)armPost(attempt)" in tecel_client
+assert "p.window.readAt(t)" in tecel_client and "readSnapshot(p.device,p)" in tecel_client
+post_clock=(java/"TecelAfterCommand.java").read_text()
+assert all(x in post_clock for x in ("count>=2", "count==0?5000:15000", "last+10000", "at<started+20000"))
+assert all("postConfirmed(request)" in text and "postReadCurrent(" in text for text in
+           ((java/"WidgetTecel.java").read_text(),(java/"ProfileTecelCommand.java").read_text()))
+
 if is_autostart_stable:
     assert "startCommandReads();" in external_live and "AutostartState.acceptPostCommandRead" in external_live
     assert "reads<3" in (java / "AutostartState.java").read_text()

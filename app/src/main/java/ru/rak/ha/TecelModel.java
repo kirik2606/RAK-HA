@@ -25,6 +25,42 @@ final class TecelModel {
   double max=Double.POSITIVE_INFINITY;if("latitude".equals(key)){min=-90;max=90;}if("longitude".equals(key)){min=-180;max=180;}
   return number(raw,min,max,false);
  }
+ // Deliberately exclude server, link, SIM, IDs, permissions and command notices:
+ // receiving a subscription or "Connected" alone is not telemetry from this car.
+ static boolean vehicleTelemetry(JSONObject s){
+  for(String[] m:BINARY)if(!Arrays.asList("connection","alarm","gps").contains(m[0])&&
+    !unknown(binary(m[0],value(s,m[1]))))return true;
+  if(Arrays.asList("EnabledStarted","EnabledStarting","EnabledNormalStop").contains(value(s,"autolaunch")))return true;
+  if(!unknown(number(raw(s,"autolaunch_remaining_time"),0,1440,false)))return true;
+  for(String[] m:SENSORS){
+   String k=m[0];if(Arrays.asList("serial_no","last_update","last_device_exchange_time","gsm_level","sim_vendor","sim_balance").contains(k)||
+      k.endsWith("_heating"))continue;
+   if(!unknown(sensorValue(s,k,m[1])))return true;
+  }
+  return false;
+ }
+ static final Set<String> CACHE_PATHS=new LinkedHashSet<>();
+ static {for(String[] m:SENSORS)if(!m[0].equals("last_update")&&!m[0].equals("last_device_exchange_time"))CACHE_PATHS.add(m[1]);
+  for(String[] m:BINARY)CACHE_PATHS.add(m[1]);CACHE_PATHS.add("autolaunch");CACHE_PATHS.add("autolaunch_remaining_time");}
+ // A cache event has no reliable request ID. Inside this one read window,
+ // protect fields that have a strictly newer measured push; never discard an
+ // unrelated first field merely because a different field arrived earlier.
+ static JSONObject orderedCacheFields(JSONObject frame,Map<String,Long> newest,long source,long wall,boolean inWindow)throws JSONException{
+  JSONObject out=frame;
+  for(String path:CACHE_PATHS){
+   if(!touched(frame,path))continue;
+   long high=newest.getOrDefault(path,0L);
+   if(inWindow&&high>0&&source<=high){
+    if(out==frame)out=new JSONObject(frame.toString());
+    int dot=path.indexOf('.');
+    if(dot<0)out.remove(path);
+    else {String root=path.substring(0,dot);JSONObject part=out.optJSONObject(root);
+     if(part==null)out.remove(root);else{part.remove(path.substring(dot+1));if(part.length()==0)out.remove(root);}}
+   }else if(source>0&&source<=wall&&source>high)newest.put(path,source);
+  }
+  if(out!=frame&&out.length()==1&&out.has("last_device_exchange_time"))out.remove("last_device_exchange_time");
+  return out;
+ }
  static boolean secondSimPresent(JSONObject data){return Boolean.TRUE.equals(data.opt("is_dual_sim"))&&Boolean.TRUE.equals(data.opt("sim_2_is_plugged"));}
  static boolean secondSimAbsent(JSONObject data){return Boolean.FALSE.equals(data.opt("is_dual_sim"))||Boolean.FALSE.equals(data.opt("sim_2_is_plugged"));}
  static String binary(String key,String value){if(unknown(value))return "unknown";
@@ -113,6 +149,21 @@ final class TecelModel {
   if(Boolean.FALSE.equals(result))return true;
   if(result instanceof JSONObject){JSONObject row=(JSONObject)result;Object inner=row.opt("error");return Boolean.FALSE.equals(row.opt("success"))||inner!=null&&inner!=JSONObject.NULL&&!String.valueOf(inner).isEmpty();}
   return false;
+ }
+ static boolean sameCacheValue(Object a,Object b)throws JSONException{
+  if(a==b)return true;if(a==null||b==null||a==JSONObject.NULL||b==JSONObject.NULL)return false;
+  if(a instanceof Number&&b instanceof Number){try{return new java.math.BigDecimal(a.toString()).compareTo(new java.math.BigDecimal(b.toString()))==0;}catch(NumberFormatException e){return false;}}
+  if(a instanceof JSONObject&&b instanceof JSONObject){JSONObject x=(JSONObject)a,y=(JSONObject)b;if(x.length()!=y.length())return false;Iterator<String> keys=x.keys();while(keys.hasNext()){String k=keys.next();if(!y.has(k)||!sameCacheValue(x.get(k),y.get(k)))return false;}return true;}
+  if(a instanceof JSONArray&&b instanceof JSONArray){JSONArray x=(JSONArray)a,y=(JSONArray)b;if(x.length()!=y.length())return false;for(int j=0;j<x.length();j++)if(!sameCacheValue(x.get(j),y.get(j)))return false;return true;}
+  return a.equals(b);
+ }
+ // Preserve explicit nulls and nested partials; identical cached values have no new sample clock.
+ static JSONObject changedCacheFields(JSONObject before,JSONObject patch)throws JSONException{
+  JSONObject out=new JSONObject();Iterator<String> it=patch.keys();
+  while(it.hasNext()){String k=it.next();Object v=patch.get(k),old=before.opt(k);
+   if(MERGE_OBJECTS.contains(k)&&old instanceof JSONObject&&v instanceof JSONObject){JSONObject part=changedCacheFields((JSONObject)old,(JSONObject)v);if(part.length()>0)out.put(k,part);}
+   else if(!before.has(k)||!sameCacheValue(v,old))out.put(k,v);
+  }return out;
  }
  static JSONObject merge(JSONObject into,JSONObject patch)throws JSONException{Iterator<String> keys=patch.keys();while(keys.hasNext()){String k=keys.next();Object v=patch.get(k);if(MERGE_OBJECTS.contains(k)&&v instanceof JSONObject&&into.optJSONObject(k)!=null){JSONObject target=into.optJSONObject(k),nested=(JSONObject)v;Iterator<String> child=nested.keys();while(child.hasNext()){String name=child.next();target.put(name,nested.get(name));}}else into.put(k,v);}return into;}
 }

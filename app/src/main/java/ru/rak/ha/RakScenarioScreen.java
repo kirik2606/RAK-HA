@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class RakScenarioScreen {
     final CloudScreen c;
     final AtomicBoolean running=new AtomicBoolean();
-    volatile int generation;
+    volatile int generation;volatile boolean mutating;final VehicleReadScope reads=new VehicleReadScope();
     volatile RakApiSession session;ProfileWidgetRead.Route archivedRoute;String routeEpoch="";
     Dialog dialog;LinearLayout body;ScrollView scroll;TextView notice;String nextNotice="";
     JSONObject caps=new JSONObject();RakScenarioSchema catalog;
@@ -37,7 +37,7 @@ final class RakScenarioScreen {
             (RakApiVehicle.permitted(c.rakCaps,"scenario.read")||RakApiVehicle.available(c.rakCaps,"scenario_management_available"));}
     boolean valid(int g){if(generation!=g||!a().resumed||a().gate.locked||VehicleProfiles.drafting(c.p))return false;if(archivedRoute!=null)return "archived_vehicle_settings".equals(a().page)&&archivedRoute.id.equals(a().editedProfile)&&VehicleProfiles.current(c.p,routeEpoch)&&archivedRoute.current(a());return c.active&&(c.attached||"vehicle_settings".equals(a().page))&&!OnlineSettings.direct(c.p); }
     void close(){
-        generation++;archivedRoute=null;routeEpoch="";RakApiSession s=session;if(s!=null)s.close();Dialog old=dialog;dialog=null;body=null;scroll=null;notice=null;nextNotice="";catalog=null;
+        generation++;reads.cancel("scenario");archivedRoute=null;routeEpoch="";RakApiSession s=session;if(s!=null)s.close();Dialog old=dialog;dialog=null;body=null;scroll=null;notice=null;nextNotice="";catalog=null;
         if(old!=null)old.dismiss();
     }
     void open(){
@@ -77,12 +77,13 @@ final class RakScenarioScreen {
     interface Completed{void result(JSONObject data);}
     void request(boolean mutation,String permission,Operation op,Completed done){
         int g=generation;if(!valid(g)||!running.compareAndSet(false,true)){feedback("Дождитесь завершения предыдущего запроса",true);return;}
-        ProfileWidgetRead.Route route=archivedRoute;RakApiVehicle.Access access;
+        mutating=mutation;ProfileWidgetRead.Route route=archivedRoute;RakApiVehicle.Access access;
         try{access=route==null?new RakApiVehicle.Access(a(),c.selected):null;}catch(Exception e){running.set(false);feedback("Подключение изменилось",true);return;}
+        final VehicleReadScope.Read read=mutation?null:reads.begin("scenario");
         loading();
         new Thread(()->{
             JSONObject response=null,current=null;Exception error=null;boolean attempted=false;
-            try(RakApiSession s=route==null?access.connect():connectArchived(route)){
+            try(RakApiSession s=route==null?access.connect(read):connectArchived(route,read)){
                 session=s;if(!valid(g)||!(route==null?access.current():route.current(a())))return;
                 current=s.capabilities();
                 if(permission!=null&&!RakApiVehicle.permitted(current,"scenario."+permission))throw new SecurityException();
@@ -91,7 +92,7 @@ final class RakScenarioScreen {
                 attempted=mutation;response=op.run(s,current);
             }catch(Exception e){error=e;}
             finally{
-                session=null;running.set(false);
+                if(read!=null)read.end();session=null;running.set(false);
                 final JSONObject result=response,newCaps=current;final Exception failure=error;final boolean uncertain=attempted&&error!=null;
                 c.ui.post(()->{
                     if(!valid(g)||dialog==null)return;
@@ -102,7 +103,7 @@ final class RakScenarioScreen {
             }
         },"rak-scenario").start();
     }
-    RakApiSession connectArchived(ProfileWidgetRead.Route route)throws Exception{RakApiIdentity.Profile p=RakApiIdentity.Profile.parse(new JSONObject(route.credentials(a())));if(!route.current(a())||!route.device.equals(RakApiVehicle.device(p)))throw new SecurityException();return RakApiSession.connect(a(),p);}
+    RakApiSession connectArchived(ProfileWidgetRead.Route route,VehicleReadScope.Read read)throws Exception{RakApiIdentity.Profile p=RakApiIdentity.Profile.parse(new JSONObject(route.credentials(a())));if(!route.current(a())||!route.device.equals(RakApiVehicle.device(p)))throw new SecurityException();return RakApiSession.connect(a(),p,read);}
     void load(){
         request(false,null,(s,current)->{
             if(RakApiVehicle.available(current,"scenario_management_available")&&RakApiVehicle.permitted(current,"scenario.read"))return s.scenarios();

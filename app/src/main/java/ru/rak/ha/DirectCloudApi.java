@@ -301,6 +301,7 @@ final class DirectCloudApi implements AutoCloseable {
    if(at>0&&now>=at&&now-at<=660000){v.state.put("accum_voltage",sample.get("value"));v.state.put("provider_voltage_at",at);}
   }
  }
+ static boolean selectedRow(String focused,Object id){return focused==null||focused.isEmpty()||focused.equals(DirectCloudModel.id(id));}
  List<DirectCloudModel.Vehicle> read()throws Exception{return read("",false);}
  List<DirectCloudModel.Vehicle> read(String focused,boolean gpsPoll)throws Exception{
   if(!provider.equals(credentials.opt("provider")))throw new Failure("Подключение другого производителя",true,false);
@@ -311,7 +312,7 @@ final class DirectCloudApi implements AutoCloseable {
    if(own==null||shared==null)throw new Failure("Некорректный список StarLine",false,false);
    List<String> obdCandidates=new ArrayList<>();
    for(JSONArray group:new JSONArray[]{own,shared})for(int i=0;i<group.length();i++){
-    JSONObject raw=group.optJSONObject(i);if(raw==null)continue;JSONObject commandSource=group==own?withStarlineControlCatalog(raw):raw;DirectCloudModel.Vehicle v=DirectCloudModel.starline(commandSource,group==own);if(v!=null&&!result.containsKey(v.id)){result.put(v.id,DirectCloudModel.reconcileStarline(vehicles.get(v.id),v));if(DirectCloudModel.contains(raw.optJSONArray("functions"),"obd_params"))obdCandidates.add(v.id);}
+    JSONObject raw=group.optJSONObject(i);if(raw==null||!selectedRow(focused,raw.opt("device_id")))continue;JSONObject commandSource=group==own?withStarlineControlCatalog(raw):raw;DirectCloudModel.Vehicle v=DirectCloudModel.starline(commandSource,group==own);if(v!=null&&!result.containsKey(v.id)){result.put(v.id,DirectCloudModel.reconcileStarline(vehicles.get(v.id),v));if(DirectCloudModel.contains(raw.optJSONArray("functions"),"obd_params"))obdCandidates.add(v.id);}
    }
    starlineObdEligible.clear();starlineObdEligible.addAll(obdCandidates);
    updateStarlineObd(result,obdCandidates,focused);
@@ -321,14 +322,14 @@ final class DirectCloudApi implements AutoCloseable {
    JSONArray modern=zont("widget/v3/devices",null).optJSONArray("devices"),legacy=zont("devices",DirectCloudModel.obj("load_io",true)).optJSONArray("devices");
    if(modern==null||legacy==null)throw new Failure("Некорректный список ZONT",false,false);
    Map<String,JSONObject> byId=new HashMap<>();for(int i=0;i<modern.length();i++){JSONObject raw=modern.optJSONObject(i);if(raw!=null)byId.put(DirectCloudModel.id(raw.opt("id")),raw);}
-   for(int i=0;i<legacy.length();i++){JSONObject raw=legacy.optJSONObject(i);if(raw==null)continue;String id=DirectCloudModel.id(raw.has("id")?raw.opt("id"):raw.opt("device_id"));DirectCloudModel.Vehicle v=DirectCloudModel.zont(raw,byId.getOrDefault(id,new JSONObject()));if(v!=null)result.put(v.id,v);}
+   for(int i=0;i<legacy.length();i++){JSONObject raw=legacy.optJSONObject(i);if(raw==null)continue;String id=DirectCloudModel.id(raw.has("id")?raw.opt("id"):raw.opt("device_id"));if(!selectedRow(focused,id))continue;DirectCloudModel.Vehicle v=DirectCloudModel.zont(raw,byId.getOrDefault(id,new JSONObject()));if(v!=null)result.put(v.id,v);}
    zontGps.select(focused,modern,legacy,!closed&&result.containsKey(focused));
    updateZontVoltage(result,focused,gpsPoll);
   }else{
    Map<String,Long> revisions=new HashMap<>();
    synchronized(this){for(Map.Entry<String,PandoraStreamState> entry:pandoraStates.entrySet())revisions.put(entry.getKey(),entry.getValue().linkRevision());}
    JSONArray devices=pandoraDevices();JSONObject updates=pandoraUpdates(),stats=DirectCloudModel.object(updates,"stats"),times=DirectCloudModel.object(updates,"time");
-   for(int i=0;i<devices.length();i++){JSONObject raw=devices.optJSONObject(i);if(raw==null)continue;String id=DirectCloudModel.id(raw.opt("id"));DirectCloudModel.Vehicle v=seedPandora(raw,stats.optJSONObject(id),times.optJSONObject(id),revisions.getOrDefault(id,0L));if(v!=null)result.put(v.id,v);}
+   for(int i=0;i<devices.length();i++){JSONObject raw=devices.optJSONObject(i);if(raw==null)continue;String id=DirectCloudModel.id(raw.opt("id"));if(!selectedRow(focused,id))continue;DirectCloudModel.Vehicle v=seedPandora(raw,stats.optJSONObject(id),times.optJSONObject(id),revisions.getOrDefault(id,0L));if(v!=null)result.put(v.id,v);}
   }
   synchronized(this){
    if(DirectCloudModel.PANDORA.equals(provider)){

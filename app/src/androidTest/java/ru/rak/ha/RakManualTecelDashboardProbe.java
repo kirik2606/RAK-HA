@@ -75,6 +75,18 @@ final class RakManualTecelDashboardProbe {
         require(!c.manualRefresh&&a.actionBanner==null&&c.status.getText().toString().contains("Новых данных нет"),"known admitted UI deadline is neutral");
         c.rakProviderRefreshFinished(first,HaVehicleRefresh.Outcome.OBSERVED);c.render();
         require(c.status.getText().toString().contains("Новых данных нет"),"old gesture cannot hide newer result");
+        // A fresh swipe can be deferred by the Gateway itself before any provider I/O.
+        for(int i=0;i<2;i++){
+            a.dashboardPanes.onRefresh.run();long deferred=c.haManualTicket();
+            require(deferred>second&&c.manualRefresh&&a.dashboardPanes.refreshing,"swipe starts the indicator");
+            c.rakProviderRefreshFinished(deferred,HaVehicleRefresh.status("deferred").missing());c.render();
+            require(!c.manualRefresh&&!a.dashboardPanes.refreshing&&a.actionBanner==null,"deferred stops indicator silently, including a repeated swipe");
+            require(c.status.getText().toString().endsWith(oldClock)&&!c.status.getText().toString().contains("Новых данных нет"),"retain real vehicle time without fabricating a newly observed sample");
+        }
+        a.dashboardPanes.onRefresh.run();long noRead=c.haManualTicket();
+        c.rakProviderRefreshFinished(noRead,HaVehicleRefresh.Outcome.NO_READ);
+        require(!c.manualRefresh&&a.actionBanner!=null,"real permission denial must remain visible");
+        a.dismissBanner();
         for(String provider:new String[]{"tecel","starline","pandora","zont"}){
             require(a.prefs.edit().putString("online_source",provider).commit(),"switch UI route fixture");
             require(!c.haManualFeedbackEligible(),"direct "+provider+" stays outside HA inline feedback");

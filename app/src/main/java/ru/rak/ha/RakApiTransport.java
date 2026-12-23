@@ -217,10 +217,19 @@ final class RakApiTransport implements AutoCloseable {
         }
     }
     static RakApiTransport openRaced(Context context,String local,String external,String serverId,String spki)throws Exception{
-        if(local==null||local.isEmpty()||external==null||external.isEmpty())
-            return openPreferred(context,local,external,serverId,spki);
+        return openRaced(context,local,external,serverId,spki,null);
+    }
+    static RakApiTransport openRaced(Context context,String local,String external,String serverId,String spki,VehicleReadScope.Read read)throws Exception{
+        if(local==null||local.isEmpty()||external==null||external.isEmpty()){
+            boolean lan=local!=null&&!local.isEmpty(),wan=external!=null&&!external.isEmpty();
+            if(read==null||(!lan&&!wan))return openPreferred(context,local,external,serverId,spki);
+            RouteAttempt one=new RouteAttempt(context,lan?local:external,!lan,serverId,spki);
+            if(!read.attach(()->one.abandonUnless(null)))throw new ConnectFailure(Failure.CLOSED);
+            return one.call().requireChannel();
+        }
         RouteAttempt lan=new RouteAttempt(context,local,false,serverId,spki);
         RouteAttempt wan=new RouteAttempt(context,external,true,serverId,spki);
+        if(read!=null&&!read.attach(()->{lan.abandonUnless(null);wan.abandonUnless(null);}))throw new ConnectFailure(Failure.CLOSED);
         ExecutorService workers=Executors.newFixedThreadPool(2,r->{Thread t=new Thread(r,"rak-route-probe");t.setDaemon(true);return t;});
         CompletionService<RouteResult> results=new ExecutorCompletionService<>(workers);
         RakApiTransport winner=null;

@@ -470,8 +470,9 @@ final class RakApiVehicle {
             if (p==null || !selected.equals(device(p)) || !current()) throw new IOException("RAK HA identity changed");
             return p;
         }
-        RakApiSession connect() throws Exception {
-            RakApiSession s=RakApiSession.connect(context,profile());
+        RakApiSession connect() throws Exception {return connect(null);}
+        RakApiSession connect(VehicleReadScope.Read read) throws Exception {
+            RakApiSession s=RakApiSession.connect(context,profile(),read);
             if (!current()) { s.close(); throw new IOException("RAK HA profile changed"); }
             return s;
         }

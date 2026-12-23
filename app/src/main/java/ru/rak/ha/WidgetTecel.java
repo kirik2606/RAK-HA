@@ -42,7 +42,7 @@ final class WidgetTecel implements TecelClient.Listener {
   cipher=settings.getString("tecel_cipher","");iv=settings.getString("tecel_iv","");
  }
  static void command(Context c,WidgetCommand.Grant grant,long ticket,Runnable done){new WidgetTecel(c,grant,ticket,done,null).start();}
- static void read(Context c,ReadResult callback){new WidgetTecel(c,null,0,null,callback).start();}
+ static void read(Context c,VehicleReadScope.Read read,ReadResult callback){WidgetTecel w=new WidgetTecel(c,null,0,null,callback);if(read.attach(()->w.finish(null,false)))w.start();}
  boolean current(){
   return VehicleProfiles.current(settings,vehicleProfile)&&!DemoSession.enabled(c)&&LegalScreen.accepted(c)&&!VehicleProfiles.drafting(settings)&&"tecel".equals(OnlineSettings.source(settings))&&!device.isEmpty()&&device.equals(settings.getString("cloud_device",""))
     &&!cipher.isEmpty()&&cipher.equals(settings.getString("tecel_cipher",""))&&iv.equals(settings.getString("tecel_iv",""));
@@ -116,11 +116,9 @@ final class WidgetTecel implements TecelClient.Listener {
  }
  @Override public void subscriptionConfirmed(){if(grant!=null)trySend();}
  boolean acknowledged;long sentAt;
+ public boolean postReadCurrent(String id){return !finished&&attempted&&device.equals(id)&&current()&&ticket==WidgetCommand.generation;}
  void checkObservation(){
-  if(!acknowledged||finished||!attempted)return;
-  int i=WidgetCommand.index(grant.action);String sensor=i<2?"guard":VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"),value("engine_running"));
-  if(fieldAt(sensor)>sentAt&&WidgetCommand.target(i,VehicleSafety.commandValue(sensor,value(sensor))))
-   finish("Состояние получено · по данным Tecel",true);
+  if(acknowledged&&!finished&&attempted&&client!=null&&client.postConfirmed(request))finish("Состояние получено · по данным Tecel",true);
  }
  void trySend(){
   if(finished||attempted||grant==null||client==null||!client.watchConfirmed)return;

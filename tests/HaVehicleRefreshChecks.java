@@ -24,6 +24,9 @@ public final class HaVehicleRefreshChecks {
   require("Новых данных нет".equals(HaVehicleRefresh.Status.ACCEPTED.missing().message()),"accepted observation wait ends in neutral no-data feedback, not delivery wording");
   require("Новых данных нет".equals(HaVehicleRefresh.Status.REUSED.missing().message()),"existing observation wait has the same neutral no-data feedback");
 
+  HaVehicleRefresh.Outcome deferred=HaVehicleRefresh.status("deferred").missing();
+  require(deferred.message()==null&&!deferred.inline(),"an admitted cooldown is not a provider warning, error, or new-data hint");
+  require(HaVehicleRefresh.Outcome.UNAVAILABLE.message()!=null&&HaVehicleRefresh.Outcome.NO_READ.message()!=null,"actual unavailable/denied errors are not muted");
   Map<String,HaVehicleRefresh.Sample> baseline=Collections.singletonMap("rpm",new HaVehicleRefresh.Sample(200,100));
   HaVehicleRefresh.Wait wait=new HaVehicleRefresh.Wait(baseline,220,1_000,0);
   wait.joinManual(1);require(wait.manual==1,"manual pull joins the existing cold request, not another POST");

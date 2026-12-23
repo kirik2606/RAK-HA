@@ -19,7 +19,7 @@ final class HaVehicleRefresh {
   String message(){
    if(inline())return "Новых данных нет";
    switch(this){
-    case DEFERRED:return "Поставщик пока ограничивает обновление · показаны последние данные";
+    case DEFERRED:return null; // Gateway/Car admission, not evidence that the provider refused a request.
     case UNAVAILABLE:return "Запрос новых данных недоступен · показаны последние данные";
     case NO_READ:return "Нет разрешения на чтение автомобиля";
     default:return null;

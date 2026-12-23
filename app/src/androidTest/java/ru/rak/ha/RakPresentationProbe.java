@@ -9,6 +9,7 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import java.util.Collections;
+import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -239,7 +240,8 @@ final class RakPresentationProbe {
         require(a.handleInternalBack(),"SMS-only cancel");
         pressDialog(a,"Отменить добавление");
         require(original.equals(VehicleProfiles.active(p))&&!VehicleProfiles.drafting(p)&&VehicleProfiles.ids(p).size()==count,"SMS draft cancelled");
-        // Seed independent local profiles to exercise deletion without real credentials.
+        // Seed independent local profiles to exercise deletion and pending-read switches without real credentials.
+        require(VehicleProfiles.swap(p,java.util.UUID.randomUUID().toString(),"Synthetic Tecel","tecel"),"seed Tecel chooser fixture");
         for(String provider:providers){
             a.cloud.pause();
             require(VehicleProfiles.swap(p,java.util.UUID.randomUUID().toString(),"Synthetic "+provider,provider),"seed deletion fixture");
@@ -274,6 +276,32 @@ final class RakPresentationProbe {
         return ()->{
         require(!a.cloud.pairing.busy.get(),"HA settings worker completed before removal");
         require(OnlineSettings.canSwitch(a),"profile operation available before deletion");
+        // Drive the real chooser while each provider's foreground read and follow-active widget are pending.
+        // No real provider credentials, vehicle commands, or writes to Home Assistant.
+        String first=VehicleProfiles.active(p);
+        ArrayList<String> itinerary=new ArrayList<>(VehicleProfiles.ids(p));itinerary.remove(first);itinerary.add(first);
+        java.util.Set<String> switchedSources=new java.util.HashSet<>();
+        for(String to:itinerary){
+            String from=VehicleProfiles.token(p);switchedSources.add(OnlineSettings.source(p));
+            CloudScreen previous=a.cloud;int oldGeneration=previous.gen;
+            previous.manualRefresh=true; final int[] staleCallbacks={0};previous.settingsReadResult=(success,error)->staleCallbacks[0]++;
+            VehicleReadScope.Read pending=WidgetRead.reads.begin(from);require(pending!=null,"synthetic read acquired");
+            final boolean[] cancelled={false};pending.attach(()->cancelled[0]=true);
+            a.dismissBanner();VehicleProfiles.choose(a);pressDialog(a,VehicleProfiles.label(p,to)+" · "+VehicleProfiles.summary(p,to));
+            require(to.equals(VehicleProfiles.active(p))&&!VehicleProfiles.current(p,from)&&a.cloud!=previous,"switch during foreground read");
+            require(!previous.active&&!previous.attached&&!previous.manualRefresh&&previous.gen>oldGeneration&&cancelled[0]&&!pending.current()&&staleCallbacks[0]==0,"old reads cancelled and isolated");
+            require(a.actionBanner==null||findText(a.actionBanner,"Дождитесь завершения обновления данных")==null,"no read-blocking banner");
+            require(a.actionBanner==null||findText(a.actionBanner,"Дождитесь завершения операции")==null,"no generic wait banner");
+            previous.selected="same-id";previous.last=817L;
+            previous.externalSnapshot(new DirectCloudModel.Vehicle("same-id","from old profile",new JSONObject(),Collections.emptySet()));
+            previous.rakSnapshot(new JSONObject(),new JSONObject(),new JSONObject(),false,991L,false);
+            require(previous.last==817L,"late direct/HA payload cannot touch retired state even for same device ID");
+            previous.queue();require(!previous.queued,"retired screen cannot repaint");
+        }
+        require(first.equals(VehicleProfiles.active(p))&&switchedSources.containsAll(java.util.Arrays.asList("tecel","starline","pandora","zont","ha")),"every active provider and return to same car");
+        String unchanged=VehicleProfiles.token(p);a.dismissBanner();WidgetCommand.appCommand.set(true);
+        try{VehicleProfiles.switchTo(a,original,null,null);require(VehicleProfiles.current(p,unchanged)&&a.actionBanner!=null&&findText(a.actionBanner,"Дождитесь завершения команды")!=null,"actual command protected with distinct explanation");}
+        finally{WidgetCommand.appCommand.set(false);a.dismissBanner();}
         // Delete the active profile directly in the chooser, including the cancel path.
         String removed=VehicleProfiles.active(p),oldToken=VehicleProfiles.token(p);
         VehicleProfiles.choose(a);

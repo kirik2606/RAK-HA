@@ -265,9 +265,14 @@ final class VehicleProfiles {
  static void switchTo(MainActivity a,String target,String name,String source){switchTo(a,target,name,source,false);}
  static void switchTo(MainActivity a,String target,String name,String source,boolean draft){
   if(drafting(a.prefs)){a.notice("Сначала завершите или отмените добавление автомобиля");return;}
-  if(!allowed(a)||!OnlineSettings.canSwitch(a)||a.cloud.pairing.busy.get()||a.cloud.pairing.permissionInFlight||a.cloud.rakCommand!=null||WidgetRead.running.get()||a.pendingCode!=null||a.smsContactPicking){a.notice("Дождитесь завершения операции");return;}
+  if(!allowed(a))return;
+  boolean choosing=!draft&&name==null&&target!=null&&ids(a.prefs).contains(target);
+  if(!(choosing?OnlineSettings.canChooseVehicle(a):OnlineSettings.canSwitch(a)))return;
+  if(a.cloud.pairing.permissionInFlight||a.pendingCode!=null||a.smsContactPicking){a.notice("Дождитесь завершения операции");return;}
   boolean ok;String origin=a.page;
-  synchronized(WidgetCommand.lock){if(WidgetCommand.sending.get()||WidgetCommand.appCommand.get()||WidgetCommand.busy(a)||WidgetRead.running.get())return;
+  synchronized(WidgetCommand.lock){if(WidgetCommand.sending.get()||WidgetCommand.appCommand.get()||WidgetCommand.busy(a)){a.notice("Дождитесь завершения команды");return;}
+   if(!choosing&&WidgetRead.running.get())return;
+   if(choosing){String before=token(a.prefs);a.cloud.retireVehicle();WidgetRead.cancelProfile(a,before);ProfileConnectionCheck.reads.cancel(before);}
    a.cloud.pause();a.cloud.detach();a.pendingCode=null;a.pendingLabel=null;a.widgetAction="";a.widgetDevice="";a.widgetTimer.removeCallbacks(a.widgetTimeout);a.clearSmsNotices();a.dismissBanner();
    if(a.observing){a.getContentResolver().unregisterContentObserver(a.observer);a.observing=false;}
    for(android.app.Dialog dialog:new ArrayList<>(a.dialogs))dialog.dismiss();a.dialogs.clear();
