@@ -1,0 +1,333 @@
+# Generated from exact stable 1ecedb227a47cae34ea07180084c13bf8af77953 (v5.4.22).
+# Historical compatibility only. No signing, publication or release-eligibility artifacts.
+# Normal push CI stays separate and bounded. The source pin is NOT the workflow branch HEAD.
+name: RAK HA 5.4.22 historical compatibility audit (synthetic, no release)
+run-name: Manual 5.4.22 historical compatibility; no release eligibility
+'on':
+  workflow_dispatch:
+    inputs:
+      confirm_historical_audit:
+        description: Run all 32 historical Gateway/API pairs and 4 shared offline UI lanes; not a release
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: rak-historical-audit-v5422
+  cancel-in-progress: false
+env:
+  AUDIT_SOURCE_SHA: 1ecedb227a47cae34ea07180084c13bf8af77953
+  TARGET_GATEWAY: 979adcd4bd32a0731dcc4b51bf61a19993c11366
+  TARGET_CAR: 134a837cae35c762d6879c0a59e394295e2e1a0a
+jobs:
+  audit-source:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+      && inputs.confirm_historical_audit == true && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606'
+      && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      gateway_matrix: ${{ steps.matrix.outputs.json }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ env.AUDIT_SOURCE_SHA }}
+        persist-credentials: false
+        fetch-depth: 0
+    - name: Prove immutable release tag and source pin
+      run: |
+        set -euo pipefail
+        [[ "$AUDIT_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+        test "$(git rev-parse HEAD)" = "$AUDIT_SOURCE_SHA"
+        test "$(git rev-parse 'refs/tags/v5.4.22^{commit}')" = "$AUDIT_SOURCE_SHA"
+        git rev-parse HEAD:app/src/main HEAD:app/src/androidTest
+        printf "Historical audit source: %s\n" "$AUDIT_SOURCE_SHA"
+    - name: Verify ordinary cap and exact historical pairing (32 lanes)
+      id: matrix
+      run: |
+        set -euo pipefail
+        python3 -B tests/test_ci_release_scope.py
+        ordinary="$(python3 -B tests/ci_release_scope.py --registry COMPATIBILITY.json --version 5.4.22 --mode release)"
+        test "$(jq length <<< "$ordinary")" -eq 12
+        matrix="$(python3 -B tests/ci_release_scope.py --registry COMPATIBILITY.json --version 5.4.22 --mode historical)"
+        test "$(jq length <<< "$matrix")" -eq 32
+        test "$(jq '[.[]|[.api,.server]]|unique|length' <<< "$matrix")" -eq 32
+        printf "json=%s\n" "$matrix" >> "$GITHUB_OUTPUT"
+        printf "%s\n" "$matrix"
+  audit-debug:
+    needs: audit-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ env.AUDIT_SOURCE_SHA }}
+        persist-credentials: false
+    - name: Verify selected Android source, not default branch HEAD
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = "$AUDIT_SOURCE_SHA"
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      with:
+        gradle-version: 9.3.1
+        cache-read-only: true
+        cache-cleanup: on-success
+    - name: Prepare disposable debug trust anchor
+      run: bash tests/prepare_android_route_fixture.sh
+    - name: Generate disposable debug identity (synthetic only)
+      env:
+        ZONT_CLIENT_EMAIL: dev@example.invalid
+      run: python3 tests/generate_provider_config.py app/src/debug/assets/rak_provider_config.json
+    - name: Build disposable debug application and instrumentation only
+      run: |
+        set -euo pipefail
+        if [ ! -d "$ANDROID_HOME/platforms/android-37.0" ] || [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
+        fi
+        bash tests/gradle_ci.sh :app:assembleDebug :app:assembleDebugAndroidTest
+    - name: Package disposable debug inputs
+      run: |
+        set -euo pipefail
+        debug="$RUNNER_TEMP/rak-build/debug"
+        mkdir -p "$debug"
+        cp app/build/outputs/apk/debug/app-debug.apk "$debug/app-debug.apk"
+        cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$debug/app-debug-androidTest.apk"
+        # The generated leaf key is only a disposable loopback fixture key,
+        # not an app identity or the permanent release signing key.
+        cp "$RUNNER_TEMP/rak-route/leaf.pem" "$RUNNER_TEMP/rak-route/leaf.key" "$RUNNER_TEMP/rak-route/ca.pem" "$debug/"
+        printf '%s\n' "$AUDIT_SOURCE_SHA" > "$debug/source-sha"
+        (cd "$debug"; sha256sum app-debug.apk app-debug-androidTest.apk leaf.pem leaf.key ca.pem source-sha > SHA256SUMS)
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: rak-historical-debug-${{ github.run_id }}
+        path: ${{ runner.temp }}/rak-build/debug/
+        if-no-files-found: error
+        retention-days: 1
+        overwrite: true
+  audit-paired-gps:
+    outputs:
+      gps_fixture: ${{ steps.cross.outputs.fixture }}
+    needs: audit-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: kirik2606/RAK-HA-Integration
+        ref: 979adcd4bd32a0731dcc4b51bf61a19993c11366
+        path: bridge
+        persist-credentials: false
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: kirik2606/RAK-Car-Integration
+        ref: 134a837cae35c762d6879c0a59e394295e2e1a0a
+        path: car
+        persist-credentials: false
+    - name: Test real paired Car→Gateway code in disposable HA, with no vehicle network access
+      id: cross
+      run: |
+        set -euo pipefail
+        test "$(git -C bridge rev-parse HEAD)" = "$TARGET_GATEWAY"
+        test "$(git -C car rev-parse HEAD)" = "$TARGET_CAR"
+        test -s bridge/research/release/tecel_timer_contract.py
+        ! grep -F '_command_refresh_task' bridge/research/release/tecel_timer_contract.py
+        image='ghcr.io/home-assistant/home-assistant:2026.12.0'
+        docker pull "$image"
+        w="$(mktemp -d)"
+        mkdir "$w/packages"
+        # Manifest dependency installation only; no fixture/provider runtime here.
+        jq -r '.requirements[]' car/custom_components/rak_car/manifest.json > "$w/requirements.txt"
+        docker run --rm --entrypoint python3 --volume "$w:/stage" "$image" -m pip --disable-pip-version-check install --target /stage/packages --requirement /stage/requirements.txt
+        docker run --rm --network none --read-only --tmpfs /tmp \
+          --env PYTHONDONTWRITEBYTECODE=1 --env PYTHONPATH=/bridge:/car:/deps \
+          --volume "$PWD/bridge:/bridge:ro" --volume "$PWD/car:/car:ro" \
+          --volume "$w/packages:/deps:ro" --entrypoint python3 "$image" \
+          /bridge/research/release/tecel_timer_contract.py
+        mkdir -p "$w/synthetic"
+        docker run --rm --network none --read-only --tmpfs /tmp \
+          --env RAK_SYNTHETIC_GPS_FIXTURE=/out/wire.json --volume "$w/synthetic:/out" \
+          --env PYTHONDONTWRITEBYTECODE=1 --env PYTHONPATH=/bridge:/car:/bridge/research/foundation:/deps \
+          --volume "$PWD/bridge:/bridge:ro" --volume "$PWD/car:/car:ro" \
+          --volume "$w/packages:/deps:ro" --entrypoint python3 "$image" \
+          /car/research/ha_core/zont_gateway.py Zont.test_real_native_pair
+        test -s "$w/synthetic/wire.json" && test "$(wc -c < "$w/synthetic/wire.json")" -lt 8192
+        printf 'fixture=%s\n' "$(base64 -w0 "$w/synthetic/wire.json")" >> "$GITHUB_OUTPUT"
+  audit-gateway-api:
+    needs:
+    - audit-source
+    - audit-debug
+    - audit-paired-gps
+    name: Historical API ${{ matrix.api }}, Gateway ${{ matrix.server }}, Car ${{ matrix.car_version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      RAK_SERVER_VERSION: ${{ matrix.server }}
+      RAK_ZONT_WIRE_REQUIRED: '1'
+      RAK_ZONT_WIRE_FIXTURE: ${{ needs.audit-paired-gps.outputs.gps_fixture }}
+      RAK_EXTRA_ACTION_CANDIDATE: '1'
+      RAK_OFFLINE_VISUAL_DEDICATED: '1'
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include: ${{ fromJSON(needs.audit-source.outputs.gateway_matrix) }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ env.AUDIT_SOURCE_SHA }}
+        persist-credentials: false
+    - name: Verify selected Android source, not default branch HEAD
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = "$AUDIT_SOURCE_SHA"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: kirik2606/RAK-HA-Integration
+        ref: ${{ matrix.revision }}
+        path: isolated-integration
+        persist-credentials: false
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: kirik2606/RAK-Car-Integration
+        ref: ${{ matrix.car_revision }}
+        path: isolated-car
+        persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: 3.13.5
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: rak-historical-debug-${{ github.run_id }}
+        path: ${{ runner.temp }}/rak-build/debug
+    - name: Verify and stage same-run debug APKs
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP/rak-build/debug"
+        sha256sum --check SHA256SUMS
+        test "$(cat source-sha)" = "$AUDIT_SOURCE_SHA"
+        mkdir -p "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" "$GITHUB_WORKSPACE/app/build/outputs/apk/androidTest/debug" "$RUNNER_TEMP/rak-route"
+        cp app-debug.apk "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/"
+        cp app-debug-androidTest.apk "$GITHUB_WORKSPACE/app/build/outputs/apk/androidTest/debug/"
+        cp leaf.pem leaf.key ca.pem "$RUNNER_TEMP/rak-route/"
+        chmod 600 "$RUNNER_TEMP/rak-route/leaf.key"
+    - name: Verify exact gateway and Car revisions and manifests
+      env:
+        RAK_CAR_VERSION: ${{ matrix.car_version }}
+      run: |
+        set -euo pipefail
+        test "$(git -C isolated-integration rev-parse HEAD)" = "${{ matrix.revision }}"
+        test "$(git -C isolated-car rev-parse HEAD)" = "${{ matrix.car_revision }}"
+        python -c 'import json,os; assert json.load(open("isolated-integration/custom_components/rak_ha/manifest.json"))["version"] == os.environ["RAK_SERVER_VERSION"]; assert json.load(open("isolated-car/custom_components/rak_car/manifest.json"))["version"] == os.environ["RAK_CAR_VERSION"]'
+        echo "RAK_CAR_ROOT=$GITHUB_WORKSPACE/isolated-car" >> "$GITHUB_ENV"
+    - name: Install host test dependencies
+      run: python -m pip install -r isolated-integration/research/lab/requirements.txt cryptography==46.0.3
+    - name: Enable KVM for disposable emulator
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - name: Stage isolated HA 2026.12.0 and synthetic source
+      run: |
+        set -eu
+        config_dir="$(mktemp -d)"
+        printf 'frontend:\nhttp:\n  server_host: 127.0.0.1\n  use_x_forwarded_for: true\n  trusted_proxies:\n    - 127.0.0.2\nrecorder:\n  commit_interval: 1\nautomation: !include automations.yaml\n' > "$config_dir/configuration.yaml"
+        printf '[]\n' > "$config_dir/automations.yaml"
+        mkdir -p "$config_dir/custom_components"
+        cp -R isolated-integration/custom_components/rak_ha "$config_dir/custom_components/"
+        cp -R isolated-integration/research/foundation/fixture "$config_dir/custom_components/prizrak"
+        cp -R isolated-integration/research/foundation/rak_car_fixture "$config_dir/custom_components/rak_car"
+        python tests/patch_autostart_gateway_fixture.py "$config_dir/custom_components/rak_car/__init__.py"
+        if [[ "$RAK_SERVER_VERSION" == 2.0.8 || "$RAK_SERVER_VERSION" == 2.0.9 || "$RAK_SERVER_VERSION" == 2.0.10 || "$RAK_SERVER_VERSION" == 2.0.11 || "$RAK_SERVER_VERSION" == 2.0.12 || "$RAK_SERVER_VERSION" == 2.0.13 || "$RAK_SERVER_VERSION" == 2.0.14 ]]; then
+          python tests/stage_native_phase_fixture.py "$config_dir/custom_components/rak_car"
+        fi
+        # Overlay only the disposable synthetic source, never the pinned RAK HA Integration.
+        cp tests/android_synthetic_button.py "$config_dir/custom_components/prizrak/button.py"
+        cp tests/synthetic_press_log.py "$config_dir/custom_components/prizrak/synthetic_press_log.py"
+        touch "$config_dir/rak-synthetic-presses.log"
+        echo "RAK_SYNTHETIC_PRESS_LOG=$config_dir/rak-synthetic-presses.log" >> "$GITHUB_ENV"
+        echo "RAK_HA_CONFIG_DIR=$config_dir" >> "$GITHUB_ENV"
+        docker pull ghcr.io/home-assistant/home-assistant:2026.12.0
+    - name: Prepare pinned SDK tools and system image (retry downloads)
+      run: bash tests/prepare_android_emulator.sh "${{ matrix.api }}" "${{ matrix.api == 29 && 'default' || 'google_apis'
+        }}"
+    - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+      with:
+        api-level: ${{ matrix.api }}
+        target: ${{ matrix.api == 29 && 'default' || 'google_apis' }}
+        arch: x86_64
+        disable-animations: true
+        cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+        ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+        heap-size: 512M
+        disk-size: 8G
+        profile: pixel_2
+        emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+        emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+        script: |
+          bash tests/check_emulator_ready.sh "${{ matrix.api }}"
+          bash tests/run_android_api_ci.sh
+    - name: Remove isolated container
+      if: always()
+      run: docker rm -f -v rak-ha-foundation-lab || true
+  audit-visual:
+    needs:
+    - audit-source
+    - audit-debug
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api:
+        - 29
+        - 35
+        - 36
+        - '37.0'
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ env.AUDIT_SOURCE_SHA }}
+        persist-credentials: false
+    - name: Verify selected Android source, not default branch HEAD
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = "$AUDIT_SOURCE_SHA"
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: rak-historical-debug-${{ github.run_id }}
+        path: ${{ runner.temp }}/rak-build/debug
+    - name: Verify the exact same-run debug APKs
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP/rak-build/debug"
+        sha256sum --check SHA256SUMS
+        test "$(cat source-sha)" = "$AUDIT_SOURCE_SHA"
+    - name: Enable KVM
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - name: Prepare pinned SDK tools and system image (retry downloads)
+      run: bash tests/prepare_android_emulator.sh "${{ matrix.api }}" "${{ matrix.api == 29 && 'default' || 'google_apis'
+        }}"
+    - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+      with:
+        api-level: ${{ matrix.api }}
+        target: ${{ matrix.api == 29 && 'default' || 'google_apis' }}
+        arch: x86_64
+        disable-animations: true
+        cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+        ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+        heap-size: 512M
+        disk-size: 8G
+        profile: pixel_2
+        emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+        emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+        script: |
+          if [ "${{ matrix.api }}" = 35 ]; then bash tests/verify_tecel_retained_android.sh; else bash tests/check_emulator_ready.sh "${{ matrix.api }}" && bash tests/test_visual_smoke.sh; fi
+    name: Historical same-run offline UI (API ${{ matrix.api }})
