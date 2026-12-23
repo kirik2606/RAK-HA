@@ -2,7 +2,7 @@
 
 RAK HA (Remote Access Key · High Availability) показывает состояние автомобиля и позволяет отправлять доступные для него команды. Можно использовать Home Assistant, прямое подключение к провайдеру или SMS. Бесплатно, без рекламы и подписок.
 
-**[Скачать подписанный APK 5.4.18](https://github.com/kirik2606/RAK-HA/releases/download/v5.4.18/RAK-HA-v5.4.18.apk)** · [Контрольная сумма и изменения](https://github.com/kirik2606/RAK-HA/releases/tag/v5.4.18) · [Последний стабильный выпуск](https://github.com/kirik2606/RAK-HA/releases/latest).
+**[Скачать подписанный APK 5.4.19](https://github.com/kirik2606/RAK-HA/releases/download/v5.4.19/RAK-HA-v5.4.19.apk)** · [Контрольная сумма и изменения](https://github.com/kirik2606/RAK-HA/releases/tag/v5.4.19) · [Последний стабильный выпуск](https://github.com/kirik2606/RAK-HA/releases/latest).
 
 Поддерживается Android 10 (API 29) и новее. Для Android 6–9 публичной сборки больше нет.
 
@@ -17,7 +17,7 @@ RAK HA (Remote Access Key · High Availability) показывает состо�
    - **SMS:** укажите номер SIM сигнализации и настройте команды. Отправка SMS может оплачиваться по тарифу оператора.
 3. Проверьте выбранное авто и телеметрию, затем настройте кнопки и виджеты. Ответ сервера на команду не подтверждает её физическое выполнение. Не запускайте двигатель в закрытом помещении.
 
-Через Home Assistant обновляйте в порядке: [RAK Car 2.0.11](https://github.com/kirik2606/RAK-Car-Integration/releases/tag/v2.0.11), если это ваш источник → [RAK HA Integration 2.0.13](https://github.com/kirik2606/RAK-HA-Integration/releases/tag/v2.0.13) → [Android 5.4.18](https://github.com/kirik2606/RAK-HA/releases/tag/v5.4.18). Для прямого подключения или SMS интеграции Home Assistant не нужны.
+Через Home Assistant обновляйте в порядке: [RAK Car 2.0.12](https://github.com/kirik2606/RAK-Car-Integration/releases/tag/v2.0.12), если это ваш источник → [RAK HA Integration 2.0.13](https://github.com/kirik2606/RAK-HA-Integration/releases/tag/v2.0.13) → [Android 5.4.19](https://github.com/kirik2606/RAK-HA/releases/tag/v5.4.19). Для прямого подключения или SMS интеграции Home Assistant не нужны.
 
 ## Что есть в приложении
 
@@ -28,7 +28,7 @@ RAK HA (Remote Access Key · High Availability) показывает состо�
 
 ## Помощь и документы
 
-[Сообщить об ошибке или предложить улучшение на GitHub](https://github.com/kirik2606/RAK-HA/issues). Без аккаунта можно попробовать [форму отзывов](https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA); если она не открывается, используйте GitHub Issues. Обращения из формы тоже публичны. Не публикуйте пароли, токены, QR, VIN, координаты, номера телефонов или полные файлы диагностики. О проблемах безопасности см. [SECURITY.md](SECURITY.md). Совместимость 5.4.5 в этом файле приведена для старого выпуска; для 5.4.18 используйте [матрицу версии](https://github.com/kirik2606/RAK-HA/blob/v5.4.18/COMPATIBILITY.json).
+[Сообщить об ошибке или предложить улучшение на GitHub](https://github.com/kirik2606/RAK-HA/issues). Без аккаунта можно попробовать [форму отзывов](https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA); если она не открывается, используйте GitHub Issues. Обращения из формы тоже публичны. Не публикуйте пароли, токены, QR, VIN, координаты, номера телефонов или полные файлы диагностики. О проблемах безопасности см. [SECURITY.md](SECURITY.md). Совместимость 5.4.5 в этом файле приведена для старого выпуска; для 5.4.19 используйте [матрицу версии](https://github.com/kirik2606/RAK-HA/blob/v5.4.19/COMPATIBILITY.json).
 
 [История выпусков](https://github.com/kirik2606/RAK-HA/releases) · [Матрица совместимости](COMPATIBILITY.json) · [Подробности прежних версий и сборки](README-ARCHIVE.md) · [Правила участия](CONTRIBUTING.md) · [Условия использования](DISCLAIMER.md) · [Лицензия MIT](LICENSE) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md).
 

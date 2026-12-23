@@ -26,7 +26,7 @@ final class TecelClient {
  static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
  static final class AuthCache{private String token="",identity="";private long at,generation;private final Handler timer=new Handler(Looper.getMainLooper());private final Runnable expire=this::clear; synchronized long generation(){return generation;}synchronized String get(String id){if(!identity.equals(id)||SystemClock.elapsedRealtime()-at>=43200000L){clear();return "";}return token;}synchronized void set(String t,String id,long expected){if(expected!=generation)return;timer.removeCallbacks(expire);token=t;identity=id;at=SystemClock.elapsedRealtime();timer.postDelayed(expire,43200000L);}synchronized void clear(){generation++;timer.removeCallbacks(expire);token="";identity="";at=0;}}
  static final AuthCache SHARED_AUTH=new AuthCache();
- interface Listener{void devices(JSONArray list);void event(String device,JSONObject state);void completion(int id,boolean ok);void failure(String reason,boolean credentials);default void confirmedRefusal(int request){}default void manualStartRevoked(String device){}default void subscriptionConfirmed(){}default void watchRequested(){}}
+ interface Listener{void devices(JSONArray list);void event(String device,JSONObject state);void completion(int id,boolean ok);void failure(String reason,boolean credentials);default void confirmedRefusal(int request){}default void manualStartRevoked(String device){}default void subscriptionConfirmed(){}default void watchRequested(){}default void cacheRequested(String device){}default void cacheUnavailable(String device){}}
  private static TecelClient owner;
  static synchronized boolean inUse(){return owner!=null;}
  private static synchronized boolean acquire(TecelClient client){if(owner!=null)return false;owner=client;return true;}
@@ -277,11 +277,10 @@ final class TecelClient {
  void refresh()throws Exception{
   HubConnection connection=hub;
   if(!listed||watched.length()==0||connection==null||connection.getConnectionState()!=HubConnectionState.CONNECTED)throw new IllegalStateException();
-  if(watchRequest>=0)return;
+  if(watchRequest>=0||watchConfirmed)return;
   int request=++seq;watchRequest=request;
   ui.postDelayed(()->{if(!closed&&watchRequest==request){watchRequest=-1;fail("Tecel не подтвердил подписку на автомобиль",false);}},15000);
-  if(!watchConfirmed)initialWatchElapsed=SystemClock.elapsedRealtime();
-  if(watchConfirmed){timerRewatchWall=System.currentTimeMillis();retainedWatchReplay.renewal(SystemClock.elapsedRealtime());}
+  initialWatchElapsed=SystemClock.elapsedRealtime();
   listener.watchRequested();
   invokeAsync("WatchDevice",json("device_ids",watched),result->{
    if(watchRequest!=request)return;watchRequest=-1;
@@ -298,17 +297,28 @@ final class TecelClient {
  boolean splitTelemetryAllowed(long elapsed){
   return retainedWatchReplay.splitAllowed(elapsed,watchRequest>=0||commandRefreshBusy);
  }
- boolean commandRefreshBusy;long commandRefreshAt;
- // Optional renewal uses the same watch set and never affects confirmed subscription on refusal.
- void refreshAfterCommand(String device){
+ final TecelCacheReads cacheReads=new TecelCacheReads();
+ boolean commandRefreshBusy;long commandRefreshAt;String cacheDevice="";
+ // The optional read addresses one device, never re-subscribes or wakes the car.
+ // Its completion (whatever its payload) is not evidence; real fields arrive separately.
+ void refreshAfterCommand(String device){refreshSnapshot(device);}
+ boolean refreshSnapshot(String device){
   long now=SystemClock.elapsedRealtime();
-  if(commandRefreshBusy||commandRefreshAt>0&&now-commandRefreshAt<10000||!startupRefreshEligible(device))return;
-  commandRefreshBusy=true;commandRefreshAt=now;timerRewatchWall=System.currentTimeMillis();retainedWatchReplay.renewal(now);
+  if(commandRefreshBusy||commandRefreshAt>0&&now-commandRefreshAt<TecelCacheReads.WINDOW_MS)return cacheDevice.equals(device);
+  if(!startupRefreshEligible(device))return false;
+  long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
+  commandRefreshBusy=true;commandRefreshAt=now;cacheDevice=device;cacheReads.request(device,now);
+  timerRewatchWall=System.currentTimeMillis();retainedWatchReplay.renewal(now);listener.cacheRequested(device);
   try{
-   listener.watchRequested();
-   invokeAsync("WatchDevice",json("device_ids",watched),result->{if(commandRefreshAt==now)commandRefreshBusy=false;},error->{if(commandRefreshAt==now)commandRefreshBusy=false;});
-   ui.postDelayed(()->{if(commandRefreshAt==now)commandRefreshBusy=false;},10000);
-  }catch(Exception ignored){commandRefreshBusy=false;}
+   JsonObject payload=new JsonObject();payload.addProperty("device_id",id);
+   // Use SignalR's no-result overload: this method's ACK body is not a state frame.
+   HubConnection h=hub;
+   h.invoke("RequestCachedState",payload).subscribe(
+    ()->ui.post(()->{if(!closed&&commandRefreshAt==now)commandRefreshBusy=false;}),
+    err->ui.post(()->{if(!closed&&commandRefreshAt==now){commandRefreshBusy=false;listener.cacheUnavailable(device);}}));
+   ui.postDelayed(()->{if(!closed&&commandRefreshAt==now&&commandRefreshBusy){commandRefreshBusy=false;listener.cacheUnavailable(device);}},TecelCacheReads.WINDOW_MS);
+   return true;
+  }catch(RuntimeException failed){commandRefreshBusy=false;return false;}
  }
  boolean startupRefreshEligible(String device){
   HubConnection connection=hub;long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}

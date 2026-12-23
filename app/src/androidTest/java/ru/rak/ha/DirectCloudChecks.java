@@ -146,6 +146,10 @@ final class DirectCloudChecks {
     &&Integer.valueOf(520).equals(RakApiVehicle.autostart(fields,nativeCaps,now).seconds));
  }
  static void run()throws Exception{
+  JSONObject oldCache=new JSONObject("{\"rpm\":900,\"geo\":{\"lat\":1,\"lon\":2},\"guard\":\"SafeGuardOn\"}");
+  require(TecelModel.changedCacheFields(oldCache,new JSONObject("{\"rpm\":900.0,\"geo\":{\"lon\":2}}")).length()==0);
+  JSONObject delta=TecelModel.changedCacheFields(oldCache,new JSONObject("{\"rpm\":null,\"geo\":{\"lat\":1,\"lon\":3}}"));
+  require(delta.has("rpm")&&delta.isNull("rpm")&&delta.getJSONObject("geo").length()==1&&delta.getJSONObject("geo").getInt("lon")==3);
   ZontGpsChecks.run();
   TecelRetainedStartChecks.run();
    haTecelPhaseChecks();

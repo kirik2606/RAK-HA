@@ -129,7 +129,7 @@ final class CloudScreen {
    AutostartState.TecelObservation observation=tecelAutostart.get(action.device);
    if(observation!=null){
     AutostartState.Phase target="autolaunch_on".equals(action.key)?AutostartState.Phase.ON:AutostartState.Phase.OFF;
-    if(action.accepted&&sourceReady()&&observation.confirms(target,action.started,SystemClock.elapsedRealtime()))
+    if(action.accepted&&sourceReady()&&(tecel==null||!tecel.cacheReads.blocksProof(selected,"remote_start",action.started,action.sentWall))&&observation.confirms(target,action.started,SystemClock.elapsedRealtime()))
      endAction(true,"Состояние изменилось",(target==AutostartState.Phase.ON?"Автозапуск активен":"Автозапуск выключен")+" · по показаниям Tecel");
     return; // once Tecel reports a session, engine evidence alone cannot confirm it
    }
@@ -137,6 +137,7 @@ final class CloudScreen {
   String entity=(!OnlineSettings.direct(p)||independentTecel())&&action.key.startsWith("autolaunch_")?confirmationEntity(action.key):action.entity;
   String evidence=action.key.startsWith("guard_")?"guard":entity.endsWith("_remote_start")?"remote_start":entity.endsWith("_engine_running")?"engine_running":"rpm";
   if(OnlineSettings.direct(p)&&!fieldFresh(evidence))return;
+  if(OnlineSettings.direct(p)&&tecel!=null&&tecel.cacheReads.blocksProof(selected,evidence,action.started,action.sentWall))return;
   if(starlineDirect()&&"remote_start".equals(evidence)){
    if(action.sentWall<=0||external==null||external.latest==null)return;
    long at=DirectCloudModel.measuredAt(external.latest,"starline",evidence,0);
@@ -241,7 +242,7 @@ final class CloudScreen {
   message=reason;clearAction();finishManual(false,reason);queue();
  }
  void rakOptionalInterrupted(){if(ready&&!OnlineSettings.direct(p)){rakOptionalRecovering=true;queue();}}
- void readStates(){if(!active||!ready||refreshRequest>=0)return;if(OnlineSettings.external(p)){if(manualRefresh&&external!=null)external.refresh();return;}if(OnlineSettings.direct(p)){if(manualRefresh&&tecel!=null)try{if(initialTecel!=null&&tecel.watchRequest<0)initialTecel.manualRefresh();tecel.refresh();refreshRequest=0;}catch(Exception e){finishManual(false,"Не удалось обновить Tecel");}return;}
+ void readStates(){if(!active||!ready||refreshRequest>=0)return;if(OnlineSettings.external(p)){if(manualRefresh&&external!=null)external.refresh();return;}if(OnlineSettings.direct(p)){if(manualRefresh&&tecel!=null)try{if(initialTecel!=null&&tecel.watchRequest<0)initialTecel.manualRefresh();if(tecel.refreshSnapshot(selected))refreshRequest=0;else finishManual(false,"Чтение недоступно · подписка остаётся активной");}catch(Exception e){finishManual(false,"Не удалось обновить Tecel");}return;}
   if(rakLive!=null)rakLive.refresh();}
 
 
@@ -308,7 +309,7 @@ final class CloudScreen {
   }
   if(tecel!=null){
    if(!ready||directStartupPending())return;
-   try{tecel.refresh();}catch(Exception e){disconnect("Переподключение Tecel");if(!blocked)connect();}
+   tecel.refreshSnapshot(selected);
    return;
   }
   if(external!=null){
@@ -522,7 +523,7 @@ final class CloudScreen {
   initialTecelRetry=()->{
    if(session!=gen||observation!=initialTecel||client!=tecel||!device.equals(selected)||!active||!a.resumed||blocked||!LegalScreen.accepted(p)||a.gate==null||a.gate.locked)return;
    boolean eligible=!manualRefresh&&pendingAction==null&&!WidgetCommand.busy(a)&&!WidgetCommand.appCommand.get()&&client.startupRefreshEligible(device);
-   if(observation.consumeRetry(SystemClock.elapsedRealtime(),eligible))try{client.refresh();}catch(Exception ignored){}
+   if(observation.consumeRetry(SystemClock.elapsedRealtime(),eligible))client.refreshSnapshot(device);
    queue();
   };
   initialTecelDeadline=()->{if(session==gen&&observation==initialTecel&&client==tecel)queue();};
@@ -546,9 +547,24 @@ final class CloudScreen {
     for(TecelRetainedStart state:tecelRetainedStarts.values())state.endGroup();
     for(TecelManualStart state:manualStartInterlocks.values())state.newWatch();
    }}
+   public void cacheRequested(String device){if(!current())return;
+    AutostartState.TecelObservation phase=tecelAutostart.get(device);if(phase!=null)phase.watchRenewed();
+    TecelRetainedStart retained=tecelRetainedStarts.get(device);if(retained!=null)retained.endGroup();
+    if(device.equals(selected))manualInterlocks(false).newWatch();
+   }
+   public void cacheUnavailable(String device){if(current()&&manualRefresh&&device.equals(selected))finishManual(false,"Кэш недоступен · подписка остаётся активной");}
    public void subscriptionConfirmed(){if(current())initialTecelAcknowledged(session);}
    public void event(String device,JSONObject patch){if(!current()||!devices.containsKey(device))return;try{
     JSONObject full=tecelRaw.get(device);if(full==null){full=new JSONObject();tecelRaw.put(device,full);}
+    long incoming=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));
+    long oldExchange=VehicleSafety.observedMillis(TecelModel.value(full,"last_device_exchange_time"));
+    if(tecel.cacheReads.requested(device)&&incoming>0&&oldExchange>incoming)return;
+    if(tecel.cacheReads.inWindow(device,SystemClock.elapsedRealtime()) && (incoming<=0||incoming==oldExchange)){
+     patch=TecelModel.changedCacheFields(full,patch);
+     if(patch.length()==0){if(device.equals(selected)&&manualRefresh)finishManual(true,null);return;}
+    }
+    for(String[] pair:new String[][]{{"guard","guard"},{"rpm","rpm"},{"engine_running","ignition_switch"},{"remote_start","autolaunch"}})
+     if(patch.has(pair[1]))tecel.cacheReads.field(device,pair[0],incoming,System.currentTimeMillis());
     String previousConnection=TecelModel.value(full,"connection_state");
     TecelModel.merge(full,patch);String stamp=tecelTimestamp();long now=SystemClock.elapsedRealtime();tecelSeen.put(device,now);
     if(initialTecel!=null&&initialTecelDevice.equals(device)&&patch.has("connection_state"))initialTecel.observe(TecelModel.value(full,"connection_state"));

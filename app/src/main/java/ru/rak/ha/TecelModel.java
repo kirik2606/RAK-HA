@@ -114,5 +114,20 @@ final class TecelModel {
   if(result instanceof JSONObject){JSONObject row=(JSONObject)result;Object inner=row.opt("error");return Boolean.FALSE.equals(row.opt("success"))||inner!=null&&inner!=JSONObject.NULL&&!String.valueOf(inner).isEmpty();}
   return false;
  }
+ static boolean sameCacheValue(Object a,Object b)throws JSONException{
+  if(a==b)return true;if(a==null||b==null||a==JSONObject.NULL||b==JSONObject.NULL)return false;
+  if(a instanceof Number&&b instanceof Number){try{return new java.math.BigDecimal(a.toString()).compareTo(new java.math.BigDecimal(b.toString()))==0;}catch(NumberFormatException e){return false;}}
+  if(a instanceof JSONObject&&b instanceof JSONObject){JSONObject x=(JSONObject)a,y=(JSONObject)b;if(x.length()!=y.length())return false;Iterator<String> keys=x.keys();while(keys.hasNext()){String k=keys.next();if(!y.has(k)||!sameCacheValue(x.get(k),y.get(k)))return false;}return true;}
+  if(a instanceof JSONArray&&b instanceof JSONArray){JSONArray x=(JSONArray)a,y=(JSONArray)b;if(x.length()!=y.length())return false;for(int j=0;j<x.length();j++)if(!sameCacheValue(x.get(j),y.get(j)))return false;return true;}
+  return a.equals(b);
+ }
+ // Preserve explicit nulls and nested partials; identical cached values have no new sample clock.
+ static JSONObject changedCacheFields(JSONObject before,JSONObject patch)throws JSONException{
+  JSONObject out=new JSONObject();Iterator<String> it=patch.keys();
+  while(it.hasNext()){String k=it.next();Object v=patch.get(k),old=before.opt(k);
+   if(MERGE_OBJECTS.contains(k)&&old instanceof JSONObject&&v instanceof JSONObject){JSONObject part=changedCacheFields((JSONObject)old,(JSONObject)v);if(part.length()>0)out.put(k,part);}
+   else if(!before.has(k)||!sameCacheValue(v,old))out.put(k,v);
+  }return out;
+ }
  static JSONObject merge(JSONObject into,JSONObject patch)throws JSONException{Iterator<String> keys=patch.keys();while(keys.hasNext()){String k=keys.next();Object v=patch.get(k);if(MERGE_OBJECTS.contains(k)&&v instanceof JSONObject&&into.optJSONObject(k)!=null){JSONObject target=into.optJSONObject(k),nested=(JSONObject)v;Iterator<String> child=nested.keys();while(child.hasNext()){String name=child.next();target.put(name,nested.get(name));}}else into.put(k,v);}return into;}
 }
