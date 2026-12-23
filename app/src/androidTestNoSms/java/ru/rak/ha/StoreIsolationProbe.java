@@ -282,7 +282,7 @@ public final class StoreIsolationProbe extends Instrumentation {
             });
             verifyManualTemplate(a);
             verifyWidget(a);
-            report.putString("result","PASS: store manifest identity, launcher, online onboarding, demo, unsupported routes and callbacks");
+            report.putString("result","PASS: store manifest identity, launcher, online onboarding, demo, unsupported routes, callbacks and guarded pinned SMS composer widget");
             ui(a::finish);
             finish(Activity.RESULT_OK,report);
         } catch(Throwable failure) {

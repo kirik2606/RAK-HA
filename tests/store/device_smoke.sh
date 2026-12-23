@@ -16,8 +16,8 @@ adb install -r app/build/outputs/apk/noSms/debug/*.apk
 adb shell pm path ru.rak.ha | grep -q '^package:'
 adb shell pm path ru.rak.ha.se | grep -q '^package:'
 # Disposable Android launcher-host permission for a real bound widget, not SMS access.
-adb shell cmd appwidget grantbind --package ru.rak.ha.se --user 0
-trap 'adb shell cmd appwidget revokebind --package ru.rak.ha.se --user 0 >/dev/null || true' EXIT
+adb shell appwidget grantbind --package ru.rak.ha.se --user 0
+trap 'adb shell appwidget revokebind --package ru.rak.ha.se --user 0 >/dev/null || true' EXIT
 adb shell am instrument -w ru.rak.ha.se.test/ru.rak.ha.StoreIsolationProbe | tee "$out/device.txt"
-grep -q 'PASS: store manifest identity' "$out/device.txt"
+grep -Eq 'PASS: store manifest identity, .*guarded pinned SMS composer widget' "$out/device.txt"
 grep -q 'INSTRUMENTATION_CODE: -1' "$out/device.txt"
