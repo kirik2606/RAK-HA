@@ -42,7 +42,7 @@ final class CloudScreen {
  private final HashMap<String,TecelManualStart> manualStartInterlocks=new HashMap<>();
  private Object renderedDirectHumanChoice;
  final HashMap<String,TecelRetainedStart> tecelRetainedStarts=new HashMap<>();
- LinkStatus.InitialObservation initialTecel;String initialTecelDevice="";Runnable initialTecelRetry,initialTecelDeadline;
+ LinkStatus.InitialObservation initialTecel;String initialTecelDevice="";Runnable initialTecelDeadline;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute; boolean routeMonitorRegistered; ConnectivityManager.NetworkCallback routeCallback;
  JSONObject rakAutostartFields=new JSONObject();final AutostartState.DisplayClock haAutostartClock=new AutostartState.DisplayClock();
  final AutostartState.MinuteClock observedMinuteClock=new AutostartState.MinuteClock();
@@ -246,7 +246,7 @@ final class CloudScreen {
   message=reason;clearAction();finishManual(false,reason);queue();
  }
  void rakOptionalInterrupted(){if(ready&&!OnlineSettings.direct(p)){rakOptionalRecovering=true;queue();}}
- void readStates(){if(!active||!ready||refreshRequest>=0)return;if(OnlineSettings.external(p)){if(manualRefresh&&external!=null)external.refresh();return;}if(OnlineSettings.direct(p)){if(manualRefresh&&tecel!=null)try{if(initialTecel!=null&&tecel.watchRequest<0)initialTecel.manualRefresh();if(tecel.refreshSnapshot(selected))refreshRequest=0;else finishManual(false,"Чтение недоступно · подписка остаётся активной");}catch(Exception e){finishManual(false,"Не удалось обновить Tecel");}return;}
+ void readStates(){if(!active||!ready||refreshRequest>=0)return;if(OnlineSettings.external(p)){if(manualRefresh&&external!=null)external.refresh();return;}if(OnlineSettings.direct(p)){if(manualRefresh&&tecel!=null)try{if(!tecel.watchConfirmed)return;if(tecel.refreshSnapshot(selected))refreshRequest=0;else finishManual(false,"Чтение недоступно · подписка остаётся активной");}catch(Exception e){finishManual(false,"Не удалось обновить Tecel");}return;}
   if(rakLive!=null)rakLive.refresh();}
 
 
@@ -520,27 +520,24 @@ final class CloudScreen {
   return at>0?java.time.Instant.ofEpochMilli(at).toString():java.time.Instant.EPOCH.toString();
  }
  void externalSnapshot(DirectCloudModel.Vehicle v){try{if(retired||!selected.equals(v.id))return;devices.clear();entities.clear();devices.put(v.id,obj("id",v.id,"name",v.name));HashMap<String,Long> fields=new HashMap<>();long now=SystemClock.elapsedRealtime();String stamp=tecelTimestamp();tecelSeen.put(v.id,now);tecelFields.put(v.id,fields);for(String[] m:TecelModel.SENSORS){if(!TecelModel.touched(v.state,m[1]))continue;tecelEntity("sensor",v.id,m[0]);tecelState("sensor",v.id,m[0],TecelModel.sensorValue(v.state,m[0],m[1]),starlineDirect()&&"fuel_level".equals(m[0])?"L":m[2],externalStamp(v,m[0]));fields.put(m[0],now);}for(String[] m:TecelModel.BINARY){if("engine_running".equals(m[0])||!TecelModel.touched(v.state,m[1]))continue;tecelEntity("binary_sensor",v.id,m[0]);tecelState("binary_sensor",v.id,m[0],TecelModel.binary(m[0],TecelModel.value(v.state,m[1])),"",externalStamp(v,m[0]));fields.put(m[0],now);}if(v.state.opt("remote_start") instanceof Boolean){tecelEntity("binary_sensor",v.id,"remote_start");tecelState("binary_sensor",v.id,"remote_start",v.state.optBoolean("remote_start")?"on":"off","",externalStamp(v,"remote_start"));fields.put("remote_start",now);}if(v.state.opt("engine_running") instanceof Boolean){tecelEntity("binary_sensor",v.id,"engine_running");tecelState("binary_sensor",v.id,"engine_running",v.state.optBoolean("engine_running")?"on":"off","",externalStamp(v,"engine_running"));fields.put("engine_running",now);}if(v.state.has("fuel_percent")){String fuel=starlineDirect()&&v.state.has("fuel_level")?"fuel_percent":"fuel_level";tecelEntity("sensor",v.id,fuel);tecelState("sensor",v.id,fuel,v.state.optString("fuel_percent"),"%",externalStamp(v,fuel));fields.put(fuel,now);}for(String key:v.commands){tecelEntity("button",v.id,key);tecelState("button",v.id,key,"unknown","",stamp);}states.keySet().retainAll(entities.keySet());ready=true;attempt=0;last=System.currentTimeMillis();message=OnlineSettings.label(OnlineSettings.source(p));syncDisplay();checkAction();finishManual(true,null);queue();}catch(Exception e){failed("Некорректные данные облака");}}
- void clearInitialTecel(){if(initialTecelRetry!=null)ui.removeCallbacks(initialTecelRetry);if(initialTecelDeadline!=null)ui.removeCallbacks(initialTecelDeadline);initialTecelRetry=null;initialTecelDeadline=null;initialTecel=null;initialTecelDevice="";}
+ void clearInitialTecel(){if(initialTecelDeadline!=null)ui.removeCallbacks(initialTecelDeadline);initialTecelDeadline=null;initialTecel=null;initialTecelDevice="";}
  boolean directStartupPending(){return initialTecel!=null&&active&&ready&&tecel!=null&&!blocked&&!initialTecelDevice.isEmpty()&&initialTecelDevice.equals(selected)&&initialTecel.pending(SystemClock.elapsedRealtime());}
  void initialTecelAcknowledged(int session){
   final LinkStatus.InitialObservation observation=initialTecel;final TecelClient client=tecel;final String device=initialTecelDevice;
-  if(observation==null||client==null||observation.acknowledgedAt>=0||device.isEmpty()||!device.equals(selected))return;
-  observation.acknowledge(SystemClock.elapsedRealtime());queue();
-  initialTecelRetry=()->{
-   if(session!=gen||observation!=initialTecel||client!=tecel||!device.equals(selected)||!active||!a.resumed||blocked||!LegalScreen.accepted(p)||a.gate==null||a.gate.locked)return;
-   boolean eligible=!manualRefresh&&pendingAction==null&&!WidgetCommand.busy(a)&&!WidgetCommand.appCommand.get()&&client.startupRefreshEligible(device);
-   if(observation.consumeRetry(SystemClock.elapsedRealtime(),eligible))client.refreshSnapshot(device);
-   queue();
-  };
+  if(observation==null||client==null||session!=gen||observation!=client.initialObservation||device.isEmpty()||!device.equals(selected)||!active||!a.resumed||blocked||!LegalScreen.accepted(p)||a.gate==null||a.gate.locked)return;
+  boolean eligible=pendingAction==null&&!WidgetCommand.appCommand.get()&&!WidgetCommand.busy(a);
+  client.initialSnapshot(device,eligible);
+  // A swipe begun while WatchDevice was outstanding joins the initial read.
+  if(manualRefresh)readStates();
+  queue();
   initialTecelDeadline=()->{if(session==gen&&observation==initialTecel&&client==tecel)queue();};
-  ui.postDelayed(initialTecelRetry,LinkStatus.InitialObservation.RETRY_DELAY_MS);
   ui.postDelayed(initialTecelDeadline,LinkStatus.InitialObservation.WINDOW_MS);
  }
  void connectTecel(){if(a.demo())return;
   String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){blocked=true;tecelRateLimited=TecelClient.rateLimited(a);message=restriction;ui.removeCallbacks(retry);finishManual(false,restriction);queue();return;}
   if(TecelClient.inUse()){ui.removeCallbacks(retry);ui.postDelayed(retry,1000);return;}
   if(!OnlineSettings.saved(p)){message="Настройте подключение Tecel";queue();return;}
-  clearInitialTecel();initialTecel=new LinkStatus.InitialObservation();
+  clearInitialTecel();
   final int session=++gen;ready=false;backupRoute=false;requests.clear();states.clear();entities.clear();devices.clear();tecelRaw.clear();tecelSeen.clear();tecelFields.clear();freshnessSignature="";last=0;message="Подключение к Tecel…";queue();
   final String profile=VehicleProfiles.token(p);
   tecel=new TecelClient(a,tecelAuth,new TecelClient.Listener(){
@@ -575,7 +572,6 @@ final class CloudScreen {
      if(patch.has(pair[1]))tecel.cacheReads.field(device,pair[0],incoming,System.currentTimeMillis());
     String previousConnection=TecelModel.value(full,"connection_state");
     TecelModel.merge(full,patch);String stamp=tecelTimestamp();long now=SystemClock.elapsedRealtime();tecelSeen.put(device,now);
-    if(initialTecel!=null&&initialTecelDevice.equals(device)&&patch.has("connection_state"))initialTecel.observe(TecelModel.value(full,"connection_state"));
     HashMap<String,Long> fields=tecelFields.get(device);if(fields==null){fields=new HashMap<>();tecelFields.put(device,fields);}
     if(patch.has("connection_state")&&!previousConnection.equals(TecelModel.value(full,"connection_state")))fields.put("@connection",now);
     for(String key:new String[]{"guard","rpm","connection"})VehicleSafety.observe(fields,key,patch.has(VehicleSafety.field(key)),now);
@@ -620,7 +616,7 @@ final class CloudScreen {
    public boolean postReadCurrent(String device){return current()&&device.equals(selected)&&a.resumed&&a.gate!=null&&!a.gate.locked;}
    public void completion(int request,boolean ok){if(!current()||pendingAction==null||pendingAction.session!=session||pendingAction.request!=request)return;if(SystemClock.elapsedRealtime()>=pendingAction.deadline){actionTimeout.run();return;}if(ok&&ExtraVehicleActions.known(pendingAction.key)){endAction(false,"Команда принята сервером","Выполнение автомобилем пока не подтверждено.");queue();return;}if(ok){pendingAction.accepted=true;checkAction();}else if(pendingAction.directManualSession)endAction(false,"Результат не подтверждён","Tecel не подтвердил команду. Проверьте автомобиль; не повторяйте вслепую.");else endAction(false,"Команда отклонена","Tecel вернул ошибку выполнения.");queue();}
    public void failure(String reason,boolean credentials){if(!current())return;if(credentials){blocked=true;tecelRateLimited=TecelClient.rateLimited(a);ui.removeCallbacks(retry);disconnect(reason);finishManual(false,reason);}else failed(reason);}
-  });tecel.start();
+  });initialTecel=tecel.initialObservation;tecel.start();
  }
  long fieldAt(String device,String key){HashMap<String,Long> fields=tecelFields.get(device);Long at=fields==null?null:fields.get(key);return at==null?0:at;}
  boolean fieldFresh(String key){

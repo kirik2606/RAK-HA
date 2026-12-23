@@ -765,8 +765,10 @@ assert 'Math.min(60000,5000L<<Math.min(attempt++,4))' in cloud_identity
 
 # Initial Tecel observation is selected-device/session scoped; only one bounded recovery.
 assert 'initialTecelAcknowledged(session)' in cloud and 'clearInitialTecel();closeHistory()' in cloud
-assert 'observation.consumeRetry(SystemClock.elapsedRealtime(),eligible)' in cloud
-assert 'client.startupRefreshEligible(device)' in cloud and 'directStartupPending()' in cloud
+assert 'client.initialSnapshot(device,eligible)' in cloud and 'initialTecelRetry' not in cloud
+assert 'initialObservation.acknowledge(postNow());listener.subscriptionConfirmed()' in tecel
+assert 'initialObservation.takeCacheRead(eligible&&listener.postReadCurrent(device))' in tecel
+assert 'directStartupPending()' in cloud and 'TecelModel.vehicleTelemetry(state)' in tecel
 assert 'listener.subscriptionConfirmed()' in tecel and 'watchRequest<0&&commands.isEmpty()&&!historyBusy()' in tecel
 
 assert 'HUB=BASE+"/prod/das/Control"' in tecel

@@ -862,7 +862,7 @@ jobs:
             adb install -r "$RUNNER_TEMP/rak-build/debug/app-debug-androidTest.apk"
             adb shell pm clear ru.rak.ha
             adb shell wm dismiss-keyguard
-            adb shell am instrument -w -e mode tecel_after_command ru.rak.ha.test/ru.rak.ha.RakApiProbe > "$RUNNER_TEMP/rak-post-command.txt"
+            adb shell am instrument -w -e isolated 1 -e mode tecel_after_command ru.rak.ha.test/ru.rak.ha.RakApiProbe > "$RUNNER_TEMP/rak-post-command.txt"
             cat "$RUNNER_TEMP/rak-post-command.txt"
             grep -F 'probe=PASS' "$RUNNER_TEMP/rak-post-command.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

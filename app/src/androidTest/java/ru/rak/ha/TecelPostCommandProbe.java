@@ -7,7 +7,8 @@ import java.util.function.*;
 final class TecelPostCommandProbe {
  static void check(boolean b,String why){if(!b)throw new AssertionError(why);}
  static final class Listener implements TecelClient.Listener {
-  String current="42";JSONObject last=new JSONObject();int ack;
+  String current="42";JSONObject last=new JSONObject();int ack;Wire watching;boolean eligible=true;
+  public void subscriptionConfirmed(){if(watching!=null)watching.initialSnapshot(current,eligible);}
   public void devices(JSONArray d){}public void failure(String s,boolean b){}
   public void event(String d,JSONObject p){if(current.equals(d))try{TecelModel.merge(last,p);}catch(Exception e){throw new AssertionError(e);}}
   public void completion(int id,boolean ok){if(ok)ack++;}
@@ -25,9 +26,11 @@ final class TecelPostCommandProbe {
   boolean hubConnected(){return !closed;}
   void postLater(Runnable r,long wait){scheduled=r;at=now+wait;}
   void invokeAsync(String cmd,JSONObject p,Consumer<JSONObject> ok,Consumer<Throwable> fail){
-   sent.add(cmd+":"+p.optLong("device_id"));reply=ok;
+   JSONArray ids=p.optJSONArray("device_ids");
+   sent.add(cmd+":"+(ids!=null?ids.optLong(0):p.optLong("device_id")));reply=ok;
   }
   boolean invokeCache(String d,long id,long at,Post p){sent.add("read:"+id);return true;}
+  void subscribe(TecelPostCommandProbe.Listener l)throws Exception{l.watching=this;watchConfirmed=false;refresh();}
   void tick(long n){now=n;Runnable r=scheduled;if(r!=null&&at<=now){scheduled=null;r.run();}}
   void ack(boolean ok)throws Exception{reply.accept(new JSONObject().put("success",ok));}
   void field(String d,String key,String value,int source)throws Exception{
@@ -35,9 +38,34 @@ final class TecelPostCommandProbe {
    if(source!=Integer.MIN_VALUE)p.put("last_device_exchange_time",java.time.Instant.ofEpochMilli(wall+source*1000L).toString());
    eventObject(new JSONObject().put("device_id",Long.parseLong(d)).put("device_state",p));}
  }
+ static void cold(Context c)throws Exception{
+  // Exercise the real WatchDevice acceptance callback with a synthetic wire.
+  Listener l=new Listener();Wire a=new Wire(c,l,"42",false);a.subscribe(l);
+  check(a.sent.equals(Arrays.asList("WatchDevice:42")),"read before Watch ACK");
+  a.field("43","rpm","850",0);a.field("42","connection_state","Connected",0);a.field("42","rpm","unknown",0);
+  a.ack(true);check(a.sent.equals(Arrays.asList("WatchDevice:42","read:42")),"connected-only/foreign/invalid must read at ACK");
+  check(a.refreshSnapshot("42")&&!a.initialSnapshot("42",true)&&a.sent.size()==2,"manual joins initial cache, no second automatic read");
+  a.tick(102000);a.field("42","accum_voltage","14.2",2);a.tick(103000);a.field("42","accum_voltage","11.0",1);
+  a.field("42","accum_voltage","10.0",Integer.MIN_VALUE);
+  check("14.2".equals(l.last.optString("accum_voltage")),"earlier startup cache rolled back newer voltage push");
+  a.field("42","engine_temp","33",Integer.MIN_VALUE);check("33".equals(l.last.optString("engine_temp")),"unrelated new field lost");
+  a.tick(106000);check(a.sent.size()==2,"unexpected delayed startup read");
+  check(a.cacheReads.complete("42",100000,false)&&!a.refreshSnapshot("42"),"failed startup not retried on swipe within cooldown");
+  a.close();
+  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.field("42","guard","SafeGuardOff",0);a.field("42","accum_voltage","13.9",0);a.ack(true);
+  check(a.sent.equals(Arrays.asList("WatchDevice:42")),"pre-ACK telemetry suppresses read");a.close();
+  l=new Listener();l.eligible=false;a=new Wire(c,l,"42",false);a.subscribe(l);a.ack(true);a.tick(106000);
+  check(a.sent.size()==1&&!a.initialSnapshot("42",true),"denied/busy never causes delayed traffic");a.close();
+  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.ack(false);check(a.sent.size()==1,"rejected Watch must not read");a.close();
+  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);l.current="43";a.ack(true);check(a.sent.size()==1,"retired target cannot issue read for another vehicle");a.close();
+  l=new Listener();l.current="43";a=new Wire(c,l,"43",false);a.subscribe(l);a.ack(true);check(a.sent.equals(Arrays.asList("WatchDevice:43","read:43")),"new selected car has its own cooldown");a.close();
+  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.ack(true);a.tick(101000);a.command("42","guard_on");a.ack(true);a.tick(106000);a.tick(110000);a.tick(116000);a.tick(120000);a.tick(126000);
+  check(a.sent.equals(Arrays.asList("WatchDevice:42","read:42","GuardOn:42","read:42","read:42")),"cold read respects command floor at +10/+20, single actuator");a.close();
+ }
  static void run(Context c)throws Exception{
   android.content.SharedPreferences prefs=SecureStorage.prefs(c);
   prefs.edit().putString("online_source","tecel").putString("cloud_device","42").putString("tecel_cipher","fixture").putString("tecel_iv","fixture").putInt("legal_revision",LegalScreen.REVISION).commit();
+  cold(c);
   Listener l=new Listener();Wire w=new Wire(c,l,"42",false);
   w.field("42","guard","SafeGuardOff",-1);int request=w.command("42","guard_on");w.ack(true);
   w.tick(104999);check(w.sent.size()==1,"too early");w.tick(105000);w.tick(107000);w.field("42","guard","SafeGuardOn",7);
