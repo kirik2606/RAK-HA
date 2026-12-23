@@ -31,12 +31,16 @@ final class WidgetTransport implements AutoCloseable {
     }
     Snapshot get(long timeout)throws Exception {
         if(timeout<=0||closed)throw new IllegalArgumentException();
-        try(RakApiSession session=access.connect(read)){
-            active=session;if(closed)throw new java.io.IOException("Read cancelled");
-            JSONObject capabilities=session.capabilities();
-            if(!RakApiVehicle.available(capabilities,"vehicle_data_available"))throw new java.io.IOException("No read permission");
-            return new Snapshot(RakApiVehicle.fields(session.state()),capabilities);
-        }finally{active=null;}
+        try(WidgetReadDeadline budget=new WidgetReadDeadline(timeout,android.os.SystemClock::elapsedRealtime,this::close)){
+            try(RakApiSession session=access.connectReadOnly(read)){
+                active=session;if(closed)throw new java.io.IOException("Read cancelled");
+                JSONObject capabilities=session.capabilities();
+                if(!RakApiVehicle.available(capabilities,"vehicle_data_available"))throw new java.io.IOException("No read permission");
+                JSONObject fields=RakApiVehicle.fields(session.state());
+                if(closed||!read.current()||!current())throw new java.io.IOException("Read cancelled");
+                budget.accept();return new Snapshot(fields,capabilities);
+            }catch(Exception e){throw budget.failure(e);}
+        }finally{active=null;read.end();}
     }
     @Override public void close(){closed=true;reads.cancel("widget");RakApiSession s=active;if(s!=null)s.close();}
     void publish(Snapshot s){

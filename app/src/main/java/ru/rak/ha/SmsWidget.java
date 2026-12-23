@@ -53,10 +53,15 @@ public final class SmsWidget extends AppWidgetProvider {
   v.setInt(R.id.widget_button_root,"setBackgroundResource",palette.light?R.drawable.widget_panel_light:palette.amoled?R.drawable.widget_panel_amoled:R.drawable.widget_panel);
   v.setViewVisibility(R.id.widget_refresh_overlay,android.view.View.GONE);v.setViewVisibility(R.id.widget_button_loading,android.view.View.GONE);v.setViewVisibility(R.id.widget_button_icon,android.view.View.VISIBLE);v.setImageViewResource(R.id.widget_button_icon,entry==null?R.drawable.ic_nav_sms:MainActivity.ICONS[entry.icon]);v.setInt(R.id.widget_button_icon,"setColorFilter",ok?palette.accent:palette.muted);
   String label=!bindingAllowed?"Выберите авто":entry==null?"Выбрать SMS":entry.shortLabel;if(layout!=R.layout.widget_button_icon){v.setTextViewText(R.id.widget_button,label+" · "+WidgetBinding.label(SecureStorage.prefs(c),id));v.setTextColor(R.id.widget_button,ok?palette.text:palette.muted);}
-  v.setContentDescription(R.id.widget_button_root,label+" · "+WidgetBinding.label(SecureStorage.prefs(c),id)+" · SMS"+(ok?"":" · недоступно"));
-  Intent intent=new Intent(c,WidgetActionActivity.class).setAction("ru.rak.ha.SMS_WIDGET").setData(android.net.Uri.parse("rak-sms-widget://"+id+"/"+VehicleProfiles.token(c))).putExtra(EXTRA,id).putExtra("vehicle_profile",VehicleProfiles.token(c)).putExtra("sms_profile_id",cfg==null?"":cfg.id).putExtra("sms_model",cfg==null?"":cfg.model).putExtra("sms_code",entry==null?"":entry.code).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS|Intent.FLAG_ACTIVITY_NO_ANIMATION);
+  v.setContentDescription(R.id.widget_button_root,label+" · "+WidgetBinding.label(SecureStorage.prefs(c),id)+(VariantFeatures.COMPOSER?" · открыть SMS-приложение":" · SMS")+(ok?"":" · недоступно"));
   if(!ok){v.setOnClickPendingIntent(R.id.widget_button_root,VehicleWidgets.openVehicle(c,id));m.updateAppWidget(id,v);return;}
-  v.setOnClickPendingIntent(R.id.widget_button_root,PendingIntent.getActivity(c,id,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));m.updateAppWidget(id,v);
+  v.setOnClickPendingIntent(R.id.widget_button_root,actionPendingIntent(c,id,cfg,entry));m.updateAppWidget(id,v);
+ }
+ static Intent actionIntent(Context c,int id,SmsProfile.Config cfg,SmsProtocol.Command entry){
+  return new Intent(c,WidgetActionActivity.class).setAction(VariantFeatures.SMS_WIDGET).setData(android.net.Uri.parse("rak-sms-widget://"+id+"/"+VehicleProfiles.token(c))).putExtra(EXTRA,id).putExtra("vehicle_profile",VehicleProfiles.token(c)).putExtra("sms_profile_id",cfg.id).putExtra("sms_model",cfg.model).putExtra("sms_code",entry.code).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS|Intent.FLAG_ACTIVITY_NO_ANIMATION);
+ }
+ static PendingIntent actionPendingIntent(Context c,int id,SmsProfile.Config cfg,SmsProtocol.Command entry){
+  return PendingIntent.getActivity(c,id,actionIntent(c,id,cfg,entry),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
  }
  @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)draw(c,m,id);}
  @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){draw(c,m,id);}

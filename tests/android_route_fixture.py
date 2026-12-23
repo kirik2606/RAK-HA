@@ -131,7 +131,8 @@ async def main():
     for port, handler, code in [(18443, Proxy, None), (18444, Status, 503),
                                 (18445, Status, 400), (18446, Status, 403),
                                 (18447, Status, 429), (18448, Status, 409),
-                                (18449, Status, 413)]:
+                                (18449, Status, 413), (18450, Status, 502),
+                                (18451, Status, 504), (18452, Status, 401)]:
         server = ThreadingHTTPServer(("127.0.0.1", port), handler)
         server.code = code
         server.folder = folder

@@ -37,7 +37,7 @@ final class ConnectionHelp {
         b.setOnClickListener(v -> OnlineSettings.openPolicy(a, url));
     }
     static void show(MainActivity a, String source) {
-        if (a.gate == null || a.gate.locked) return;
+        if (a.gate == null || a.gate.locked || !(VariantFeatures.SMS||VariantFeatures.COMPOSER) && "sms".equals(source)) return;
         LinearLayout body = a.vertical();
         String[] steps;
         switch (source) {
@@ -84,8 +84,8 @@ final class ConnectionHelp {
                     "По инструкции сигнализации определите точного производителя и модель.",
                     "Укажите номер SIM-карты сигнализации, а не номер своего телефона.",
                     "Введите GSM-код или пароль доступа, если он необходим для вашей модели и номера отправителя.",
-                    "Сохраните настройки и разрешите отправку SMS в Android. Для просмотра ответов отдельно разрешите чтение SMS.",
-                    "Если в телефоне две SIM, выберите SIM для отправки в Android. SMS оплачиваются по тарифу оператора."
+                    VariantFeatures.COMPOSER?"Сохраните настройки, выберите команду и откройте системное SMS-приложение. Проверьте получателя и текст, затем самостоятельно нажмите «Отправить».":"Сохраните настройки и разрешите отправку SMS в Android. Для просмотра ответов отдельно разрешите чтение SMS.",
+                    VariantFeatures.COMPOSER?"Если в телефоне две SIM, выберите нужную в системном SMS-приложении. Ответы видны только в этом приложении; RAK их не читает. SMS оплачиваются по тарифу оператора.":"Если в телефоне две SIM, выберите SIM для отправки в Android. SMS оплачиваются по тарифу оператора."
                 };
                 break;
             default:
@@ -109,7 +109,7 @@ final class ConnectionHelp {
     }
     static void index(MainActivity a) {
         LinearLayout body = a.vertical();
-        for (String source : new String[]{"ha", "tecel", "pandora", "starline", "zont", "sms"}) {
+        for (String source : VehicleProfiles.SETUP_SOURCES) {
             Button b = a.button(title(source), false);
             body.addView(b);
             b.setOnClickListener(v -> show(a, source));

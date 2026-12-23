@@ -18,7 +18,8 @@ final class RakDiagnosticChecks {
         RakConnectionLog.clear(c);
         KeyPairGenerator gen=KeyPairGenerator.getInstance("EC");gen.initialize(new ECGenParameterSpec("secp256r1"));
         String key=RakApiWire.b64(gen.generateKeyPair().getPublic().getEncoded()),id=UUID.randomUUID().toString();
-        for(int code:new int[]{400,403,429,503,409,413})http(c,key,id,code);
+        for(int code:new int[]{400,401,403,429,502,503,504,409,413})http(c,key,id,code);
+        require(RakDashboard.blocksAutomaticReconnect(new RakApiTransport.Refused(true)));
         tls(c,key,id,true);
         tls(c,key,id,false);
         int unused;
@@ -28,7 +29,7 @@ final class RakDiagnosticChecks {
         ByteArrayOutputStream out=new ByteArrayOutputStream();RakConnectionLog.write(c,out);
         String raw=out.toString("UTF-8");
         JSONArray events=new JSONObject(raw).getJSONArray("events");
-        for(int status:new int[]{400,403,429,503,409,413}){boolean found=false;for(int n=0;n<events.length();n++)if(events.getJSONObject(n).optInt("http_status")==status)found=true;require(found);}
+        for(int status:new int[]{400,401,403,429,502,503,504,409,413}){boolean found=false;for(int n=0;n<events.length();n++)if(events.getJSONObject(n).optInt("http_status")==status)found=true;require(found);}
         require(!raw.contains(id)&&!raw.contains(key)&&!raw.contains("127.0.0.1")&&!raw.contains("synthetic-secret"));
         RakConnectionLog.Trace trace=new RakConnectionLog.Trace(c,false);
         trace.begin(RakConnectionLog.Stage.DNS);
@@ -146,12 +147,12 @@ final class RakDiagnosticChecks {
         }
     }
     static void http(Context c,String key,String id,int status)throws Exception {
-        int port=status==503?18444:status==400?18445:status==403?18446:status==429?18447:status==409?18448:18449;
+        int port=status==503?18444:status==400?18445:status==403?18446:status==429?18447:status==409?18448:status==413?18449:status==502?18450:status==504?18451:18452;
         try(RakApiTransport ignored=RakApiTransport.open(c,"https://10.0.2.2:"+port,true,id,key)){throw new AssertionError();}
         catch(RakApiTransport.ConnectFailure e){
             RakConnectionLog.Diagnostic diag=RakConnectionLog.diagnostic(e);
             require(e.kind==RakApiTransport.Failure.ENDPOINT&&diag!=null&&diag.stage==RakConnectionLog.Stage.SESSION&&diag.http==status);
-            require(RakDashboard.blocksAutomaticReconnect(e)==(status!=503));
+            require(RakDashboard.blocksAutomaticReconnect(e)==(status!=502&&status!=503&&status!=504));
         }
     }
 

@@ -9,10 +9,13 @@ import java.util.function.BooleanSupplier;
 
 /** One foreground-confirmed command to an explicit profile. No command is queued in WorkManager. */
 final class ProfileWidgetCommand {
- private static final String BARRIER="profile_widget_command_until";
+ private static final String BARRIER="profile_widget_command_until",BARRIER_ELAPSED="profile_widget_ha_elapsed_deadline";
  private ProfileWidgetCommand(){}
  static boolean supported(ProfileWidgetRead.Route route){return route!=null&&OnlineSettings.validSource(route.source);}
- static boolean busy(Context c){return SecureStorage.prefs(c).getLong(BARRIER,0)>System.currentTimeMillis();}
+ static boolean busy(Context c){SharedPreferences prefs=SecureStorage.prefs(c);
+  if(prefs.contains(BARRIER_ELAPSED))return HaWidgetPollWindow.pendingReservation(prefs.getLong(BARRIER_ELAPSED,0),SystemClock.elapsedRealtime());
+  return prefs.getLong(BARRIER,0)>System.currentTimeMillis();
+ }
  static boolean bound(Context c,int id,ProfileWidgetRead.Route r){
   return supported(r)&&r.current(c)&&WidgetBinding.owns(c,id)&&r.id.equals(WidgetBinding.target(SecureStorage.prefs(c),id))&&!r.id.equals(VehicleProfiles.active(SecureStorage.prefs(c)));
  }
@@ -23,8 +26,8 @@ final class ProfileWidgetCommand {
   BooleanSupplier valid=()->foreground.getAsBoolean()&&bound(c,id,route)&&!SecureStorage.deviceLocked(c)&&verifier.equals(settings.getString("app_pin_mac",""))&&!WidgetCommand.appCommand.get()&&SystemClock.elapsedRealtime()<expires&&ticket.equals(cache.getString("command_ticket",""))&&settings.getLong(BARRIER,0)==until;
   synchronized(WidgetCommand.lock){
    if(index<0||!foreground.getAsBoolean()||!bound(c,id,route)||!verifier.equals(settings.getString("app_pin_mac",""))||SecureStorage.deviceLocked(c)||WidgetCommand.busy(c)||WidgetCommand.appCommand.get()||WidgetRead.running.get()||ProfileWidgetRead.activeReads.get()>0||reading(c,route)||!route.identity.equals(cache.getString("identity",""))){WidgetCommand.ui.post(done);return;}
-   if(!settings.edit().putLong(BARRIER,until).commit()){WidgetCommand.ui.post(done);return;}
-   if(!cache.edit().putString("command_identity",route.identity).putString("command_ticket",ticket).putLong("command_until",until).putString("command_action",action).remove("command_result").remove("result_until").commit()){settings.edit().remove(BARRIER).commit();WidgetCommand.ui.post(done);return;}
+   if(!settings.edit().remove(BARRIER_ELAPSED).putLong(BARRIER,until).commit()){WidgetCommand.ui.post(done);return;}
+   if(!cache.edit().remove(WidgetCommand.HA_PENDING_ELAPSED).putString("command_identity",route.identity).putString("command_ticket",ticket).putLong("command_until",until).putString("command_action",action).remove("command_result").remove("result_until").commit()){settings.edit().remove(BARRIER).commit();WidgetCommand.ui.post(done);return;}
    WidgetCommand.sending.set(true);
   }
   VehicleWidgets.refresh(c);
@@ -37,9 +40,9 @@ final class ProfileWidgetCommand {
      RakApiIdentity.Profile pairing=RakApiIdentity.Profile.parse(new JSONObject(route.credentials(c)));
      if(!route.device.equals(RakApiVehicle.device(pairing)))throw new IllegalStateException();
      try(RakApiSession session=RakApiSession.connect(c,pairing)){
-      JSONObject caps=session.capabilities();String verb=RakApiVehicle.action(key);
-      if(!RakApiVehicle.available(caps,"vehicle_data_available")){ProfileWidgetRead.invalidateTelemetry(c,route);message="Доступ к данным отозван";return;}if(!RakApiVehicle.permittedCommand(caps,verb)){ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(RakApiVehicle.fields(session.state()),caps));message="Команда недоступна";return;}
-      JSONObject fields=RakApiVehicle.fields(session.state());ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(fields,caps));
+      JSONObject caps=readHa(c,route,session,true);String verb=RakApiVehicle.action(key);
+      if(!RakApiVehicle.available(caps,"vehicle_data_available")||!RakApiVehicle.permitted(caps,"vehicle.read")){ProfileWidgetRead.invalidateTelemetry(c,route);message="Доступ к данным отозван";return;}if(!RakApiVehicle.permittedCommand(caps,verb)){ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(RakApiVehicle.fields(readHa(c,route,session,false)),caps));message="Команда недоступна";return;}
+      JSONObject fields=RakApiVehicle.fields(readHa(c,route,session,false));ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(fields,caps));
       if(index>=2&&RakApiVehicle.autostartAction(fields,caps,System.currentTimeMillis())!=index){message="Нет подтверждённого состояния автозапуска";return;}
       String field=index<2?"guard":RakApiVehicle.engineField(caps,fields),value=RakApiVehicle.commandValue(field,fields.optJSONObject(field));
       boolean explicit=RakApiVehicle.explicitManualAction(caps,verb);
@@ -48,15 +51,19 @@ final class ProfileWidgetCommand {
       if(!valid.getAsBoolean()||!Boolean.TRUE.equals(session.commandCheck(verb).opt("available"))){message="Команда отменена или недоступна";return;}
       RakApiSession.Offer offer=session.prepareConfirmedCommand(verb,true);
       if(!valid.getAsBoolean())return;
-      attempted=true;
-       long attemptedWall=System.currentTimeMillis();JSONObject response=session.executeConfirmedCommand(offer,true);String status=response.optString("status");
-       if("unknown".equals(status)&&response.has("attempt_id")&&valid.getAsBoolean()){try{status=session.commandStatus(verb,response.getString("attempt_id")).optString("status");}catch(Exception ignored){}}
+      try(WidgetCommand.HaAttempt attempt=new WidgetCommand.HaAttempt(session)){
+       if(!settings.edit().putLong(BARRIER_ELAPSED,attempt.reservationDeadline).commit()
+          ||!cache.edit().putLong("command_until",attempt.wallDeadline).putLong(WidgetCommand.HA_PENDING_ELAPSED,attempt.reservationDeadline).commit())return;
+       if(!valid.getAsBoolean())return;
+       attempted=true;attempt.start();JSONObject response=session.executeConfirmedCommand(offer,true);String status=response.optString("status");
+       if("unknown".equals(status)&&response.has("attempt_id")&&attempt.open()&&valid.getAsBoolean()){try{status=session.commandStatus(verb,response.getString("attempt_id")).optString("status");}catch(Exception ignored){}}
        if("blocked".equals(status)){message="Команда отклонена";return;}
        message="Выполнение не подтверждено";
-       confirmed=WidgetCommand.observeHa(session,key,field,fields,caps,attemptedWall,
+       confirmed=WidgetCommand.observeHa(session,key,field,fields,caps,attempt.wall,attempt.deadline,
          ()->foreground.getAsBoolean()&&bound(c,id,route)&&!SecureStorage.deviceLocked(c)&&LegalScreen.accepted(settings)&&verifier.equals(settings.getString("app_pin_mac",""))&&ticket.equals(cache.getString("command_ticket",""))&&settings.getLong(BARRIER,0)==until,
          after->ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(after,caps)));
        if(confirmed)message=RakCommandObservation.label(key,field)+" · по данным HA";
+      }
      }
     }else if("tecel".equals(route.source)){
      ProfileTecelCommand.Outcome result=ProfileTecelCommand.run(c,route,index,valid);message=result.message;confirmed=result.confirmed;
@@ -80,15 +87,15 @@ final class ProfileWidgetCommand {
       }
      }
     }
-   }catch(Exception e){message=attempted?"Результат неизвестен · не повторяйте команду":"Команда не отправлена · проверьте подключение";}
+   }catch(Exception e){if(!"ha".equals(route.source)&&ProfileWidgetRead.accessLost(e))ProfileWidgetRead.invalidateTelemetry(c,route);message=attempted?"Результат неизвестен · не повторяйте команду":"Команда не отправлена · проверьте подключение";}
    finally{
     String outcome=message;boolean success=confirmed;
     WidgetCommand.ui.post(()->{
      synchronized(WidgetCommand.lock){
-      if(settings.getLong(BARRIER,0)==until){settings.edit().remove(BARRIER).commit();WidgetCommand.sending.set(false);}
+      if(settings.getLong(BARRIER,0)==until){settings.edit().remove(BARRIER).remove(BARRIER_ELAPSED).commit();WidgetCommand.sending.set(false);}
       if(route.current(c)&&ticket.equals(cache.getString("command_ticket",""))){
        long end=System.currentTimeMillis()+5000;
-       cache.edit().remove("command_until").remove("command_action").putString("command_result",outcome).putString("result_action",action).putBoolean("result_success",success).putLong("result_until",end).apply();
+       cache.edit().remove("command_until").remove(WidgetCommand.HA_PENDING_ELAPSED).remove("command_action").putString("command_result",outcome).putString("result_action",action).putBoolean("result_success",success).putLong("result_until",end).apply();
        WidgetCommand.ui.postDelayed(()->{if(cache.getLong("result_until",0)==end){cache.edit().remove("command_result").remove("result_until").apply();VehicleWidgets.refresh(c);}},5000);
       }
      }
@@ -97,8 +104,12 @@ final class ProfileWidgetCommand {
    }
   },"profile-widget-command").start();
  }
+ static JSONObject readHa(Context c,ProfileWidgetRead.Route route,RakApiSession session,boolean caps)throws Exception{
+  try{return caps?session.capabilities():session.state();}
+  catch(Exception e){if(ProfileWidgetRead.accessLost(e))ProfileWidgetRead.invalidateTelemetry(c,route);throw e;}
+ }
  static DirectCloudModel.Vehicle selected(DirectCloudApi api,ProfileWidgetRead.Route route)throws Exception{
-  for(DirectCloudModel.Vehicle v:api.read())if(route.device.equals(v.id))return v;
-  throw new IllegalStateException("Vehicle not found");
+  for(DirectCloudModel.Vehicle v:api.read(route.device,false))if(route.device.equals(v.id))return v;
+  throw new ProfileWidgetRead.VehicleRemoved();
  }
 }

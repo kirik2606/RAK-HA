@@ -377,6 +377,7 @@ final class RakApiVehicle {
     static String observed(JSONObject field) {
         return timestamp(field,"ha_observed_at");
     }
+    static String sourcePacket(JSONObject field){return field==null||!field.has("source_packet_at")?"":field.opt("source_packet_at") instanceof String&&!field.optString("source_packet_at").isEmpty()?field.optString("source_packet_at"):"invalid";}
     static String measured(JSONObject field){return timestamp(field,"vehicle_measured_at");}
     private static String timestamp(JSONObject field,String key){
         Object t = field == null ? null : field.opt(key);
@@ -398,6 +399,7 @@ final class RakApiVehicle {
                 .put("last_updated", observed(field)).put("last_changed", observed(field))
                 .put("attributes",new JSONObject().put("unit_of_measurement",unit(field)))
                 .put("quality", field == null ? "unknown" : field.optString("quality","unknown"))
+                .put("source_packet_at", field==null||!field.has("source_packet_at")?null:field.opt("source_packet_at"))
                 .put("vehicle_measured_at", measured(field).isEmpty()?JSONObject.NULL:measured(field));
     }
     static boolean extraAction(String key){return ExtraVehicleActions.known(key);}
@@ -471,6 +473,11 @@ final class RakApiVehicle {
             return p;
         }
         RakApiSession connect() throws Exception {return connect(null);}
+        RakApiSession connectReadOnly(VehicleReadScope.Read read) throws Exception {
+            RakApiSession s=RakApiSession.connectReadOnly(context,profile(),read);
+            if (!current()) { s.close(); throw new IOException("RAK HA profile changed"); }
+            return s;
+        }
         RakApiSession connect(VehicleReadScope.Read read) throws Exception {
             RakApiSession s=RakApiSession.connect(context,profile(),read);
             if (!current()) { s.close(); throw new IOException("RAK HA profile changed"); }

@@ -132,7 +132,12 @@ final class ExternalCloudSession implements AutoCloseable {
   schedule("pandora".equals(provider)&&streamReady?300000:"zont".equals(provider)||"starline".equals(provider)?300000:120000);}
  void command(String id,String key){if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}busy=true;c.ui.removeCallbacks(poll);c.ui.removeCallbacks(commandPoll);commandReadUntil=0;
   CloudScreen.PendingAction pending=c.pendingAction;
-  new Thread(()->{boolean executed=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;if(pending!=null){pending.sentWall=System.currentTimeMillis();if("starline".equals(provider)&&latest!=null)pending.starlineBefore=DirectCloudModel.measuredAt(latest,provider,"remote_start",0);}executed=api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
+  new Thread(()->{boolean executed=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;if(pending!=null){
+    String field=key.startsWith("guard_")?"guard":pending.entity.endsWith("_remote_start")?"remote_start":
+      pending.entity.endsWith("_engine_running")?"engine_running":"rpm";
+    if(latest!=null&&id.equals(latest.id))pending.externalBefore=DirectCloudModel.externalProofAt(latest,provider,field);
+    pending.sentWall=System.currentTimeMillis();
+   }executed=api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
    final boolean confirmed=executed&&"starline".equals(provider)&&!key.startsWith("autolaunch_");
    c.ui.post(()->{busy=false;if(!current())return;
     if(confirmed&&pending!=null&&c.pendingAction==pending)c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");

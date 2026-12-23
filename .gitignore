@@ -22,3 +22,5 @@ signing.properties
 # Generated distribution identity; never commit actual values
 app/src/release/assets/rak_provider_config.json
 app/src/debug/assets/rak_provider_config.json
+# Generated only by the disposable HTTPS emulator fixture.
+app/src/fullFixture/

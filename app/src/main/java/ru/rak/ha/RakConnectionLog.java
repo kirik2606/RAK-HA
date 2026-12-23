@@ -101,7 +101,7 @@ final class RakConnectionLog {
         final Stage stage;final int http;final ErrorClass error;
         Diagnostic(Stage stage,int http,ErrorClass error){super("RAK diagnostic",null,false,false);this.stage=stage;this.http=http;this.error=error;}
         String explanation(){
-            if(http>=400)return "HTTPS: HTTP "+http+(http==400?" · некорректный запрос":http==403?" · доступ или сессия запрещены":http==404?" · API v2 недоступен":http==409?" · сессия занята":http==429?" · превышен лимит подключений":http==503?" · сервер недоступен":" · HTTP-отказ");
+            if(http>=400)return "HTTPS: HTTP "+http+(http==400?" · некорректный запрос":http==403?" · доступ или сессия запрещены":http==404?" · API v2 недоступен":http==409?" · сессия занята":http==429?" · превышен лимит подключений":ReadRecovery.temporaryHttp(http)?" · сервер недоступен":" · HTTP-отказ");
             String label;
             switch(stage){
                 case ADDRESS_REQUIRED:label="Укажите новый HTTPS-адрес Integration 2.0.0 или обновите адрес через QR v2";break;

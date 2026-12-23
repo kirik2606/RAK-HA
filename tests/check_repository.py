@@ -5,6 +5,7 @@ import re
 root = Path(__file__).resolve().parents[1]
 app = root / "app"
 java = app / "src/main/java/ru/rak/ha"
+full_java = app / "src/full/java/ru/rak/ha"
 assets = app / "src/main/assets"
 for name in ("DISCLAIMER.md", "PRIVACY.md", "SECURITY.md"):
     assert (root / name).read_bytes() == (assets / name).read_bytes(), name
@@ -20,21 +21,22 @@ is_telemetry_stable = version == "5.4.5"
 is_ui_ux_stable = version == "5.4.13"
 is_retained_tecel_stable = version == "5.4.14"
 is_inline_refresh_stable = version == "5.4.16"
-is_silent_deferred_stable = version == "5.4.21"
+is_field_consistency_stable = version == "5.4.22"
+is_silent_deferred_stable = version == "5.4.21" or is_field_consistency_stable
 is_post_command_stable = version == "5.4.20" or is_silent_deferred_stable
-is_cache_read_stable = version in {"5.4.19","5.4.20","5.4.21"}
-is_zont_gps_stable = version in {"5.4.18","5.4.19","5.4.20","5.4.21"}
-is_tecel_timer_stable = version in {"5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
-is_manual_tecel_stable = version in {"5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
+is_cache_read_stable = version in {"5.4.19","5.4.20","5.4.21","5.4.22"}
+is_zont_gps_stable = version in {"5.4.18","5.4.19","5.4.20","5.4.21","5.4.22"}
+is_tecel_timer_stable = version in {"5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22"}
+is_manual_tecel_stable = version in {"5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22"}
 is_nonpublishing_full = is_ui_ux_stable or is_retained_tecel_stable or is_manual_tecel_stable
 is_telemetry_ux_stable = version == "5.4.12"
-is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
+is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22"}
 is_tecel_recovery_stable = version == "5.4.10"
 is_ha_vehicle_link_stable = version == "5.4.9"
-is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
-is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
-is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21"}
-autostart_workflow_name = ("ha-deferred-verify-v5421.yml" if is_silent_deferred_stable else "tecel-command-verify-v5420.yml" if is_post_command_stable else "tecel-cache-verify-v5419.yml" if is_cache_read_stable else "zont-gps-verify-v5418.yml" if is_zont_gps_stable else "tecel-timer-verify-v5417.yml" if is_tecel_timer_stable else
+is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22"}
+is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22"}
+is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22"}
+autostart_workflow_name = ("data-consistency-verify-v5422.yml" if is_field_consistency_stable else "ha-deferred-verify-v5421.yml" if is_silent_deferred_stable else "tecel-command-verify-v5420.yml" if is_post_command_stable else "tecel-cache-verify-v5419.yml" if is_cache_read_stable else "zont-gps-verify-v5418.yml" if is_zont_gps_stable else "tecel-timer-verify-v5417.yml" if is_tecel_timer_stable else
                           "ha-inline-verify-v5416.yml" if is_inline_refresh_stable else
                           "tecel-manual-start-verify-v5415.yml" if is_manual_tecel_stable else
                           "tecel-retained-stable-v5414.yml" if is_retained_tecel_stable else
@@ -57,7 +59,7 @@ if is_telemetry_review:
 assert "v5.4.4 " in workflow and "RAK-HA-v5.4.4.apk" in workflow
 assert "v" + version + " " in workflow
 if is_nonpublishing_full:
-    code = "161" if is_silent_deferred_stable else "160" if is_post_command_stable else "159" if is_cache_read_stable else "158" if is_zont_gps_stable else "157" if is_tecel_timer_stable else "156" if is_inline_refresh_stable else "155" if is_manual_tecel_stable else "154" if is_retained_tecel_stable else "153"
+    code = "162" if is_field_consistency_stable else "161" if is_silent_deferred_stable else "160" if is_post_command_stable else "159" if is_cache_read_stable else "158" if is_zont_gps_stable else "157" if is_tecel_timer_stable else "156" if is_inline_refresh_stable else "155" if is_manual_tecel_stable else "154" if is_retained_tecel_stable else "153"
     assert "candidate.apk" in autostart_stable_workflow and f"versionCode='{code}' versionName='{version}'" in autostart_stable_workflow
 else:
     assert "RAK-HA-v" + version + ".apk" in workflow
@@ -84,7 +86,9 @@ assert "grant.foreground.getAsBoolean()" in (java / "WidgetExternal.java").read_
 assert "SecureStorage.Kind.EXTERNAL" in (java / "ExternalSettings.java").read_text()
 assert "confirmTecel(a,()->tecel(a))" in online
 assert "https://tecel.ru/terms.html" in online and "https://tecel.ru/privacy.html" in online
-assert 'SmsAddress.selection(aliases.length),aliases,"date DESC"' in (java / "MainActivity.java").read_text()
+full_platform=(full_java / "SmsPlatform.java").read_text()
+assert 'SmsAddress.selection(aliases.length),aliases,"date DESC"' in full_platform
+assert 'SmsPlatform.inbox(this,aliases)' in (java / "MainActivity.java").read_text()
 assert "VehicleSafety.observe" in (java / "CloudScreen.java").read_text()
 assert "VehicleSafety.observe" in (java / "WidgetTecel.java").read_text()
 assert "VehicleSafety.guard(value)" in (java / "TecelModel.java").read_text()
@@ -170,7 +174,7 @@ for protected_method in ("showConfirmation", "showPin"):
 assert "void showChoice()" not in auth and "void showConfirmation()" in auth and "void showPin()" in auth
 assert 'configure(hold&&!c.confirmOnly,confirm,sendNow)' in main
 assert 'SmsProtocol.body(' in main and 'SmsProfile.MODEL' in main
-assert 'SmsProtocol.body(' in (java / "SmsWidgetTransport.java").read_text()
+assert 'SmsProtocol.body(' in (full_java / "SmsWidgetTransport.java").read_text()
 assert 'smsConfig.same(SmsWidget.config(this,smsId))' in auth
 assert "PinPolicy.valid" in gate and "PinPolicy.delayMs(count)" in gate and "PinPolicy.valid" in auth
 assert "BIOMETRIC_WEAK" not in gate+auth and "BIOMETRIC_STRONG" in gate and "BIOMETRIC_STRONG" in auth
@@ -207,7 +211,7 @@ assert 'if(s==null||!valid(s.optString("state","")))return "—"' in cloud
 assert 'if(group==0&&n>0)' in cloud and 'animateMetric(val,"all:"+id,muted)' in cloud
 assert '"Дополнительные данные GPS","Другие датчики"' in cloud and '"Служебные данные"' not in cloud
 # Update security and lifecycle: no archive parsing on the installer/UI path.
-updates = (java / "AppUpdates.java").read_text()
+updates = (full_java / "AppUpdates.java").read_text()
 policy = (java / "UpdatePolicy.java").read_text()
 assert "OPERATION_MS=150000L, UI_WAIT_MS=180000L" in policy
 assert "import android.os.SystemClock;" in updates
@@ -230,11 +234,11 @@ assert "getWorkInfoById" in updates and "query.cancel(false)" in updates
 sender_name = (java / "SmsSenderName.java").read_text()
 assert 'DEFAULT="Сигнализация"' in sender_name and 'SmsAddress.normalize(x).equals(SmsAddress.normalize(y))' in sender_name
 assert "READ_CONTACTS" not in manifest
-contact_picker=(java/"SmsContactPicker.java").read_text()
+contact_picker=(full_java/"SmsContactPicker.java").read_text()
 # MainActivity delegates the explicit picker intent to SmsContactPicker.
 assert "Intent pick=SmsContactPicker.intent()" in main and "startActivityForResult(pick,PICK_SMS_CONTACT)" in main
 assert "new Intent(Intent.ACTION_PICK).setDataAndType(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)" in contact_picker
-assert "new Intent(Intent.ACTION_GET_CONTENT).setType(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)" in main
+assert "new Intent(Intent.ACTION_GET_CONTENT).setType(ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)" in full_platform and "SmsPlatform.contactFallback()" in main
 assert '!"content".equals(uri.getScheme())' in contact_picker and "PackageManager.PERMISSION_GRANTED" in contact_picker
 assert "if(number.isEmpty()||c.moveToNext())" in contact_picker and "SmsPhoneInput.contact(" in contact_picker
 assert "ContactsContract.AUTHORITY.equals(uri.getAuthority())" in contact_picker and "checkUriPermission" in contact_picker
@@ -334,7 +338,7 @@ assert "spaceButtons(a,card)" in dialog and "narrowActions" in dialog and "Desig
 # Secure storage: all credential consumers use one purpose-bound API; biometric proof is cryptographic.
 storage = (java / "SecureStorage.java").read_text()
 bio_key = (java / "BiometricKey.java").read_text()
-sms_transport = (java / "SmsWidgetTransport.java").read_text()
+sms_transport = (full_java / "SmsWidgetTransport.java").read_text()
 widget_transport = (java / "WidgetTransport.java").read_text()
 tecel_client = (java / "TecelClient.java").read_text()
 assert "setKeySize(256)" in storage and "setRandomizedEncryptionRequired(true)" in storage
@@ -436,7 +440,7 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == ("2.0.13" if is_tecel_timer_stable else "2.0.12" if is_manual_tecel_stable else "2.0.11" if is_retained_tecel_stable else "2.0.10" if is_ui_ux_stable or is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
+    assert current["stable_integration"]["version"] == ("2.0.14" if is_field_consistency_stable else "2.0.13" if is_tecel_timer_stable else "2.0.12" if is_manual_tecel_stable else "2.0.11" if is_retained_tecel_stable else "2.0.10" if is_ui_ux_stable or is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
@@ -487,13 +491,16 @@ elif is_autostart_stable:
             if is_post_command_stable: expected_car_versions.add("2.0.13")
             assert "ZontGpsChecks.run();" in (app / "src/androidTest/java/ru/rak/ha/DirectCloudChecks.java").read_text()
             assert "Zont.test_real_native_pair" in autostart_stable_workflow
+        if is_field_consistency_stable:
+            expected_versions.add("2.0.14")
+            expected_car_versions.add("2.0.14")
         assert {row["version"] for row in current["integration"]} == expected_versions
         assert {row["version"] for row in current["rak_car"]} == expected_car_versions
         assert "tests/stage_native_phase_fixture.py" in autostart_stable_workflow
         assert "matrix.car_revision" in autostart_stable_workflow
         if is_dashboard_freshness_stable:
-            prior = "5.4.20" if is_silent_deferred_stable else "5.4.19" if is_post_command_stable else "5.4.18" if is_cache_read_stable else "5.4.17" if is_zont_gps_stable else "5.4.16" if is_tecel_timer_stable else "5.4.15" if is_inline_refresh_stable else "5.4.14" if is_manual_tecel_stable else "5.4.13" if is_retained_tecel_stable else "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
-            feature = "release/ha-deferred-v5421" if is_silent_deferred_stable else "release/tecel-post-command-v5420" if is_post_command_stable else "release/verified-tecel-cache-v5419" if is_cache_read_stable else "release/verified-zont-gps-v5418" if is_zont_gps_stable else "release/verified-tecel-timer-v5417" if is_tecel_timer_stable else "release/verified-ha-refresh-v5416" if is_inline_refresh_stable else "fix/tecel-manual-start-request-20261221" if is_manual_tecel_stable else "feature/verified-tecel-stable-v5414" if is_retained_tecel_stable else "feature/verified-android-inset-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
+            prior = "5.4.21" if is_field_consistency_stable else "5.4.20" if is_silent_deferred_stable else "5.4.19" if is_post_command_stable else "5.4.18" if is_cache_read_stable else "5.4.17" if is_zont_gps_stable else "5.4.16" if is_tecel_timer_stable else "5.4.15" if is_inline_refresh_stable else "5.4.14" if is_manual_tecel_stable else "5.4.13" if is_retained_tecel_stable else "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
+            feature = "release/data-consistency-v5422" if is_field_consistency_stable else "release/ha-deferred-v5421" if is_silent_deferred_stable else "release/tecel-post-command-v5420" if is_post_command_stable else "release/verified-tecel-cache-v5419" if is_cache_read_stable else "release/verified-zont-gps-v5418" if is_zont_gps_stable else "release/verified-tecel-timer-v5417" if is_tecel_timer_stable else "release/verified-ha-refresh-v5416" if is_inline_refresh_stable else "fix/tecel-manual-start-request-20261221" if is_manual_tecel_stable else "feature/verified-tecel-stable-v5414" if is_retained_tecel_stable else "feature/verified-android-inset-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
             assert f"previous: ['{prior}']" in autostart_stable_workflow and current["previous_apk"] == prior
             assert f"git/ref/heads/{feature}" in autostart_stable_workflow
             if not is_nonpublishing_full:
@@ -523,7 +530,7 @@ elif is_autostart_stable:
             assert "source-sha" in autostart_stable_workflow
             previous=compatibility["releases"][prior]
             if is_native_cached_stable:
-                assert (current["integration"] if is_ui_ux_stable or is_inline_refresh_stable or is_zont_gps_stable else current["integration"][:-1]) == previous["integration"]
+                assert (current["integration"][:-1] if is_field_consistency_stable else current["integration"] if is_ui_ux_stable or is_inline_refresh_stable or is_zont_gps_stable else current["integration"][:-1]) == previous["integration"]
                 assert current["stable_integration"] == current["integration"][-1]
                 if is_ui_ux_stable:
                     assert current["stable_integration"] == previous["stable_integration"]
@@ -531,8 +538,8 @@ elif is_autostart_stable:
                 assert "NativeCachedAutostartChecks" in autostart_stable_workflow
                 assert current["android_api"] == previous["android_api"]
                 if is_manual_tecel_stable:
-                    assert (current["rak_car"] if is_inline_refresh_stable or is_silent_deferred_stable else current["rak_car"][:-1]) == previous["rak_car"]
-                    assert previous["apk_revision"] == ("54ca9725d4132b1f13cde1fa8338c2580d47dc6c" if is_silent_deferred_stable else "1681de6bf06dbfdd37178a8b5992b4c61e57bb6a" if is_post_command_stable else "c044215d33cc86ec4f9f6fa9a755549acb5eb2a2" if is_cache_read_stable else "f072a9b800cbbf9412e925880edc4ebe47d79716" if is_zont_gps_stable else "a0f196897215521df08ea58774e0dc8ee2ad86e9" if is_tecel_timer_stable else "1b3f666e894db0e814d69b5f62b7cacf982a1a66" if is_inline_refresh_stable
+                    assert (current["rak_car"][:-1] if is_field_consistency_stable else current["rak_car"] if is_inline_refresh_stable or is_silent_deferred_stable else current["rak_car"][:-1]) == previous["rak_car"]
+                    assert previous["apk_revision"] == ("a043c5a127118018107678b70df3351b969f4ba4" if is_field_consistency_stable else "54ca9725d4132b1f13cde1fa8338c2580d47dc6c" if is_silent_deferred_stable else "1681de6bf06dbfdd37178a8b5992b4c61e57bb6a" if is_post_command_stable else "c044215d33cc86ec4f9f6fa9a755549acb5eb2a2" if is_cache_read_stable else "f072a9b800cbbf9412e925880edc4ebe47d79716" if is_zont_gps_stable else "a0f196897215521df08ea58774e0dc8ee2ad86e9" if is_tecel_timer_stable else "1b3f666e894db0e814d69b5f62b7cacf982a1a66" if is_inline_refresh_stable
                         else "25e4778cf8f6ae17cf08150e62c9f725f1697c72")
                     assert "PRIZRAK_SIGNING" not in autostart_stable_workflow and "secrets." not in autostart_stable_workflow
                     assert "test_signed_upgrade.sh" in autostart_stable_workflow and "RAK_DISPOSABLE_SIGNER=1" in autostart_stable_workflow
@@ -664,7 +671,7 @@ assert not (app / "src/release/assets/rak_provider_config.json").exists(), "Do n
 assert 'secrets.STARLINE_APP_SECRET' not in workflow and 'secrets.STARLINE_APP_ID' not in workflow and 'generate_provider_config.py' in workflow
 
 # Both source pickers must use the same validated catalog, and the real UI probe must exercise all new providers.
-assert 'OnlineSettings.validSource(newSource)' in vehicles and 'SETUP_SOURCES={"ha","tecel","pandora","starline","zont","sms"}' in vehicles
+assert 'OnlineSettings.validSource(newSource)' in vehicles and 'SETUP_SOURCES=(VariantFeatures.SMS||VariantFeatures.COMPOSER)?new String[]{"ha","tecel","pandora","starline","zont","sms"}:new String[]{"ha","tecel","pandora","starline","zont"}' in vehicles
 assert 'SETUP_LABELS' in vehicles and 'Только SMS' in vehicles
 assert 'ed.putString("direct_provider",newSource)' in vehicles
 online_ui = (java/'OnlineSettings.java').read_text()

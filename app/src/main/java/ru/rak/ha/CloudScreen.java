@@ -32,7 +32,7 @@ final class CloudScreen {
  String serviceOdometerText(){java.math.BigDecimal current=serviceOdometer();if(current!=null)return ServiceScreen.km(current)+" км";ServiceReminders store=new ServiceReminders(a,ServiceReminders.sharedScope(this));java.math.BigDecimal old=store.lastOdometer();return old==null?"Пробег недоступен":ServiceScreen.km(old)+" км · последние данные";}
  void closeHistory(){if(history!=null){HistoryScreen old=history;history=null;old.close();}}
  String historyEntity(String domain,String key){String found="";for(JSONObject e:entities.values()){String[] m=metric(e);if(!belongs(e)||m==null||!domain.equals(m[3])||!key.equals(m[0]))continue;if(!found.isEmpty())return "";found=e.optString("entity_id");}return found;}
- void openSlotHistory(boolean car,int i){if(i==4){HistoryScreen.journal(this);return;}JSONObject e=slotEntity(slotKey(car,i));if(e!=null){String id=e.optString("entity_id");if(CustomSensors.custom(id))CustomSensorScreen.edit(this,id);else if(!RakSensorCatalog.extra(id))HistoryScreen.sensor(this,id);}}
+ void openSlotHistory(boolean car,int i){if(car&&i==4){HistoryScreen.journal(this);return;}JSONObject e=slotEntity(slotKey(car,i));if(e!=null){String id=e.optString("entity_id");if(CustomSensors.custom(id))CustomSensorScreen.edit(this,id);else if(!RakSensorCatalog.extra(id))HistoryScreen.sensor(this,id);}}
  final Handler ui=new Handler(Looper.getMainLooper());
  final LinkedHashMap<String,JSONObject> devices=new LinkedHashMap<>(), entities=new LinkedHashMap<>(), states=new LinkedHashMap<>();
  final HashMap<Integer,String> requests=new HashMap<>();
@@ -84,7 +84,7 @@ final class CloudScreen {
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;final ReadRecovery.Manual manualRead=new ReadRecovery.Manual();boolean rakOptionalRecovering,rakProviderManual;int refreshRequest=-1;java.util.function.BiConsumer<Boolean,String> settingsReadResult;
  static final class PendingAction {
-  final String key,device,entity,baseline;final int session;final long deadline;final long started=SystemClock.elapsedRealtime();volatile long sentWall,starlineBefore;int request=-1;boolean accepted,manualGuard,rakManualSession,rakRetainedStart,directManualSession;long humanStartAttempt;String rakBaseline="",rakStatus="";
+  final String key,device,entity,baseline;final int session;final long deadline;final long started=SystemClock.elapsedRealtime();volatile long sentWall,externalBefore;int request=-1;boolean accepted,manualGuard,rakManualSession,rakRetainedStart,directManualSession;long humanStartAttempt;String rakBaseline="",rakStatus="";
   PendingAction(String k,String d,String e,String b,int s){key=k;device=d;entity=e;baseline=b;session=s;deadline=SystemClock.elapsedRealtime()+ACTION_WAIT_MS;}
  }
  PendingAction pendingAction;
@@ -99,7 +99,7 @@ final class CloudScreen {
  void simulateWaiting(String key,String label,int group,int expected){
   if(!a.demo()||!a.resumed||a.gate.locked||dynamicCommand(group)!=expected||!usableCommand(expected))return;
   startWaitingVisual();demoWaitingKey=key;render();
-  demoWaitEnd=()->{if(!key.equals(demoWaitingKey))return;demoWaitEnd=null;demoWaitingKey="";if(!a.demo()||!a.resumed||a.gate.locked||!attached||!"cloud".equals(a.page)){queue();return;}DemoSession.online(key);DemoSession.load(this);finishWaitingVisual(key);render();a.banner("Демо · выполнено",label,true);};
+  demoWaitEnd=()->{if(!key.equals(demoWaitingKey))return;demoWaitEnd=null;demoWaitingKey="";if(!a.demo()||!a.resumed||a.gate.locked||!attached||!"cloud".equals(a.page)){queue();return;}boolean simulated=DemoSession.online(key);DemoSession.load(this);finishWaitingVisual(key);render();a.banner(simulated?"Демо · выполнено":"Демо · действие не моделируется",label,simulated);};
   ui.postDelayed(demoWaitEnd,1400);
  }
  final Runnable actionTimeout=this::onActionTimeout;
@@ -142,22 +142,19 @@ final class CloudScreen {
   String evidence=action.key.startsWith("guard_")?"guard":entity.endsWith("_remote_start")?"remote_start":entity.endsWith("_engine_running")?"engine_running":"rpm";
   if(OnlineSettings.direct(p)&&!fieldFresh(evidence))return;
   if(OnlineSettings.direct(p)&&tecel!=null&&tecel.cacheReads.blocksProof(selected,evidence,action.started,action.sentWall))return;
-  if(starlineDirect()&&"remote_start".equals(evidence)){
-   if(action.sentWall<=0||external==null||external.latest==null)return;
-   long at=DirectCloudModel.measuredAt(external.latest,"starline",evidence,0);
-   if(at<=action.starlineBefore||at<action.sentWall-1000||at>System.currentTimeMillis()+30000)return;
+  if(starlineDirect()||OnlineSettings.direct(p)&&"pandora".equals(OnlineSettings.source(p))){
+   if(starlineDirect()&&action.key.startsWith("autolaunch_")&&!"remote_start".equals(evidence))return;
+   if(external==null||external.latest==null||!action.device.equals(external.latest.id)
+      ||!DirectCloudModel.externalCommandProof(external.latest,OnlineSettings.source(p),evidence,
+        action.externalBefore,action.sentWall,System.currentTimeMillis()))return;
   }
   JSONObject state=states.get(entity);if(state==null)return;
-  if(OnlineSettings.direct(p)&&"pandora".equals(OnlineSettings.source(p))){
-   String field=action.key.startsWith("guard_")?"guard":action.entity.endsWith("_remote_start")?"remote_start":action.entity.endsWith("_engine_running")?"engine_running":"rpm";
-   if(action.sentWall<=0||external==null||external.latest==null||!DirectCloudModel.postCommandSample(external.latest,field,action.sentWall,System.currentTimeMillis()))return;
-  }
   boolean rak=!a.demo()&&!OnlineSettings.direct(p);
   if(rak){
    if(!(action.rakRetainedStart?RakApiVehicle.permitted(rakCaps,"command.start"):
         RakApiVehicle.permittedCommand(rakCaps,RakApiVehicle.action(action.key)))||!RakApiVehicle.available(rakCaps,"vehicle_data_available"))return;
    if(!action.accepted||!RakApiVehicle.phaseMatchesCommand(rakAutostartFields,action.key,System.currentTimeMillis())
-     ||!RakCommandObservation.confirmed(action.key,action.rakBaseline,state.optString("last_changed",""),state.isNull("vehicle_measured_at")?"":state.optString("vehicle_measured_at",""),action.sentWall,evidence,state.optString("state","")))return;
+     ||!RakCommandObservation.confirmed(action.key,action.rakBaseline,state.optString("last_changed",""),state.isNull("vehicle_measured_at")?"":state.optString("vehicle_measured_at",""),RakApiVehicle.sourcePacket(state),action.sentWall,evidence,state.optString("state","")))return;
    endAction(true,"Состояние изменилось",RakCommandObservation.label(action.key,evidence)+" · по показаниям HA");return;
   }else if(action.directManualSession){if(!action.accepted||fieldAt(selected,evidence)<=action.started)return;}else if(action.manualGuard){if(!action.accepted||fieldAt(selected,"guard")<=action.started)return;}else{String changed=state.optString("last_changed","");if(action.baseline.isEmpty()||changed.isEmpty()||changed.compareTo(action.baseline)<=0)return;}
   String v=state.optString("state","");boolean target=false;String result="";
@@ -165,8 +162,7 @@ final class CloudScreen {
    if(OnlineSettings.external(p)&&action.entity.endsWith("_remote_start")){target=action.key.equals("autolaunch_on")?"on".equals(v):"off".equals(v);result=action.key.equals("autolaunch_on")?"Автозапуск активен":"Автозапуск не активен";break;}
    if((OnlineSettings.external(p)||independentTecel())&&entity.endsWith("_engine_running")){target=action.key.equals("autolaunch_on")?"on".equals(v):"off".equals(v);result=action.key.equals("autolaunch_on")?"Двигатель запущен":"Двигатель остановлен";break;}
    try{double rpm=Double.parseDouble(v);if(Double.isNaN(rpm)||Double.isInfinite(rpm)||rpm<0)return;target=action.key.equals("autolaunch_on")?rpm>0:rpm==0;result=action.key.equals("autolaunch_on")?"Двигатель запущен":"Двигатель остановлен";}catch(NumberFormatException ignored){return;}break;}
-  if(target&&"zont".equals(OnlineSettings.source(p))&&"autolaunch_on".equals(action.key)
-     &&(external==null||external.latest==null||!Boolean.TRUE.equals(external.latest.state.opt("engine_running"))))return;
+  if(target&&"zont".equals(OnlineSettings.source(p))&&(external==null||!DirectCloudModel.zontCommandObservation(external.latest,action.key,action.sentWall,System.currentTimeMillis())))return;
   if(target&&action.directManualSession){endAction(true,"Состояние изменилось",RakCommandObservation.label(action.key)+" · по показаниям Tecel");return;}
   if(target&&action.manualGuard){endAction(true,"Состояние охраны получено","on".equals(v)?"Tecel сообщает: под охраной":"Tecel сообщает: снят с охраны");return;}
   if(target)endAction(true,rak||OnlineSettings.external(p)?"Состояние изменилось":"Команда выполнена",rak?RakCommandObservation.label(action.key)+" · по показаниям HA":OnlineSettings.external(p)?result+" · по показаниям облака":result);
@@ -491,7 +487,7 @@ final class CloudScreen {
  void tecelEntity(String domain,String device,String key)throws JSONException{String id=tecelId(domain,device,key);entities.put(id,obj("entity_id",id,"unique_id",(OnlineSettings.external(p)?OnlineSettings.source(p):"tecel")+"_"+device+"_"+key,"device_id",device,"platform",OnlineSettings.external(p)?"rak_direct":"prizrak"));}
  String tecelTimestamp(){tecelClock=Math.max(System.currentTimeMillis(),tecelClock+1);java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",Locale.US);f.setTimeZone(TimeZone.getTimeZone("UTC"));return f.format(new Date(tecelClock));}
  void tecelState(String domain,String device,String key,String value,String unit,String stamp)throws JSONException{String id=tecelId(domain,device,key);JSONObject old=states.get(id);String changed=old!=null&&value.equals(old.optString("state"))?old.optString("last_changed",stamp):stamp;JSONObject attrs=obj("unit_of_measurement",unit);states.put(id,obj("entity_id",id,"state",value,"attributes",attrs,"last_changed",changed,"last_updated",stamp));}
- void updateTecelExtras(String device,JSONObject full,JSONObject patch,Map<String,Long> fields,long now)throws Exception{
+ void updateTecelExtras(String device,JSONObject full,JSONObject patch,Map<String,Long> fields,long now,String sourceStamp)throws Exception{
   TecelTelemetry.clearAbsentSim2(full);
   for(TecelTelemetry.Definition d:TecelTelemetry.DEFINITIONS){
    String id=d.id(device);
@@ -500,10 +496,10 @@ final class CloudScreen {
    if(touched)fields.put(d.key,now);
    if(!d.allowed(full)){entities.remove(id);states.remove(id);continue;}
    Long at=fields.get(d.key);
-   if(at==null||at<=0||!touched&&states.containsKey(id))continue;
+   if(at==null||!touched&&states.containsKey(id))continue;
    String value=d.value(full);
    if("unknown".equals(value)&&!entities.containsKey(id))continue;
-   String observed=java.time.Instant.ofEpochMilli(System.currentTimeMillis()-Math.max(0,now-at)).toString();
+   String observed=sourceStamp;
    RakSensorCatalog.Sensor sensor=new RakSensorCatalog.Sensor(id,d.name,d.kind,value,d.unit,"unknown".equals(value)?"unavailable":"unverified",observed);
    entities.put(id,obj("entity_id",id,"unique_id",id,"device_id",device,"platform","tecel_extra","name",d.name,"catalog_kind",d.kind,"catalog_key",d.key,"catalog_group",d.group));
    states.put(id,sensor.presentation());
@@ -519,7 +515,47 @@ final class CloudScreen {
   long at=DirectCloudModel.measuredAt(v,OnlineSettings.source(p),key,System.currentTimeMillis());
   return at>0?java.time.Instant.ofEpochMilli(at).toString():java.time.Instant.EPOCH.toString();
  }
- void externalSnapshot(DirectCloudModel.Vehicle v){try{if(retired||!selected.equals(v.id))return;devices.clear();entities.clear();devices.put(v.id,obj("id",v.id,"name",v.name));HashMap<String,Long> fields=new HashMap<>();long now=SystemClock.elapsedRealtime();String stamp=tecelTimestamp();tecelSeen.put(v.id,now);tecelFields.put(v.id,fields);for(String[] m:TecelModel.SENSORS){if(!TecelModel.touched(v.state,m[1]))continue;tecelEntity("sensor",v.id,m[0]);tecelState("sensor",v.id,m[0],TecelModel.sensorValue(v.state,m[0],m[1]),starlineDirect()&&"fuel_level".equals(m[0])?"L":m[2],externalStamp(v,m[0]));fields.put(m[0],now);}for(String[] m:TecelModel.BINARY){if("engine_running".equals(m[0])||!TecelModel.touched(v.state,m[1]))continue;tecelEntity("binary_sensor",v.id,m[0]);tecelState("binary_sensor",v.id,m[0],TecelModel.binary(m[0],TecelModel.value(v.state,m[1])),"",externalStamp(v,m[0]));fields.put(m[0],now);}if(v.state.opt("remote_start") instanceof Boolean){tecelEntity("binary_sensor",v.id,"remote_start");tecelState("binary_sensor",v.id,"remote_start",v.state.optBoolean("remote_start")?"on":"off","",externalStamp(v,"remote_start"));fields.put("remote_start",now);}if(v.state.opt("engine_running") instanceof Boolean){tecelEntity("binary_sensor",v.id,"engine_running");tecelState("binary_sensor",v.id,"engine_running",v.state.optBoolean("engine_running")?"on":"off","",externalStamp(v,"engine_running"));fields.put("engine_running",now);}if(v.state.has("fuel_percent")){String fuel=starlineDirect()&&v.state.has("fuel_level")?"fuel_percent":"fuel_level";tecelEntity("sensor",v.id,fuel);tecelState("sensor",v.id,fuel,v.state.optString("fuel_percent"),"%",externalStamp(v,fuel));fields.put(fuel,now);}for(String key:v.commands){tecelEntity("button",v.id,key);tecelState("button",v.id,key,"unknown","",stamp);}states.keySet().retainAll(entities.keySet());ready=true;attempt=0;last=System.currentTimeMillis();message=OnlineSettings.label(OnlineSettings.source(p));syncDisplay();checkAction();finishManual(true,null);queue();}catch(Exception e){failed("Некорректные данные облака");}}
+ // The normalized provider vehicle carries per-field clocks and tombstones.
+ // Re-rendering it must not turn carried telemetry into a new physical sample.
+ void externalMetric(DirectCloudModel.Vehicle v,String key,String path,String domain,String value,String unit,
+                     Map<String,Long> fields,long wall,long elapsed)throws Exception{
+  String provider=OnlineSettings.source(p);
+  boolean gps=ZontGps.field(key)&&("zont".equals(provider)||"pandora".equals(provider));
+  boolean noObd="starline".equals(provider)&&v.state.optBoolean("starline_obd_unavailable")
+      &&Arrays.asList("fuel_level","fuel_percent","odometer").contains(key);
+  String sourceKey="starline".equals(provider)&&"fuel_percent".equals(path)?"fuel_percent":key;
+  boolean present=WidgetViewStore.explicit(v,provider,sourceKey,path);
+  if(!present&&!gps&&!noObd)return;
+  String id=tecelId(domain,v.id,key);
+  if(noObd){snapshot.load(this);snapshot.values.remove(id);snapshot.entities.remove(id);return;}
+  if(!present){snapshot.load(this);snapshot.values.remove(id);snapshot.entities.remove(id);return;}
+  tecelEntity(domain,v.id,key);
+  long source=DirectCloudModel.measuredAt(v,provider,sourceKey,wall);
+  fields.put(key,TecelModel.elapsedObservation(source,wall,elapsed));
+  tecelState(domain,v.id,key,value,unit,source>0?java.time.Instant.ofEpochMilli(source).toString():java.time.Instant.EPOCH.toString());
+ }
+ void externalSnapshot(DirectCloudModel.Vehicle v){try{
+  if(retired||!selected.equals(v.id))return;
+  devices.clear();entities.clear();devices.put(v.id,obj("id",v.id,"name",v.name));
+  HashMap<String,Long> fields=new HashMap<>();long elapsed=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();
+  tecelSeen.put(v.id,elapsed);tecelFields.put(v.id,fields);
+  for(String[] m:TecelModel.SENSORS)
+   externalMetric(v,m[0],m[1],"sensor",TecelModel.sensorValue(v.state,m[0],m[1]),
+       starlineDirect()&&"fuel_level".equals(m[0])?"L":m[2],fields,wall,elapsed);
+  for(String[] m:TecelModel.BINARY)if(!"engine_running".equals(m[0]))
+   externalMetric(v,m[0],m[1],"binary_sensor",TecelModel.binary(m[0],TecelModel.value(v.state,m[1])),"",fields,wall,elapsed);
+  for(String key:new String[]{"remote_start","engine_running"}){
+   Object flag=v.state.opt(key);externalMetric(v,key,key,"binary_sensor",flag instanceof Boolean?((Boolean)flag?"on":"off"):"unknown","",fields,wall,elapsed);}
+  // StarLine has separate litres and percent. Pandora reports percent as fuel_level.
+  if(v.state.has("fuel_percent")||starlineDirect()&&(DirectCloudModel.starlineFieldKnown(v,"fuel_percent")||v.state.optBoolean("starline_obd_unavailable"))){
+   String key=starlineDirect()&&(v.state.has("fuel_level")||v.state.optBoolean("starline_obd_unavailable"))?"fuel_percent":"fuel_level";
+   externalMetric(v,key,"fuel_percent","sensor",v.state.optString("fuel_percent"),"%",fields,wall,elapsed);
+  }
+  String stamp=tecelTimestamp();
+  for(String key:v.commands){tecelEntity("button",v.id,key);tecelState("button",v.id,key,"unknown","",stamp);}
+  states.keySet().retainAll(entities.keySet());ready=true;attempt=0;last=wall;message=OnlineSettings.label(OnlineSettings.source(p));
+  syncDisplay();checkAction();finishManual(true,null);queue();
+ }catch(Exception e){failed("Некорректные данные облака");}}
  void clearInitialTecel(){if(initialTecelDeadline!=null)ui.removeCallbacks(initialTecelDeadline);initialTecelDeadline=null;initialTecel=null;initialTecelDevice="";}
  boolean directStartupPending(){return initialTecel!=null&&active&&ready&&tecel!=null&&!blocked&&!initialTecelDevice.isEmpty()&&initialTecelDevice.equals(selected)&&initialTecel.pending(SystemClock.elapsedRealtime());}
  void initialTecelAcknowledged(int session){
@@ -563,26 +599,30 @@ final class CloudScreen {
     JSONObject full=tecelRaw.get(device);if(full==null){full=new JSONObject();tecelRaw.put(device,full);}
     long incoming=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));
     long oldExchange=VehicleSafety.observedMillis(TecelModel.value(full,"last_device_exchange_time"));
-    if(tecel.cacheReads.requested(device)&&incoming>0&&oldExchange>incoming)return;
-    if(tecel.cacheReads.inWindow(device,SystemClock.elapsedRealtime()) && (incoming<=0||incoming==oldExchange)){
+    if(incoming<=0||tecel.cacheReads.inWindow(device,SystemClock.elapsedRealtime())&&incoming==oldExchange){
      patch=TecelModel.changedCacheFields(full,patch);
      if(patch.length()==0){if(device.equals(selected)&&manualRefresh)finishManual(true,null);return;}
     }
     for(String[] pair:new String[][]{{"guard","guard"},{"rpm","rpm"},{"engine_running","ignition_switch"},{"remote_start","autolaunch"}})
      if(patch.has(pair[1]))tecel.cacheReads.field(device,pair[0],incoming,System.currentTimeMillis());
     String previousConnection=TecelModel.value(full,"connection_state");
-    TecelModel.merge(full,patch);String stamp=tecelTimestamp();long now=SystemClock.elapsedRealtime();tecelSeen.put(device,now);
+    TecelModel.merge(full,patch);long now=SystemClock.elapsedRealtime(),receivedWall=System.currentTimeMillis();
+    long at=TecelModel.elapsedObservation(incoming,receivedWall,now);
+    String receivedStamp=tecelTimestamp(),stamp=incoming>0&&incoming<=receivedWall?java.time.Instant.ofEpochMilli(incoming).toString():receivedStamp;
+    tecelSeen.put(device,now);
     HashMap<String,Long> fields=tecelFields.get(device);if(fields==null){fields=new HashMap<>();tecelFields.put(device,fields);}
     if(patch.has("connection_state")&&!previousConnection.equals(TecelModel.value(full,"connection_state")))fields.put("@connection",now);
-    for(String key:new String[]{"guard","rpm","connection"})VehicleSafety.observe(fields,key,patch.has(VehicleSafety.field(key)),now);
+    for(String key:new String[]{"guard","rpm","connection"})if(patch.has(VehicleSafety.field(key)))fields.put(key,at);
     for(String[] m:TecelModel.SENSORS){
      if(!"last_update".equals(m[0])&&!TecelModel.touched(patch,m[1]))continue;
-     String value="last_update".equals(m[0])?stamp:TecelModel.sensorValue(full,m[0],m[1]);fields.put(m[0],now);
-     tecelState("sensor",device,m[0],value,m[2],stamp);
+     if("last_device_exchange_time".equals(m[0])&&oldExchange>0&&incoming<oldExchange)continue;
+     boolean receipt="last_update".equals(m[0]);
+     String value=receipt?receivedStamp:TecelModel.sensorValue(full,m[0],m[1]);fields.put(m[0],receipt?now:at);
+     tecelState("sensor",device,m[0],value,m[2],receipt?receivedStamp:stamp);
     }
     for(String[] m:TecelModel.BINARY){
      if(!TecelModel.touched(patch,m[1]))continue;
-     Object raw=TecelModel.raw(full,m[1]);fields.put(m[0],now);
+     Object raw=TecelModel.raw(full,m[1]);fields.put(m[0],at);
      tecelState("binary_sensor",device,m[0],TecelModel.binary(m[0],raw instanceof String?(String)raw:""),"",stamp);
     }
     long wall=System.currentTimeMillis();observeTecelAutostart(device,patch,now,wall);
@@ -599,7 +639,7 @@ final class CloudScreen {
       else proof.syncAttempt(retainedStartAttempts().getLong(key,0)); // cached-proof rearm cannot bypass a manual receipt
      }
     }
-    updateTecelExtras(device,full,patch,fields,now);
+    updateTecelExtras(device,full,patch,fields,at,stamp);
     if(device.equals(selected)){last=System.currentTimeMillis();serviceOdometer();syncDisplay();checkAction();if(!directStartupPending()||patch.has("connection_state"))finishManual(true,null);}queue();
    }catch(Exception e){failed("Неподдерживаемые данные Tecel");}}
    public void manualStartRevoked(String device){
@@ -621,7 +661,7 @@ final class CloudScreen {
  long fieldAt(String device,String key){HashMap<String,Long> fields=tecelFields.get(device);Long at=fields==null?null:fields.get(key);return at==null?0:at;}
  boolean fieldFresh(String key){
   if(!a.demo()&&"zont".equals(OnlineSettings.source(p))&&ZontGps.field(key)&&(external==null||external.latest==null||!ZontGps.fresh(external.latest.state.optLong("provider_gps_at",0),System.currentTimeMillis())))return false;
-  if(starlineDirect()&&Arrays.asList("fuel_level","fuel_percent","odometer").contains(key)){long at=external==null||external.latest==null?0:external.latest.state.optLong("starline_obd_at",0),age=System.currentTimeMillis()-at;if(at<=0||age< -30000||age>660000)return false;}
+  if(starlineDirect()&&!"connection".equals(key)){long at=external==null||external.latest==null?0:DirectCloudModel.measuredAt(external.latest,"starline","fuel_level".equals(key)&&!external.latest.state.has("fuel_level")&&external.latest.state.has("fuel_percent")?"fuel_percent":key,0);if(!DirectCloudModel.starlineFresh(at,System.currentTimeMillis()))return false;}
   if(!a.demo()&&"zont".equals(OnlineSettings.source(p))&&"battery_voltage".equals(key)){long at=external==null||external.latest==null?0:external.latest.state.optLong("provider_voltage_at",0),age=System.currentTimeMillis()-at;if(at<=0||age<0||age>660000)return false;}
   if(!a.demo()&&"pandora".equals(OnlineSettings.source(p))&&!"connection".equals(key)){
    if(external==null||external.latest==null)return false;
@@ -682,7 +722,7 @@ final class CloudScreen {
   Boolean running=AutostartState.physical(explicit,physicalAt,rev,rpmAt);
   if(!a.demo())return tecelAutostartState(ignition,running,ready&&sourceReady(),elapsed);
   return new AutostartState(ignition,running,running,null,AutostartState.phase(running,false),AutostartState.Readiness.LEGACY,
-    ready,true,null,null);
+    ready,true,null,DemoSession.remainingMinutes());
  }
  void observeTecelAutostart(String device,JSONObject patch,long elapsed,long wall){
   if(!patch.has("autolaunch")&&!patch.has("autolaunch_remaining_time"))return;
@@ -878,7 +918,7 @@ final class CloudScreen {
  boolean hasDisplayCache(){snapshot.load(this);return !snapshot.values.isEmpty();}
  Collection<JSONObject> displayEntities(){ArrayList<JSONObject> shown=new ArrayList<>(rawDisplayEntities());customSensors.append(shown);return shown;}
  Collection<JSONObject> rawDisplayEntities(){snapshot.load(this);if(a.demo()||ready&&!OnlineSettings.direct(p))return entities.values();if(ready&&!devices.containsKey(selected))return entities.values();LinkedHashMap<String,JSONObject> shown=new LinkedHashMap<>(snapshot.entities);shown.putAll(entities);return shown.values();}
- JSONObject displayState(String id){if(CustomSensors.custom(id))return customSensors.state(id);JSONObject s=states.get(id);if(ready&&!a.demo()&&!OnlineSettings.direct(p))return RakApiVehicle.displayProjection(s);if(a.demo())return s;if(ready&&OnlineSettings.direct(p)&&!devices.containsKey(selected))return s;snapshot.load(this);JSONObject saved=snapshot.values.get(id);if(ready&&independentTecel()&&id.equals(tecelId("binary_sensor",selected,"engine_running"))&&s!=null)return s;if(ready&&s!=null&&valid(s.optString("state",""))){if(pandoraSpeed(id)&&saved!=null)return saved;return s;}return saved!=null?saved:s;}
+ JSONObject displayState(String id){if(CustomSensors.custom(id))return customSensors.state(id);JSONObject s=states.get(id);if(ready&&!a.demo()&&!OnlineSettings.direct(p))return RakApiVehicle.displayProjection(s);if(a.demo())return s;if(ready&&OnlineSettings.direct(p)&&!devices.containsKey(selected))return s;snapshot.load(this);JSONObject saved=snapshot.values.get(id);if(ready&&OnlineSettings.direct(p)&&s!=null&&saved!=null&&DisplayFieldOrder.older(s,saved))return saved;if(ready&&OnlineSettings.direct(p)&&s!=null&&!valid(s.optString("state","")))return s;if(ready&&s!=null&&valid(s.optString("state",""))){if(pandoraSpeed(id)&&saved!=null)return saved;return s;}return saved!=null?saved:s;}
  boolean pandoraSpeed(String id){return !a.demo()&&"pandora".equals(OnlineSettings.source(p))&&id.equals(tecelId("sensor",selected,"speed"));}
  static boolean oldSpeed(JSONObject s,long now){if(s==null)return false;try{return now-java.time.Instant.parse(s.optString("last_updated")).toEpochMilli()>120000;}catch(Exception invalid){return false;}}
  // Display warnings are optional presentation, never a change to formula input quality.
@@ -1047,6 +1087,7 @@ final class CloudScreen {
  if(direct){if(independentTecel())engine=VehicleSafety.engineState(tecelEngineValue());}
  else{String control=haEngineField();remote="remote_start".equals(control)?stateOf("binary_sensor","remote_start"):"";
   Boolean physical=autostartStatus().running;engine=physical==null?"unknown":physical?"on":"off";}
+ if(direct){Map<String,Long> clocks=new HashMap<>();for(String key:VehicleWidgets.KEYS){String id=tecelId(Arrays.asList("rpm","last_device_exchange_time","battery_voltage","speed","temperature").contains(key)?"sensor":"binary_sensor",selected,key);JSONObject state=states.get(id);if(state!=null)clocks.put(key,VehicleSafety.observedMillis(state.optString("last_updated")));}WidgetViewStore.write(a,WidgetViewStore.active(a,selected),WidgetViewStore.values(values),clocks,last);}
  VehicleWidgets.publish(a,selected,values,metricStale(),last,ids,direct?criticalTimes():null,engine,remote);}
  int widgetEngineCommand(){
   int action=liveEngineCommand();
@@ -1351,7 +1392,7 @@ final class CloudScreen {
     LinearLayout card=a.vertical();card.setBackground(a.panel(MainActivity.BG,DesignTokens.CARD));card.setPadding(a.dp(10),a.dp(6),a.dp(10),a.dp(6));card.setMinimumHeight(a.dp(82));card.setTag(i);
     ImageView im=new ImageView(a);card.addView(im,new LinearLayout.LayoutParams(a.dp(20),a.dp(20)));TextView val=a.text("",21,MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);val.setMaxLines(2);val.setEllipsize(android.text.TextUtils.TruncateAt.END);card.addView(val);TextView label=a.text("",11,MainActivity.MUTED);label.setMaxLines(2);label.setEllipsize(android.text.TextUtils.TruncateAt.END);card.addView(label);
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);int margin=a.dp(DesignTokens.CARD_MARGIN);lp.setMargins(margin,margin,margin,margin);row.addView(card,lp);heroCards.add(card);heroIcons.add(im);heroValues.add(val);heroLabels.add(label);
-    card.setOnTouchListener(heroMetricHold);card.setOnLongClickListener(v->{pickSlot(false,index);return true;});
+    card.setOnTouchListener(heroMetricHold);card.setOnClickListener(v->openSlotHistory(false,index));card.setOnLongClickListener(v->{pickSlot(false,index);return true;});
    }
    if(HERO_COUNT%columns!=0)for(int i=HERO_COUNT%columns;i<columns;i++){LinearLayout.LayoutParams filler=new LinearLayout.LayoutParams(0,1,1);int margin=a.dp(DesignTokens.CARD_MARGIN);filler.setMargins(margin,0,margin,0);row.addView(new View(a),filler);}
    heroAge=a.text("Данные неактуальны",12,MainActivity.MUTED);heroMetrics.addView(heroAge);

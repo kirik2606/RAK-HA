@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <uses-permission android:name="android.permission.SEND_SMS"/>
+ <uses-permission android:name="android.permission.READ_SMS"/>
+ <uses-feature android:name="android.hardware.telephony" android:required="false"/>
+ <application>
+  <provider android:name="androidx.core.content.FileProvider" android:authorities="ru.rak.ha.updates" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/></provider>
+  <receiver android:name=".SmsWidgetResult" android:exported="false"/>
+ </application>
+</manifest>

@@ -44,7 +44,7 @@ final class ProfileTecelCommand implements TecelClient.Listener {
  }};
  @Override public void devices(JSONArray list){
   for(int i=0;i<list.length();i++){JSONObject d=list.optJSONObject(i);if(d!=null&&route.device.equals(String.valueOf(d.optLong("device_id",-1))))return;}
-  finish("Автомобиль не найден в Tecel",false);
+  accessRevoked();finish("Автомобиль не найден в Tecel",false);
  }
  String value(String key){
   if(!VehicleSafety.fresh(observed.getOrDefault(key,0L),SystemClock.elapsedRealtime()))return "unknown";
@@ -100,6 +100,7 @@ final class ProfileTecelCommand implements TecelClient.Listener {
   }
  }
  @Override public void completion(int id,boolean ok){if(attempted.get()&&id==request){if(ok){acknowledged=true;checkObservation();}else finish("Результат неизвестен · не повторяйте команду",false);}}
+ @Override public void accessRevoked(){ProfileWidgetRead.invalidateTelemetry(c,route);}
  @Override public void failure(String reason,boolean credentials){finish(attempted.get()?"Результат неизвестен · не повторяйте команду":reason,false);}
  void finish(String message,boolean confirmed){if(outcome.compareAndSet(null,new Outcome(message,confirmed))){close();done.countDown();}}
  void close(){WidgetCommand.ui.removeCallbacks(beforeTimeout);WidgetCommand.ui.removeCallbacks(afterTimeout);WidgetCommand.ui.removeCallbacks(poll);if(client!=null){client.close();client=null;}}

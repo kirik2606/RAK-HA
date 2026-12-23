@@ -20,7 +20,7 @@ final class ProfileConnectionEdit {
   if(!VehicleProfiles.allowed(a)||!VehicleProfiles.current(a.prefs,epoch)||!VehicleProfiles.editable(a.prefs,id))return false;
   for(String k:fields)if(!before.get(k).equals(get(k)))return false;return true;
  }
- boolean configured(){return VehicleProfiles.onlineConfigured(a.prefs,id)||SmsProfile.capture(a.prefs,id)!=null&&SmsProfile.capture(a.prefs,id).ready();}
+ boolean configured(){return VehicleProfiles.onlineConfigured(a.prefs,id)||(VariantFeatures.SMS||VariantFeatures.COMPOSER)&&SmsProfile.capture(a.prefs,id)!=null&&SmsProfile.capture(a.prefs,id).ready();}
  JSONObject credentials(SecureStorage.Kind kind)throws Exception{
   String cipher=get(kind.cipher),iv=get(kind.iv);return cipher.isEmpty()&&iv.isEmpty()?new JSONObject():new JSONObject(SecureStorage.readProfileText(a,kind,id,cipher,iv));
  }
@@ -56,7 +56,7 @@ final class ProfileConnectionEdit {
  }
  void disable(){
   if(!current()||!OnlineSettings.canSwitch(a)||VehicleProfiles.drafting(a.prefs))return;
-  new UiDialog(a).setTitle("Отключить онлайн-подключение?").setMessage(VehicleProfiles.label(a.prefs,id)+"\nSMS, имя и сохранённые учётные данные останутся. Для повторного включения выберите и проверьте источник.").setNegativeButton("Отмена",null).setPositiveButton("Отключить",(d,k)->{
+  new UiDialog(a).setTitle("Отключить онлайн-подключение?").setMessage(VehicleProfiles.label(a.prefs,id)+"\n"+((VariantFeatures.SMS||VariantFeatures.COMPOSER)?"SMS, имя":"Имя")+" и сохранённые учётные данные останутся. Для повторного включения выберите и проверьте источник.").setNegativeButton("Отмена",null).setPositiveButton("Отключить",(d,k)->{
    if(!current()||!OnlineSettings.canSwitch(a))return;
    synchronized(WidgetCommand.lock){
     if(!current()||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||WidgetRead.running.get())return;
@@ -81,7 +81,7 @@ final class ProfileConnectionEdit {
   if(VehicleProfiles.onlineConfigured(a.prefs,id)){android.widget.Button check=a.button("Проверить подключение",false);android.widget.TextView result=a.text("Проверка не меняет активный автомобиль",13,MainActivity.MUTED);a.root.addView(check);android.widget.ProgressBar progress=ConnectionProgress.add(a);a.root.addView(result);check.setOnClickListener(v->ProfileConnectionCheck.start(a,id,check,result,progress));}
   a.settingsEntry("Изменить источник","Выберите способ связи",R.drawable.ic_nav_car,()->{if(!edit.current()||!OnlineSettings.canSwitch(a))return;String[] sources=OnlineSettings.connectionSources(true);new UiDialog(a).setTitle("Источник для "+VehicleProfiles.label(a.prefs,id)).setItems(OnlineSettings.connectionLabels(sources),(d,k)->{if(edit.current())open(a,id,sources[k]);}).setNegativeButton("Отмена",null).show();});
   if(OnlineSettings.validSource(edit.oldSource))a.settingsEntry("Инструкция подключения",OnlineSettings.label(edit.oldSource),R.drawable.ic_signal,()->ConnectionHelp.show(a,edit.oldSource));
-  if(VehicleProfiles.onlineConfigured(a.prefs,id))a.settingsEntry("Отключить онлайн-подключение","SMS и профиль сохранятся",R.drawable.ic_signal,edit::disable);
+  if(VehicleProfiles.onlineConfigured(a.prefs,id))a.settingsEntry("Отключить онлайн-подключение",(VariantFeatures.SMS||VariantFeatures.COMPOSER)?"SMS и профиль сохранятся":"Профиль сохранится",R.drawable.ic_signal,edit::disable);
  }
  static void open(MainActivity a,String id,String source){
   if(!ArchivedVehicleSettings.valid(a,id)||!OnlineSettings.canSwitch(a))return;

@@ -133,6 +133,41 @@ final class RakOfflineVisualProbe {
         }
         throw new AssertionError("Primary control cannot be reached by scrolling");
     }
+    void fifthMetricHistory(MainActivity a)throws Exception{
+        final CloudScreen c=a.cloud;
+        final String pref=c.slotPref(false,4);
+        final String saved=c.p.getString(pref,null);
+        final boolean wasMetrics=c.metricsPage;
+        CustomSensors.Binding[] bindings=new CustomSensors.Binding[SensorExpression.MAX_VARS];
+        bindings[0]=CustomSensors.Binding.number("12");
+        CustomSensors.Definition d=new CustomSensors.Definition(CustomSensors.newId(),"Route fixture","Fixture","V","A","gauge",2,false,bindings);
+        try{
+            ui("fifth-hero-gsm",()->{c.closeHistory();c.p.edit().putString(pref,"gsm_level").commit();c.metricsPage=true;c.switchHero();c.render();});
+            await("fifth metric pane",()->c.heroCards.size()==6&&c.heroCards.get(4).isShown()&&c.heroCards.get(4).hasWindowFocus()&&c.heroCards.get(4).getWidth()>0&&c.heroCards.get(4).getHeight()>0);
+            ui("fifth hero short tap opens GSM history",()->{
+                String id=c.slotEntity("gsm_level").optString("entity_id");tapMetric(c.heroCards.get(4));
+                require(c.history!=null&&!c.history.journal&&c.history.ids.equals(java.util.Collections.singletonList(id)));
+                c.closeHistory();require(c.customSensors.save(d));c.p.edit().putString(pref,d.id).commit();c.render();
+            });
+            await("custom fifth metric pane",()->c.heroCards.get(4).hasWindowFocus());
+            ui("fifth hero custom tap opens editor",()->{
+                require(c.slotEntity(d.id)!=null);tapMetric(c.heroCards.get(4));
+                require(c.history==null&&clickDialog(a,"Отмена"));
+            });
+            await("return from custom editor",()->c.heroCards.get(4).hasWindowFocus());
+            ui("accessible fifth hero click opens same editor",()->{require(c.heroCards.get(4).performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK,null)&&clickDialog(a,"Отмена"));});
+            await("return from accessible editor",()->c.heroCards.get(4).hasWindowFocus());
+            ui("long press chooses sensor, not history",()->{require(c.heroCards.get(4).performLongClick()&&c.history==null&&!a.dialogs.isEmpty());for(android.app.Dialog dialog:new java.util.ArrayList<>(a.dialogs))dialog.dismiss();});
+            ui("body journal remains separate",()->{c.metricsPage=false;c.switchHero();c.openSlotHistory(true,4);require(c.history!=null&&c.history.journal);c.closeHistory();});
+        }finally{ui("restore metric route fixture",()->{c.closeHistory();for(android.app.Dialog dialog:new java.util.ArrayList<>(a.dialogs))dialog.dismiss();c.customSensors.remove(d.id);if(saved==null)c.p.edit().remove(pref).commit();else c.p.edit().putString(pref,saved).commit();c.metricsPage=wasMetrics;c.switchHero();c.render();});}
+    }
+    private static void tapMetric(View card){
+        long began=SystemClock.uptimeMillis();float x=card.getWidth()/2f,y=card.getHeight()/2f;
+        for(int action:new int[]{android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP}){
+            android.view.MotionEvent event=android.view.MotionEvent.obtain(began,SystemClock.uptimeMillis(),action,x,y,0);
+            try{require(card.dispatchTouchEvent(event));}finally{event.recycle();}
+        }
+    }
     void demoActions(MainActivity a)throws Exception{
         await("demo-initial-control-focus",()->engine(a).hasWindowFocus()&&engine(a).getWidth()>0&&engine(a).getHeight()>0);
         visibleEngine(a);
@@ -368,6 +403,29 @@ final class RakOfflineVisualProbe {
             cloud.rakOptionalInterrupted(); // already accepted primary survives the optional 503 recovery
             cloud.render();
             require(cloud.vehicleLinkStatus.getVisibility()==View.GONE&&cloud.status.getText().toString().contains("данные авто"));
+            // Simulate ordinary HA proxy failures after a valid snapshot. The real
+            // failure classifier and UI must retain cached telemetry, schedule the
+            // existing read reconnect and accept the next authenticated snapshot.
+            for(int status:new int[]{502,504}){
+                cloud.rakSnapshot(caps,state,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
+                String battery=RakApiVehicle.id("battery_voltage");long last=cloud.last;
+                require(cloud.states.containsKey(battery)&&cloud.active&&cloud.attempt==0);
+                RakApiTransport.ConnectFailure problem=new RakApiTransport.ConnectFailure(RakApiTransport.Failure.ENDPOINT);
+                problem.addSuppressed(new RakConnectionLog.Diagnostic(RakConnectionLog.Stage.HTTP,status,RakConnectionLog.ErrorClass.IO));
+                cloud.rakFailure("Synthetic upstream HTTP "+status,RakDashboard.blocksAutomaticReconnect(problem),false);
+                require(!cloud.blocked&&cloud.last==last&&cloud.states.containsKey(battery)&&cloud.attempt==1&&cloud.ui.hasCallbacks(cloud.retry));
+                cloud.ui.removeCallbacks(cloud.retry); // disposable fixture: no actual reconnect to any external server
+                cloud.rakSnapshot(caps,state,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
+                require(cloud.ready&&cloud.attempt==0&&cloud.states.containsKey(battery));
+            }
+            // Authentication failure is intentionally still blocked, not another
+            // transient proxy status. No authorization is inferred from old data.
+            RakApiTransport.ConnectFailure auth=new RakApiTransport.ConnectFailure(RakApiTransport.Failure.ENDPOINT);
+            auth.addSuppressed(new RakConnectionLog.Diagnostic(RakConnectionLog.Stage.HTTP,401,RakConnectionLog.ErrorClass.IO));
+            require(RakDashboard.blocksAutomaticReconnect(auth));
+            cloud.rakFailure("Synthetic HTTP 401",true,false);
+            require(cloud.blocked&&cloud.last==0&&cloud.states.isEmpty()&&!cloud.ui.hasCallbacks(cloud.retry));
+            cloud.blocked=false;cloud.rakSnapshot(caps,state,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
             org.json.JSONObject denied=new org.json.JSONObject().put("vehicle_data_available",false);
             cloud.rakSnapshot(denied,state,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
             cloud.render();
@@ -438,6 +496,7 @@ final class RakOfflineVisualProbe {
                 require(readyEmpty instanceof android.widget.TextView&&"Нет доступных параметров".contentEquals(((android.widget.TextView)readyEmpty).getText()));
             });
             instrumentation.waitForIdleSync();
+            fifthMetricHistory(a);
             demoActions(a);
             ui("direct-tecel-autostart-state",()->tecelAutostartReadout(a));
             ui("vehicle-status-no-last-known",()->unavailableVehicleReadouts(a));
@@ -468,8 +527,17 @@ final class RakOfflineVisualProbe {
                     android.widget.LinearLayout.LayoutParams lp=(android.widget.LinearLayout.LayoutParams)tile.getLayoutParams();
                     require(lp.width==0&&lp.weight==1f);
                 }
+                require(DemoSession.online("trunk_open")&&DemoSession.on("trunk"));
+                require(DemoSession.online("trunk_close")&&!DemoSession.on("trunk"));
+                require(!ExtraVehicleActions.supported(a.cloud,"fan_on")&&!DemoSession.online("fan_on"));
+                for(String[] pair:new String[][]{{"search","search"},{"heater","heater"},{"alarm","alarm"}}){
+                    require(DemoSession.online(pair[1]+"_on")&&DemoSession.on(pair[0]));
+                    require(DemoSession.online(pair[1]+"_off")&&!DemoSession.on(pair[0]));
+                }
+                require(!DemoSession.online("autolaunch_extend"));
                 DemoSession.engine(true);DemoSession.load(a.cloud);a.cloud.render();
-                require(ExtraVehicleActions.enabled(a.cloud,"autolaunch_extend"));
+                require(ExtraVehicleActions.enabled(a.cloud,"autolaunch_extend")&&DemoSession.remainingMinutes()==20);
+                require(DemoSession.online("autolaunch_extend")&&DemoSession.remainingMinutes()==30);
                 DemoSession.engine(false);DemoSession.load(a.cloud);
                 ExtraVehicleActions.demoSelection.clear();a.cloud.actionSignature="";a.cloud.render();
             });

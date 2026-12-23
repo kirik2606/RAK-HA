@@ -32,8 +32,8 @@ public final class WidgetRefreshWork extends Worker {
   refresh(); // Publish the running state before the read-only request.
   try{
    if(isStopped())return Result.success();
-   try(WidgetTransport t=new WidgetTransport(c,device)){active=t;if(!read.attach(t::close)||isStopped())return Result.success();WidgetTransport.Snapshot snapshot=t.get(5000);if(read.current()&&!isStopped())t.publish(snapshot);}
-  }catch(Exception ignored){if(!isStopped()&&VehicleProfiles.current(SecureStorage.prefs(c),data.getString("vehicle_profile"))&&device.equals(SecureStorage.prefs(c).getString("cloud_device",""))&&!OnlineSettings.direct(c))WidgetRead.fail(c,data.getString("vehicle_profile"),"error");}
+   try(WidgetTransport t=new WidgetTransport(c,device)){active=t;if(!read.attach(t::close)||isStopped())return Result.success();long remaining=Math.min(5000L,deadline-System.currentTimeMillis());if(remaining<=0)throw new java.net.SocketTimeoutException("Widget read expired");WidgetTransport.Snapshot snapshot=t.get(remaining);if(read.current()&&!isStopped())t.publish(snapshot);}
+  }catch(Exception ignored){if(read.current()&&!isStopped()&&VehicleProfiles.current(SecureStorage.prefs(c),data.getString("vehicle_profile"))&&device.equals(SecureStorage.prefs(c).getString("cloud_device",""))&&!OnlineSettings.direct(c))WidgetRead.fail(c,data.getString("vehicle_profile"),ignored instanceof java.net.SocketTimeoutException?"timeout":"error");}
   finally{active=null;read.end();refresh();}
   return Result.success();
  }

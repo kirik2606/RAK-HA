@@ -17,7 +17,8 @@ def licenseTask = tasks.register('generateDependencyNotices') {
     // Resolve every build: Gradle module resolution can change even when direct declarations do not.
     outputs.upToDateWhen { false }
     doLast {
-        def runtime = configurations.getByName('releaseRuntimeClasspath')
+        def graphName = project.providers.gradleProperty('rakStoreEdition').orElse('false').get().toBoolean() ? 'noSmsReleaseRuntimeClasspath' : 'releaseRuntimeClasspath'
+        def runtime = configurations.getByName(graphName)
         def graph = runtime.incoming.resolutionResult
         def modules = graph.allComponents.findAll { it.id instanceof ModuleComponentIdentifier }.sort { it.id.displayName }
         def ids = modules.collect { it.id }

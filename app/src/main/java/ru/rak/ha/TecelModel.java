@@ -41,25 +41,74 @@ final class TecelModel {
  }
  static final Set<String> CACHE_PATHS=new LinkedHashSet<>();
  static {for(String[] m:SENSORS)if(!m[0].equals("last_update")&&!m[0].equals("last_device_exchange_time"))CACHE_PATHS.add(m[1]);
-  for(String[] m:BINARY)CACHE_PATHS.add(m[1]);CACHE_PATHS.add("autolaunch");CACHE_PATHS.add("autolaunch_remaining_time");}
- // A cache event has no reliable request ID. Inside this one read window,
- // protect fields that have a strictly newer measured push; never discard an
- // unrelated first field merely because a different field arrived earlier.
- static JSONObject orderedCacheFields(JSONObject frame,Map<String,Long> newest,long source,long wall,boolean inWindow)throws JSONException{
+  for(String[] m:BINARY)CACHE_PATHS.add(m[1]);
+  for(TecelTelemetry.Definition d:TecelTelemetry.DEFINITIONS)CACHE_PATHS.add(d.path);
+  Collections.addAll(CACHE_PATHS,"autolaunch","autolaunch_remaining_time","is_dual_sim","sim_2_is_plugged");}
+ // Native null/status markers carry meaning; malformed scalars and containers do not.
+ static boolean unavailable(Object v){return v==JSONObject.NULL||v instanceof String&&
+   ("unavailable".equalsIgnoreCase(((String)v).trim())||"unknown".equalsIgnoreCase(((String)v).trim()));}
+ static Object component(JSONObject root,String path){
+  Object v=root;for(String k:path.split("\\.")){if(!(v instanceof JSONObject))return v;v=((JSONObject)v).opt(k);}return v;
+ }
+ static boolean tecelAccepts(JSONObject frame,String path,Object v){
+  if(unavailable(v))return true;
+  if(v==null||v instanceof JSONObject||v instanceof JSONArray)return false;
+  if("is_dual_sim".equals(path)||"sim_2_is_plugged".equals(path))return v instanceof Boolean;
+  if("autolaunch_remaining_time".equals(path))return !"unknown".equals(number(v,0,1440,false));
+  for(String[] m:BINARY)if(path.equals(m[1]))return v instanceof String&&!"unknown".equals(binary(m[0],(String)v));
+  for(String[] m:SENSORS)if(path.equals(m[1]))return !"unknown".equals(sensorValue(frame,m[0],path));
+  for(TecelTelemetry.Definition d:TecelTelemetry.DEFINITIONS)if(d.path.equals(path))return !"unknown".equals(d.value(frame));
+  return true;
+ }
+ static JSONObject validFields(JSONObject frame,boolean dated,Map<String,Long> clocks)throws JSONException{
   JSONObject out=frame;
   for(String path:CACHE_PATHS){
    if(!touched(frame,path))continue;
-   long high=newest.getOrDefault(path,0L);
-   if(inWindow&&high>0&&source<=high){
-    if(out==frame)out=new JSONObject(frame.toString());
-    int dot=path.indexOf('.');
-    if(dot<0)out.remove(path);
-    else {String root=path.substring(0,dot);JSONObject part=out.optJSONObject(root);
-     if(part==null)out.remove(root);else{part.remove(path.substring(dot+1));if(part.length()==0)out.remove(root);}}
-   }else if(source>0&&source<=wall&&source>high)newest.put(path,source);
+   Object value=component(frame,path);int dot=path.indexOf('.');
+   boolean badParent=dot>0&&!(frame.opt(path.substring(0,dot)) instanceof JSONObject)&&!unavailable(frame.opt(path.substring(0,dot)));
+   if(!badParent&&tecelAccepts(frame,path,value)&&(!unavailable(value)||dated||clocks.getOrDefault(path,0L)==0))continue;
+   if(out==frame)out=new JSONObject(frame.toString());
+   if(dot<0)out.remove(path);
+   else{String first=path.substring(0,dot);JSONObject parent=out.optJSONObject(first);
+    if(parent==null)out.remove(first);else{parent.remove(path.substring(dot+1));if(parent.length()==0)out.remove(first);}}
   }
-  if(out!=frame&&out.length()==1&&out.has("last_device_exchange_time"))out.remove("last_device_exchange_time");
   return out;
+ }
+ // Compare only observations of the same field. An old exchange carrying a first
+ // observation may legitimately follow a newer exchange for an unrelated field.
+ static JSONObject orderedCacheFields(JSONObject frame,Map<String,Long> newest,long source,long wall,boolean inWindow)throws JSONException{
+  frame=validFields(frame,source>0&&source<=wall,newest);
+  JSONObject out=frame;Set<String> rejected=new HashSet<>();
+  for(String path:CACHE_PATHS){
+   if(!touched(frame,path))continue;
+   long high=newest.getOrDefault(path,0L);
+   boolean dated=source>0&&source<=wall;
+   if(source>wall||high>0&&(dated&&source<high||inWindow&&(!dated||source==high)))rejected.add(path);
+   else if(dated&&source>high)newest.put(path,source);
+  }
+  if(rejected.isEmpty())return out;
+  out=new JSONObject(frame.toString());
+  for(String path:rejected){
+   int dot=path.indexOf('.');
+   if(dot<0){out.remove(path);continue;}
+   String root=path.substring(0,dot);
+   JSONObject part=out.optJSONObject(root);
+   if(part==null&&frame.has(root)&&!(frame.opt(root) instanceof JSONObject)){
+    // A null (or invalid scalar) parent invalidates every older child. Expand it
+    // only when one child has newer evidence that must survive this partial.
+    part=new JSONObject();for(String p:CACHE_PATHS)if(p.startsWith(root+".")&&!rejected.contains(p))part.put(p.substring(root.length()+1),JSONObject.NULL);
+    if(part.length()>0)out.put(root,part);else out.remove(root);
+   }else if(part!=null){part.remove(path.substring(dot+1));if(part.length()==0)out.remove(root);}
+  }
+  if(out.length()==1&&out.has("last_device_exchange_time"))out.remove("last_device_exchange_time");
+  return out;
+ }
+ // Translate a dated physical observation to the monotonic clock without
+ // refreshing old state when a cache read completes. Zero is not evidence.
+ static long elapsedObservation(long source,long wall,long elapsed){
+  if(source<=0)return elapsed;
+  if(source>wall||wall-source>=elapsed)return 0;
+  return elapsed-(wall-source);
  }
  static boolean secondSimPresent(JSONObject data){return Boolean.TRUE.equals(data.opt("is_dual_sim"))&&Boolean.TRUE.equals(data.opt("sim_2_is_plugged"));}
  static boolean secondSimAbsent(JSONObject data){return Boolean.FALSE.equals(data.opt("is_dual_sim"))||Boolean.FALSE.equals(data.opt("sim_2_is_plugged"));}
@@ -165,5 +214,12 @@ final class TecelModel {
    else if(!before.has(k)||!sameCacheValue(v,old))out.put(k,v);
   }return out;
  }
- static JSONObject merge(JSONObject into,JSONObject patch)throws JSONException{Iterator<String> keys=patch.keys();while(keys.hasNext()){String k=keys.next();Object v=patch.get(k);if(MERGE_OBJECTS.contains(k)&&v instanceof JSONObject&&into.optJSONObject(k)!=null){JSONObject target=into.optJSONObject(k),nested=(JSONObject)v;Iterator<String> child=nested.keys();while(child.hasNext()){String name=child.next();target.put(name,nested.get(name));}}else into.put(k,v);}return into;}
+ static JSONObject merge(JSONObject into,JSONObject patch)throws JSONException{Iterator<String> keys=patch.keys();while(keys.hasNext()){String k=keys.next();Object v=patch.get(k);
+  // A delta's source clock still describes its own fields; the dashboard-wide
+  // exchange marker is a high-water mark, not a reason to discard the delta.
+  if("last_device_exchange_time".equals(k)){
+   long old=VehicleSafety.observedMillis(value(into,k)),at=VehicleSafety.observedMillis(value(patch,k));
+   if(old>0&&(at<=0||at<old))continue;
+  }
+  if(MERGE_OBJECTS.contains(k)&&v instanceof JSONObject&&into.optJSONObject(k)!=null){JSONObject target=into.optJSONObject(k),nested=(JSONObject)v;Iterator<String> child=nested.keys();while(child.hasNext()){String name=child.next();target.put(name,nested.get(name));}}else into.put(k,v);}return into;}
 }

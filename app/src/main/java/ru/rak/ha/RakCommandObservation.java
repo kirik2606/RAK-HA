@@ -16,10 +16,23 @@ final class RakCommandObservation {
         }
     }
     static boolean confirmed(String key,String baseline,String observed,String measured,long attempted,String field,String value){
-        // A newly received cached provider sample must not confirm an action.
-        if(measured!=null&&!measured.isEmpty())try{
-            if(attempted<=0||Instant.parse(measured).isBefore(Instant.ofEpochMilli(attempted)))return false;
-        }catch(RuntimeException invalid){return false;}
+        return confirmed(key,baseline,observed,measured,"",attempted,field,value);
+    }
+    static boolean confirmed(String key,String baseline,String observed,String measured,String packet,long attempted,String field,String value){
+        // A baseline sampled before dispatch is not a dispatch receipt. A cached
+        // change from between those two points cannot confirm this command.
+        Instant when=Instant.ofEpochMilli(attempted),now=Instant.now(),seen=parse(observed);
+        if(attempted<=0||seen==null||!seen.isAfter(when)||seen.isAfter(now))return false;
+        if(packet!=null&&!packet.isEmpty()){
+            // Source packet ordering is not a physical measurement. It can disqualify an
+            // old replay; it cannot establish a fresh value without an HA observation.
+            Instant origin=parse(packet);
+            if(origin==null||!origin.isAfter(when)||origin.isAfter(seen)||origin.isAfter(now))return false;
+        }
+        if(measured!=null&&!measured.isEmpty()){
+            Instant physical=parse(measured);
+            if(physical==null||!physical.isAfter(when)||physical.isAfter(now))return false;
+        }
         return confirmed(key,baseline,observed,VehicleSafety.commandValue(field,value));
     }
     static String latest(String first,String second){

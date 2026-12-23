@@ -41,7 +41,21 @@ final class DirectCloudModel {
  static void engineCommands(Set<String> s){s.add("autolaunch_on");s.add("autolaunch_off");}
  static long epochMillis(Object raw){Double seconds=numeric(raw,true);return seconds!=null&&seconds>0&&seconds<4102444800L&&seconds==Math.floor(seconds)?(long)(seconds*1000):0;}
  static boolean pandoraFresh(Vehicle v,long now){long at=measuredAt(v,PANDORA,"guard",0);return at>0&&now>=at-30000&&now-at<=180000;}
- static boolean postCommandSample(Vehicle v,String field,long sent,long now){long at=measuredAt(v,PANDORA,field,0);return sent>0&&at>=sent&&at<=now+30000;}
+ // Provider display tolerances are deliberately not command proof. Rounded seconds at/before
+ // the dispatch are ambiguous, and a future provider clock must never claim completion.
+ static long externalProofAt(Vehicle v,String provider,String field){
+  if(v==null)return 0;
+  if(STARLINE.equals(provider))return starlineProofAt(v,field);
+  if(PANDORA.equals(provider))return object(v.state,"provider_future_on_receipt").optBoolean(PandoraStreamState.rawField(field))?0:measuredAt(v,PANDORA,field,0);
+  return 0;
+ }
+ static boolean externalCommandProof(Vehicle v,String provider,String field,long baseline,long sent,long received){
+  long at=externalProofAt(v,provider,field);
+  return sent>0&&received>sent&&at>sent&&at<=received&&at>baseline;
+ }
+ static boolean postCommandSample(Vehicle v,String field,long sent,long now){
+  return externalCommandProof(v,PANDORA,field,0,sent,now);
+ }
  static boolean commandFresh(Vehicle v,String provider,long now){
   if(STARLINE.equals(provider))return starlineFresh(v.activity,now);
   if(PANDORA.equals(provider))return pandoraFresh(v,now);
@@ -53,17 +67,36 @@ final class DirectCloudModel {
    if(ages!=null){String raw=PandoraStreamState.rawField(field);return ages.optLong(raw,0);}
    return v.state.optLong("provider_state_at",0);
   }
+  if(STARLINE.equals(provider)){
+   JSONObject ages=v.state.optJSONObject("starline_field_at");
+   if(ages!=null)return ages.optLong(starlineFieldKey(field),0);
+  }
   if(STARLINE.equals(provider)&&Arrays.asList("fuel_level","fuel_percent","odometer").contains(field))return v.state.optLong("starline_obd_at",0);
   if(STARLINE.equals(provider)&&Arrays.asList("remote_start","engine_running","ignition","program_neutral").contains(field))return v.state.optLong("starline_state_at",v.activity);
   if(ZONT.equals(provider)&&ZontGps.field(field))return v.state.optLong("provider_gps_at",0);
   if(ZONT.equals(provider)&&"battery_voltage".equals(field))return v.state.optLong("provider_voltage_at",0);
+  if(ZONT.equals(provider)&&v.state.has("provider_io_field_at"))return object(v.state,"provider_io_field_at").optLong(zontField(field),0);
   return received;
  }
  // ZONT documented Delta-time Array: positive absolute timestamp, negative offset.
  static JSONObject zontVoltage(JSONObject response,long now)throws JSONException{
+  JSONObject observation=zontVoltageObservation(response,now);
+  return observation!=null&&observation.has("value")&&now-observation.getLong("at")<=660000?observation:null;
+ }
+ static JSONObject mergeZontVoltage(JSONObject prior,JSONObject response,long now)throws JSONException{
+  JSONObject sample=zontVoltageObservation(response,now);
+  if(sample==null)return prior;
+  if(prior==null)return sample;
+  long at=sample.getLong("at"),old=prior.getLong("at");
+  if(at<old)return prior;
+  if(at>old)return sample;
+  if(!prior.has("value"))return prior;
+  return sample.has("value")&&Double.compare(sample.getDouble("value"),prior.getDouble("value"))==0?prior:obj("at",at);
+ }
+ private static JSONObject zontVoltageObservation(JSONObject response,long now)throws JSONException{
   if(response==null||!Boolean.TRUE.equals(response.opt("ok")))return null;
   JSONArray samples=object(response,"ztc_state").optJSONArray("voltage");if(samples==null)return null;
-  long stamp=0;Double voltage=null;
+  long stamp=0,acceptedAt=0;Double voltage=null;
   for(int i=0;i<samples.length();i++){
    JSONArray pair=samples.optJSONArray(i);if(pair==null||pair.length()!=2)return null;
    Object raw=pair.opt(0);if(!(raw instanceof Integer)&&!(raw instanceof Long))return null;
@@ -72,37 +105,150 @@ final class DirectCloudModel {
    else if(delta<0&&delta>=-4102444800L&&stamp>0)next=stamp-delta;
    else return null;
    if(next<stamp||next>=4102444800L)return null;
-   stamp=next;voltage=numeric(pair.opt(1),false);
+   stamp=next;Object rawValue=pair.opt(1);Double parsed=numeric(rawValue,false);
+   if(stamp*1000L<=now&&(parsed!=null&&parsed>=0||TecelModel.unavailable(rawValue))){acceptedAt=stamp;voltage=parsed;}
   }
-  long age=now-stamp*1000L;
-  return voltage!=null&&voltage>=0&&stamp>0&&age>=0&&age<=660000?obj("value",voltage,"at",stamp*1000L):null;
+  if(acceptedAt<=0)return null;
+  return voltage!=null?obj("value",voltage,"at",acceptedAt*1000L):obj("at",acceptedAt*1000L);
  }
  static JSONObject pandoraStats(JSONObject original)throws JSONException{
   JSONObject stats=new JSONObject(original.toString());
   for(String layer:new String[]{"can","heater"}){JSONObject nested=original.optJSONObject(layer);if(nested!=null){Iterator<String> it=nested.keys();while(it.hasNext()){String k=it.next();stats.put(k,nested.opt(k));}}}
   return stats;
  }
+ // The observation clocks also record explicit invalidations; absence never creates a tombstone.
+ static String starlineFieldKey(String field){
+  switch(field){
+   case "ignition":return "ignition_switch";
+   case "odometer":return "route";
+   case "temperature":return "inside_temp";
+   case "engine_temperature":return "engine_temp";
+   case "outside_temperature":return "outside_temp";
+   case "battery_voltage":return "accum_voltage";
+   case "latitude":case "longitude":return "geo";
+   case "satellites":return "geo_ext";
+   case "sim_balance":return "balance";
+   case "connection":return "connection_state";
+   default:return field;
+  }
+ }
+ static boolean starlineFieldKnown(Vehicle v,String field){
+  JSONObject ages=v.state.optJSONObject("starline_field_at");
+  return ages!=null&&ages.has(starlineFieldKey(field));
+ }
+ static long starlineProofAt(Vehicle v,String field){
+  JSONObject precise=v.state.optJSONObject("starline_field_precise");
+  return precise!=null&&precise.optBoolean(starlineFieldKey(field),false)&&!object(v.state,"starline_future_on_receipt").optBoolean(starlineFieldKey(field))?
+    measuredAt(v,STARLINE,field,0):0;
+ }
+ static void starlineObserved(JSONObject projected,String key,long at,boolean precise)throws JSONException{
+  JSONObject ages=projected.optJSONObject("starline_field_at"),quality=projected.optJSONObject("starline_field_precise");
+  if(ages==null){ages=new JSONObject();projected.put("starline_field_at",ages);}
+  if(quality==null){quality=new JSONObject();projected.put("starline_field_precise",quality);}
+  ages.put(key,at);quality.put(key,precise);
+ }
+ static void markFutureFields(JSONObject state,long received)throws JSONException{
+  JSONObject block=object(state,"starline_future_on_receipt"),ages=object(state,"starline_field_at");
+  Iterator<String> fields=ages.keys();while(fields.hasNext()){String k=fields.next();if(ages.optLong(k)>received)block.put(k,true);}
+  if(block.length()>0)state.put("starline_future_on_receipt",block);
+ }
+ static boolean starlineUnavailable(Object value){
+  return value==JSONObject.NULL||value instanceof String&&"unavailable".equalsIgnoreCase(((String)value).trim());
+ }
+ static boolean starlineHasPreciseFields(JSONObject projected){
+  JSONObject quality=object(projected,"starline_field_precise");Iterator<String> keys=quality.keys();
+  while(keys.hasNext())if(quality.optBoolean(keys.next(),false))return true;
+  return false;
+ }
+ static void starlinePresence(JSONObject projected,JSONObject original,String raw,long at,boolean precise,String... fields)throws JSONException{
+  if(!original.has(raw))return;
+  // Only an accepted typed value or a dated explicit unavailable marker is an observation.
+  // An unknown enum, wrong type or out-of-range value must not erase a field or raise its watermark.
+  boolean unavailable=at>0&&starlineUnavailable(original.opt(raw));
+  for(String field:fields)if(projected.has(field)||unavailable)starlineObserved(projected,field,at,precise);
+ }
+ // Independent provider values are ordered by their own clock. A same-time detailed measurement
+ // has precedence over an account activity projection; equal conflicting replay cannot replace it.
+ static JSONObject mergeStarlineFields(JSONObject before,JSONObject patch)throws JSONException{
+  JSONObject out=new JSONObject(before.toString());
+  JSONObject ages=patch.optJSONObject("starline_field_at"),precise=patch.optJSONObject("starline_field_precise");
+  if(ages!=null){
+   Iterator<String> keys=ages.keys();
+   while(keys.hasNext()){
+    String key=keys.next();long newer=ages.optLong(key),older=object(out,"starline_field_at").optLong(key);
+    boolean known=object(out,"starline_field_at").has(key),exact=precise!=null&&precise.optBoolean(key,false),
+      oldExact=object(out,"starline_field_precise").optBoolean(key,false);
+    Object value=patch.opt(key),previous=out.opt(key);
+    boolean same=Objects.equals(value,previous);
+    // ts_activity is a proxy for account row ordering, not a physical field measurement.
+    // Repeated identical account reads cannot renew the clock of the retained observation.
+    boolean timerDecrease="starline_timer_raw".equals(key)&&exact&&oldExact&&value instanceof Integer&&previous instanceof Integer&&
+      (Integer)value<(Integer)previous;
+    boolean measuredInvalidation=exact&&oldExact&&value==null&&previous!=null;
+    if(known&&(!exact&&same&&value!=null||newer<older||newer==older&&(!exact||oldExact)&&!timerDecrease&&!measuredInvalidation))continue;
+    if(value==null||value==JSONObject.NULL)out.remove(key);else out.put(key,value);
+    starlineObserved(out,key,newer,exact);
+    boolean blocked=object(patch,"starline_future_on_receipt").optBoolean(key)||newer==older&&object(out,"starline_future_on_receipt").optBoolean(key);
+    JSONObject b=object(out,"starline_future_on_receipt");if(blocked)b.put(key,true);else b.remove(key);
+    if(b.length()>0)out.put("starline_future_on_receipt",b);else out.remove("starline_future_on_receipt");
+   }
+  }
+  for(String key:new String[]{"starline_state_at","starline_obd_at"})
+   if(patch.has(key))out.put(key,Math.max(out.optLong(key),patch.optLong(key)));
+  return out;
+ }
  static JSONObject starlineObd(JSONObject response,String device,long now)throws JSONException{
   JSONObject data=response.optJSONObject("data");if(data==null||!device.equals(id(data.opt("device_id"))))return null;
   JSONObject obd=data.optJSONObject("obd");if(obd==null)return null;
   long at=epochMillis(obd.opt("ts"));if(at<=0||at>now+30000)return null;
-  JSONObject values=obj("starline_obd_at",at);
-  number(values,"fuel_level",obd.opt("fuel_litres"),false,0,Double.MAX_VALUE);
-  number(values,"fuel_percent",obd.opt("fuel_percent"),false,0,100);
-  number(values,"route",obd.opt("mileage"),false,0,Double.MAX_VALUE);
+  JSONObject values=new JSONObject();
+  for(String[] pair:new String[][]{{"fuel_level","fuel_litres"},{"fuel_percent","fuel_percent"},{"route","mileage"}}){
+   if(!obd.has(pair[1]))continue;
+   number(values,pair[0],obd.opt(pair[1]),false,0,"fuel_percent".equals(pair[0])?100:Double.MAX_VALUE);
+   starlinePresence(values,obd,pair[1],at,true,pair[0]);
+  }
+  markFutureFields(values,now);
+  if(starlineHasPreciseFields(values))values.put("starline_obd_at",at);
   return values;
+ }
+ static void cacheStarlineObd(Map<String,JSONObject> cache,String id,JSONObject sample)throws JSONException{
+  // Missing response/optional read error is not a measurement or revoked capability.
+  if(sample!=null)cache.put(id,mergeStarlineFields(cache.getOrDefault(id,new JSONObject()),sample));
+ }
+ static void attachStarlineObd(Vehicle v,JSONObject sample)throws JSONException{
+  if(sample==null)return;
+  JSONObject merged=mergeStarlineFields(v.state,sample);
+  Iterator<String> keys=object(sample,"starline_field_at").keys();
+  while(keys.hasNext()){String k=keys.next();if(merged.has(k))v.state.put(k,merged.opt(k));else v.state.remove(k);}
+  for(String k:new String[]{"starline_field_at","starline_field_precise","starline_future_on_receipt","starline_obd_at"})if(merged.has(k))v.state.put(k,merged.opt(k));
+ }
+ static void clearStarlineObd(Vehicle v){
+  for(String field:new String[]{"fuel_level","fuel_percent","route"}){
+   v.state.remove(field);object(v.state,"starline_field_at").remove(field);object(v.state,"starline_field_precise").remove(field);
+  }
+  v.state.remove("starline_obd_at");
  }
  static long starlineActivity(JSONObject raw){Double seconds=numeric(raw.opt("ts_activity"),true);return seconds!=null&&seconds>0&&seconds<4102444800L?(long)(seconds*1000):0;}
  static boolean starlineFresh(long activity,long now){return activity>0&&now-activity>=-30000&&now-activity<=660000;}
+ static void retainOwnedStarlineCatalog(JSONArray own,Map<String,?> catalog,Map<String,?> expires){
+  Set<String> eligible=new HashSet<>();
+  for(int i=0;i<own.length();i++){
+   JSONObject row=own.optJSONObject(i);if(row==null||!contains(row.optJSONArray("functions"),"state"))continue;
+   String id=id(row.opt("device_id"));if(!id.isEmpty())eligible.add(id);
+  }
+  catalog.keySet().retainAll(eligible);expires.keySet().retainAll(eligible);
+ }
  static Map<String,String> starlineControls(JSONObject raw,boolean owned){
-  Map<String,String> out=new HashMap<>();JSONObject car=object(raw,"car_state");
+  Map<String,String> out=new HashMap<>();
   if(!owned||!contains(raw.optJSONArray("functions"),"state"))return out;
   Set<String> types=new HashSet<>();Object controls=raw.opt("controls");
   if(controls instanceof JSONArray){JSONArray items=(JSONArray)controls;for(int i=0;i<items.length();i++){Object value=items.opt(i);if(value instanceof String)types.add((String)value);else if(value instanceof JSONObject&&((JSONObject)value).opt("type") instanceof String)types.add(((JSONObject)value).optString("type"));}}
   else if(controls instanceof JSONObject){JSONObject items=(JSONObject)controls;Iterator<String> it=items.keys();while(it.hasNext()){String k=it.next();if(items.opt(k) instanceof JSONObject)types.add(k);}}
   String[][] mapping={{"guard_on","arm","arm_start"},{"guard_off","arm","arm_stop"},{"autolaunch_on","ign","ign_start"},{"autolaunch_off","ign","ign_stop"}};
-  for(String[] m:mapping){Object observed=m[0].startsWith("guard_")?car.opt("arm"):car.opt("r_start");if(bool(observed)==null)continue;if(types.contains(m[1]))out.put(m[0],m[1]);else if(types.contains(m[2]))out.put(m[0],m[2]);}
-  if(types.contains("ign_start")&&bool(car.opt("r_start"))!=null)out.put("autolaunch_extend","ign_start");
+  // State bits determine current observations, not the current authenticated catalogue's grants.
+  for(String[] m:mapping){if(types.contains(m[1]))out.put(m[0],m[1]);else if(types.contains(m[2]))out.put(m[0],m[2]);}
+  // A declared native start command can support Extend; actual dispatch still requires a live active timer.
+  if(types.contains("ign_start"))out.put("autolaunch_extend","ign_start");
   if(types.contains("disarm_trunk"))out.put("trunk_open","disarm_trunk");
   if(types.contains("poke"))out.put("search_on","poke");
   if(types.contains("dvr")){out.put("video_on","dvr");out.put("video_off","dvr");}
@@ -111,20 +257,40 @@ final class DirectCloudModel {
   return out;
  }
  static Vehicle starline(JSONObject raw,boolean owned)throws JSONException{
-  String id=id(raw.opt("device_id"));Boolean online=bitBoolean(raw.opt("status"));if(id.isEmpty()||online==null)return null;
+  String id=id(raw.opt("device_id"));if(id.isEmpty())return null;
+  Boolean online=bitBoolean(raw.opt("status"));
+  long now=System.currentTimeMillis();
+  long activity=starlineActivity(raw),physical=epochMillis(object(raw,"car_state").opt("ts"));
+  if(activity>now+30000)activity=0;
+  if(physical>now+30000)physical=0;
   JSONObject state=new JSONObject(),car=object(raw,"car_state");Set<String> commands=new HashSet<>();
   toggle(state,"connection_state",online,"Connected","Disconnected");
-  guard(state,bool(car.opt("arm")));starlineEngineBits(state,car);
-  toggle(state,"hood",bool(car.opt("hood")),"Open","Close");toggle(state,"trunk",bool(car.opt("trunk")),"Open","Close");
-  toggle(state,"alarm",bool(car.opt("alarm")),"On","Off");toggle(state,"parking_brake",bool(car.opt("hbrake")),"On","Off");
-  if(bool(car.opt("door"))!=null)state.put("doors",car.opt("door"));
+  starlinePresence(state,raw,"status",activity,false,"connection_state");
+  starlineStateProjection(state,car,physical>0?physical:activity,physical>0);
+  markFutureFields(state,now);
+  if(physical>0&&starlineHasPreciseFields(state))state.put("starline_state_at",physical);
   number(state,"accum_voltage",raw.opt("battery"),false,0,100);number(state,"inside_temp",raw,"ctemp",false);number(state,"engine_temp",raw,"etemp",false);
-  JSONObject position=object(raw,"position");coords(state,position.opt("x"),position.opt("y"),false);
+  for(String[] p:new String[][]{{"battery","accum_voltage"},{"ctemp","inside_temp"},{"etemp","engine_temp"}})
+   starlinePresence(state,raw,p[0],activity,false,p[1]);
+  JSONObject position=object(raw,"position");
+  if(position.has("x")&&position.has("y"))coords(state,position.opt("x"),position.opt("y"),false);
+  boolean unavailablePosition=activity>0&&starlineUnavailable(raw.opt("position"));
+  // A location is a complete pair. A malformed half is ignored; an explicitly unavailable
+  // axis invalidates that pair only, and the independent satellite reading is preserved.
+  if(state.has("geo")||unavailablePosition||activity>0&&(starlineUnavailable(position.opt("x"))||starlineUnavailable(position.opt("y"))))
+   starlineObserved(state,"geo",activity,false);
   Double sats=numeric(position.opt("sat_qty"),false);if(sats!=null&&sats>=0)state.put("geo_ext",obj("gnss_sat_used",sats));
-  Double gsm=numeric(raw.opt("gsm_lvl"),false);if(online&&gsm!=null&&gsm>=1&&gsm<=30)state.put("gsm_level",(gsm-1)*10/29);
-  JSONObject balance=object(object(raw,"balance"),"active");Double b=numeric(balance.opt("value"),false);if(b!=null)state.put("balance",obj("value",b));
+  if(unavailablePosition)starlineObserved(state,"geo_ext",activity,false);
+  else starlinePresence(state,position,"sat_qty",activity,false,"geo_ext");
+  Double gsm=numeric(raw.opt("gsm_lvl"),false);if(Boolean.TRUE.equals(online)&&gsm!=null&&gsm>=1&&gsm<=30)state.put("gsm_level",(gsm-1)*10/29);
+  starlinePresence(state,raw,"gsm_lvl",activity,false,"gsm_level");
+  JSONObject balanceRoot=object(raw,"balance"),balance=object(balanceRoot,"active");
+  Double b=numeric(balance.opt("value"),false);if(b!=null)state.put("balance",obj("value",b));
+  if(activity>0&&(starlineUnavailable(raw.opt("balance"))||starlineUnavailable(balanceRoot.opt("active"))))
+   starlineObserved(state,"balance",activity,false);
+  else starlinePresence(state,balance,"value",activity,false,"balance");
   Map<String,String> controls=starlineControls(raw,owned);commands.addAll(controls.keySet());
-  return new Vehicle(id,name(raw,"alias","Автомобиль StarLine"),state,commands,controls,starlineActivity(raw));
+  return new Vehicle(id,name(raw,"alias","Автомобиль StarLine"),state,commands,controls,activity);
  }
  static void starlineEngineBits(JSONObject state,JSONObject car)throws JSONException{
   toggle(state,"ignition_switch",bool(car.opt("run")),"EngineOn","EngineOff");
@@ -132,39 +298,42 @@ final class DirectCloudModel {
    Boolean value=bool(car.opt(pair[0]));if(value!=null)state.put(pair[1],value);
   }
  }
- /** Official v3 selected-vehicle data can replace one read; never carries command grants. */
+ static void starlineStateProjection(JSONObject state,JSONObject car,long stamp,boolean precise)throws JSONException{
+  starlineEngineBits(state,car);guard(state,bool(car.opt("arm")));
+  toggle(state,"hood",bool(car.opt("hood")),"Open","Close");toggle(state,"trunk",bool(car.opt("trunk")),"Open","Close");
+  toggle(state,"alarm",bool(car.opt("alarm")),"On","Off");toggle(state,"parking_brake",bool(car.opt("hbrake")),"On","Off");
+  if(car.opt("door") instanceof Boolean)state.put("doors",car.opt("door"));
+  Object timer=car.opt("r_start_timer");
+  if(timer instanceof Integer&&(Integer)timer>=0&&(Integer)timer<=86400)state.put("starline_timer_raw",timer);
+  starlinePresence(state,car,"arm",stamp,precise,"guard","central_lock","central_lock_source");
+  for(String[] pair:new String[][]{{"run","ignition_switch"},{"ign","engine_running"},{"r_start","remote_start"},
+    {"neutral","program_neutral"},{"hood","hood"},{"trunk","trunk"},{"alarm","alarm"},{"hbrake","parking_brake"},
+    {"door","doors"},{"r_start_timer","starline_timer_raw"}})
+   starlinePresence(state,car,pair[0],stamp,precise,pair[1]);
+ }
+ /** Selected-vehicle detail is a patch; it never carries command grants. */
  static Vehicle starlineDetail(Vehicle before,JSONObject reply,long now)throws JSONException{
   if(before==null||reply==null)return null;
   JSONObject data=reply.optJSONObject("data");if(data==null||!before.id.equals(id(data.opt("device_id"))))return null;
   JSONObject car=data.optJSONObject("state");
-  Object status=data.opt("status");long activity=epochMillis(data.opt("activity_ts"));
-  if(car==null||!(status instanceof Integer)||((Integer)status!=1&&(Integer)status!=2)||activity<=0||activity>now+30000)return null;
-  long measured=epochMillis(car.opt("ts")),prior=before.state.optLong("starline_state_at",0);
-  if(measured<=0||measured>now+30000||measured<prior||before.activity>0&&activity<before.activity)return null;
-  JSONObject state=new JSONObject(before.state.toString());
-  for(String k:new String[]{"starline_timer_raw","starline_timer_observed","starline_timer_deadline_elapsed","ignition_switch","engine_running","remote_start","program_neutral","guard","central_lock","central_lock_source","hood","trunk","alarm","parking_brake","doors"})state.remove(k);
-  state.put("starline_state_at",measured);
-  toggle(state,"connection_state",(Integer)status==1,"Connected","Disconnected");
-  starlineEngineBits(state,car);
-  guard(state,bool(car.opt("arm")));toggle(state,"hood",bool(car.opt("hood")),"Open","Close");
-  toggle(state,"trunk",bool(car.opt("trunk")),"Open","Close");toggle(state,"alarm",bool(car.opt("alarm")),"On","Off");
-  toggle(state,"parking_brake",bool(car.opt("hbrake")),"On","Off");
-  if(car.opt("door") instanceof Boolean)state.put("doors",car.opt("door"));
-  Object timer=car.opt("r_start_timer");
-  if(timer instanceof Integer&&(Integer)timer>=0&&(Integer)timer<=86400)state.put("starline_timer_raw",timer);
-  return new Vehicle(before.id,before.name,state,before.commands,before.starControls,activity);
+  long activity=epochMillis(data.opt("activity_ts")),measured=car==null?0:epochMillis(car.opt("ts"));
+  if(measured<=0||measured>now+30000||activity>now+30000)return null;
+  JSONObject patch=new JSONObject();
+  Object status=data.opt("status");
+  if(status instanceof Integer&&((Integer)status==1||(Integer)status==2))
+   toggle(patch,"connection_state",(Integer)status==1,"Connected","Disconnected");
+  if(activity>0)starlinePresence(patch,data,"status",activity,false,"connection_state");
+  starlineStateProjection(patch,car,measured,true);
+  markFutureFields(patch,now);
+  if(starlineHasPreciseFields(patch))patch.put("starline_state_at",measured);
+  JSONObject state=mergeStarlineFields(before.state,patch);
+  return new Vehicle(before.id,before.name,state,before.commands,before.starControls,Math.max(activity,before.activity));
  }
- /** A delayed account response is not newer evidence than the same vehicle's detailed state. */
+ /** Account rows supply current permissions independently of carried telemetry. */
  static Vehicle reconcileStarline(Vehicle prior,Vehicle incoming)throws JSONException{
-  if(prior==null||!prior.id.equals(incoming.id)||incoming.activity>prior.activity||prior.state.optLong("starline_state_at",0)<=0)return incoming;
-  JSONObject state=new JSONObject(incoming.state.toString());
-  state.put("starline_state_at",prior.state.optLong("starline_state_at"));
-  for(String key:new String[]{"ignition_switch","engine_running","remote_start","program_neutral"}){
-   Object earlier=incoming.state.opt(key),detail=prior.state.opt(key);
-   state.remove(key);
-   if(detail!=null&&(incoming.activity<prior.activity||Objects.equals(earlier,detail)))state.put(key,detail);
-  }
-  return new Vehicle(incoming.id,incoming.name,state,incoming.commands,incoming.starControls,prior.activity);
+  if(prior==null||!prior.id.equals(incoming.id))return incoming;
+  JSONObject state=mergeStarlineFields(prior.state,incoming.state);
+  return new Vehicle(incoming.id,incoming.name,state,incoming.commands,incoming.starControls,Math.max(incoming.activity,prior.activity));
  }
  static AutostartState autostart(Vehicle v,String provider,long now,long elapsed){
   if(v==null)return new AutostartState(null,null,null,null,AutostartState.Phase.UNKNOWN,AutostartState.Readiness.UNKNOWN,false,true,null,null);
@@ -172,12 +341,14 @@ final class DirectCloudModel {
   boolean online="Connected".equals(s.opt("connection_state"))&&commandFresh(v,provider,now);
   long core=measuredAt(v,provider,"remote_start",now);
   boolean current=online&&AutostartState.recent(core,now,AutostartState.SAMPLE_MS);
-  Boolean active=current?bool(s.opt("remote_start")):null, neutral=current?bool(s.opt("program_neutral")):null;
+  boolean ignitionCurrent=online&&AutostartState.recent(measuredAt(v,provider,"ignition",now),now,AutostartState.SAMPLE_MS);
+  boolean neutralCurrent=online&&AutostartState.recent(measuredAt(v,provider,"program_neutral",now),now,AutostartState.SAMPLE_MS);
+  Boolean active=current?bool(s.opt("remote_start")):null, neutral=neutralCurrent?bool(s.opt("program_neutral")):null;
   long physicalAt=measuredAt(v,provider,"engine_running",now),rpmAt=measuredAt(v,provider,"rpm",now);
   Boolean explicit=online&&AutostartState.recent(physicalAt,now,AutostartState.SAMPLE_MS)?bool(s.opt("engine_running")):null;
   String rpm=online&&AutostartState.recent(rpmAt,now,AutostartState.SAMPLE_MS)?s.optString("rpm"):"";
   Boolean running=AutostartState.physical(explicit,physicalAt,rpm,rpmAt);
-  Boolean ignition=current?"EngineOn".equals(s.opt("ignition_switch"))?Boolean.TRUE:"EngineOff".equals(s.opt("ignition_switch"))?Boolean.FALSE:null:null;
+  Boolean ignition=ignitionCurrent?"EngineOn".equals(s.opt("ignition_switch"))?Boolean.TRUE:"EngineOff".equals(s.opt("ignition_switch"))?Boolean.FALSE:null:null;
   boolean starting=current&&"starting".equals(s.opt("remote_start_phase"));
   AutostartState.Readiness readiness=AutostartState.readiness(s.optString("remote_start_readiness"),s.has("remote_start_readiness"));
   Integer seconds=null,minutes=null;
@@ -206,15 +377,22 @@ final class DirectCloudModel {
   JSONArray firmware=raw.optJSONArray("firmware_version");Object build=firmware==null?null:firmware.opt(1);int fw=build instanceof Integer?((Integer)build):-1;
   if(fw>=0)state.put("zont_firmware_build",fw);
   if(io.opt("siren") instanceof Boolean){commands.add("siren_on");commands.add("siren_off");}
-  JSONObject auto=object(io,"auto-ignition");if(Boolean.TRUE.equals(auto.opt("available"))){engineCommands(commands);if(fw>=236)commands.add("autolaunch_extend");
+  JSONObject auto=object(io,"auto-ignition");
+  if(Boolean.TRUE.equals(auto.opt("available"))){engineCommands(commands);if(fw>=236)commands.add("autolaunch_extend");
    JSONObject config=object(auto,"configuration");
    if(fw>=241&&Boolean.TRUE.equals(config.opt("engine"))&&Boolean.TRUE.equals(config.opt("webasto"))){commands.add("autolaunch_combined");state.put("zont_combined_supported",true);}
-   Object status=auto.opt("state"),motor=object(auto,"current_mode").opt("engine");
+   Object status=auto.opt("state");
    if(status instanceof String&&state.opt("engine_running") instanceof Boolean)state.put("zont_autostart_idle","disabled".equals(status)&&Boolean.FALSE.equals(state.opt("engine_running")));
+  }
+  // Telemetry and command capability are separate contracts. A partial reply
+  // can report the actual state/deadline without repeating "available".
+  if(!auto.has("available")||Boolean.TRUE.equals(auto.opt("available"))){
+   Object status=auto.opt("state"),motor=object(auto,"current_mode").opt("engine");
    if("disabled".equals(status)||Boolean.FALSE.equals(motor)&&Arrays.asList("webasto","webasto-confirmed","enabled").contains(status))state.put("remote_start",false);
    if("enabled".equals(status)&&Boolean.TRUE.equals(motor))state.put("remote_start",true);
    if("enabling".equals(status)||Arrays.asList("webasto","webasto-confirmed").contains(status)&&Boolean.TRUE.equals(motor))state.put("remote_start_phase","starting");
-   long until=epochMillis(auto.opt("until"));if(until>0)state.put("remote_until",until/1000);}
+   long until=epochMillis(auto.opt("until"));if(until>0)state.put("remote_until",until/1000);
+  }
   if(Boolean.FALSE.equals(auto.opt("available"))||Boolean.FALSE.equals(object(auto,"configuration").opt("engine")))state.put("remote_start_readiness","blocked");
   if(Boolean.TRUE.equals(auto.opt("available"))){
    JSONObject config=object(auto,"configuration"),mode=object(auto,"current_mode");
@@ -235,6 +413,151 @@ final class DirectCloudModel {
   String operator=name(gsm,"operator","");if(!operator.isEmpty())state.put("sim_1_vendor",operator);
   Double balance=numeric(io.opt("balance-value"),true);if(balance!=null)state.put("balance",obj("value",balance));
   return new Vehicle(id,name(raw,"name",name(modern,"name","Автомобиль ZONT")),state,commands);
+ }
+ // ZONT legacy IO does not include physical measurement time. Preserve
+ // receipt-of-field clocks independently and label carried observations as
+ // carried; the previous catalogue / safety grants must never be copied.
+ static String zontField(String field){
+  switch(field){
+  case "ignition":return "ignition_switch";
+  case "connection":return "connection_state";
+  case "temperature":return "inside_temp";
+  case "outside_temperature":return "outside_temp";
+  case "engine_temperature":return "engine_temp";
+  case "sim_vendor":return "sim_1_vendor";
+  case "sim_balance":return "balance";
+  default:return field;
+  }
+ }
+ static boolean zontFieldKnown(Vehicle v,String field){
+  return object(v.state,"provider_io_field_at").has(zontField(field));
+ }
+ static boolean zontFieldObserved(Vehicle v,String field){
+  return Boolean.TRUE.equals(object(v.state,"provider_io_observed").opt(zontField(field)));
+ }
+ // ZONT legacy reports IO observations, not vehicle measurement time. A carried value
+ // may be displayed, but cannot independently attest to an action sent afterwards.
+ static boolean zontCommandObservation(Vehicle v,String command,long sent,long now){
+  if(v==null||sent<=0||now<sent)return false;
+  boolean start="autolaunch_on".equals(command),stop="autolaunch_off".equals(command);
+  String field=start||stop?"remote_start":command.startsWith("guard_")?"guard":"";
+  if(field.isEmpty())return false;
+  long at=measuredAt(v,ZONT,field,0);
+  if(at<=sent||at>now)return false;
+  if(start){
+   long engine=measuredAt(v,ZONT,"engine_running",0);
+   return Boolean.TRUE.equals(v.state.opt("remote_start"))&&Boolean.TRUE.equals(v.state.opt("engine_running"))
+       &&engine>sent&&engine<=now&&(zontFieldObserved(v,field)||zontFieldObserved(v,"engine_running"));
+  }
+  return zontFieldObserved(v,field)&&(stop?Boolean.FALSE.equals(v.state.opt(field))
+    :("guard_on".equals(command)?"SafeGuardOn":"SafeGuardOff").equals(v.state.opt(field)));
+ }
+ static Vehicle reconcileZont(Vehicle prior,JSONObject raw,JSONObject modern,long received)throws JSONException{
+  // Preserve the last authenticated temperature slot catalogue, not grants.
+  String id=id(raw.has("id")?raw.opt("id"):raw.opt("device_id"));
+  if(prior!=null&&!prior.id.equals(id))prior=null;
+  JSONObject effective=raw;
+  Object rawSlots=TecelModel.component(raw,"temperature_conf.assignments");
+  boolean newSlots=rawSlots instanceof JSONArray||TecelModel.unavailable(rawSlots);
+  if(rawSlots instanceof JSONArray)for(int i=0;i<((JSONArray)rawSlots).length();i++){
+   Object slot=((JSONArray)rawSlots).opt(i);
+   if(!(slot instanceof String)&&!TecelModel.unavailable(slot)){newSlots=false;break;}
+  }
+  if(!newSlots&&prior!=null){
+   JSONArray old=prior.state.optJSONArray("provider_temperature_slots");
+   if(old!=null){
+    effective=new JSONObject(raw.toString());
+    JSONObject conf=effective.optJSONObject("temperature_conf");
+    if(conf==null){conf=new JSONObject();effective.put("temperature_conf",conf);}
+    conf.put("assignments",old);
+   }
+  }
+  Vehicle live=zont(effective,modern);if(live==null)return null;
+  JSONObject state=live.state,clocks=new JSONObject(),observed=new JSONObject();
+  String[][] fields={{"guard","io.guard-state"},{"central_lock","io.guard-state"},{"central_lock_source","io.guard-state"},
+    {"hood","io.hood"},{"trunk","io.trunk"},{"ignition_switch","io.ignition-state"},{"engine_running","io.engine-state"},
+    {"doors","io.doors"},{"siren","io.siren"},{"gsm_level","io.gsm-state.level"},{"sim_1_vendor","io.gsm-state.operator"},{"balance","io.balance-value"}};
+  for(String[] pair:fields)copyZontField(prior,state,clocks,observed,pair[0],TecelModel.touched(raw,pair[1])&&(state.has(pair[0])||TecelModel.unavailable(TecelModel.component(raw,pair[1]))),received);
+  copyZontField(prior,state,clocks,observed,"connection_state",modern.has("online")&&(state.has("connection_state")||TecelModel.unavailable(modern.opt("online"))),received);
+  zontRemoteFields(prior,raw,state,clocks,observed,received);
+  JSONArray slots=object(effective,"temperature_conf").optJSONArray("assignments"),readings=object(raw,"io").optJSONArray("temperature");
+  if(slots!=null)state.put("provider_temperature_slots",slots);
+  JSONArray oldSlots=prior==null?null:prior.state.optJSONArray("provider_temperature_slots");
+  boolean remapped=newSlots&&(oldSlots==null||slots==null||!oldSlots.toString().equals(slots.toString()));
+  for(String[] temp:new String[][]{{"inside_temp","cabin"},{"engine_temp","engine"},{"outside_temp","outside"}}){
+   boolean touched=remapped||TecelModel.unavailable(TecelModel.component(raw,"io.temperature"));
+   if(slots!=null&&readings!=null)for(int i=0;i<Math.min(slots.length(),readings.length());i++)if(temp[1].equals(slots.optString(i))){
+    Object entry=readings.opt(i);JSONObject rec=readings.optJSONObject(i);
+    touched|=state.has(temp[0])||TecelModel.unavailable(entry)||rec!=null&&(
+      TecelModel.unavailable(rec.opt("state"))||Arrays.asList("error","disconnected").contains(rec.opt("state"))
+      ||"ok".equals(rec.opt("state"))&&TecelModel.unavailable(rec.opt("value")));
+   }
+   copyZontField(prior,state,clocks,observed,temp[0],touched,received);
+  }
+  state.put("provider_io_field_at",clocks);state.put("provider_io_observed",observed);
+  return live;
+ }
+ // The legacy protocol can report a phase and engine mode separately.
+ // Track the two authenticated fields; only infer a result when both agree.
+ // A transition out of disabled (or explicit invalidation) is a new episode:
+ // even a true mode from the previous engine session is not its evidence.
+ private static void zontRemoteFields(Vehicle prior,JSONObject raw,JSONObject state,JSONObject clocks,JSONObject observed,long received)throws JSONException{
+  JSONObject auto=object(object(raw,"io"),"auto-ignition");
+  JSONObject old=prior==null?new JSONObject():object(prior.state,"provider_zont_auto");
+  JSONObject evidence=new JSONObject(old.toString());
+  String before=old.optString("status","");
+  long statusAt=old.optLong("status_at",0),motorAt=old.optLong("motor_at",0);
+  Object rawStatus=TecelModel.component(raw,"io.auto-ignition.state"),rawMotor=TecelModel.component(raw,"io.auto-ignition.current_mode.engine");
+  boolean touchedStatus=TecelModel.touched(raw,"io.auto-ignition.state")&&(Arrays.asList("disabled","enabled","enabling","webasto","webasto-confirmed").contains(rawStatus)||TecelModel.unavailable(rawStatus))&&received>=statusAt;
+  boolean touchedMotor=TecelModel.touched(raw,"io.auto-ignition.current_mode.engine")&&(rawMotor instanceof Boolean||TecelModel.unavailable(rawMotor))&&received>=motorAt;
+  boolean invalidCapability=TecelModel.touched(raw,"io.auto-ignition.available")&&(Boolean.FALSE.equals(auto.opt("available"))||TecelModel.unavailable(TecelModel.component(raw,"io.auto-ignition.available")))&&received>=Math.max(statusAt,motorAt);
+  boolean reset=invalidCapability;
+  if(touchedStatus){
+   String status=auto.optString("state","");
+   if(!Arrays.asList("disabled","enabled","enabling","webasto","webasto-confirmed").contains(status))status="";
+   // Do not infer a new session from a previous disabled/unknown episode.
+   reset=reset||status.isEmpty()||"disabled".equals(status)&&!"disabled".equals(before)||before.isEmpty()||"disabled".equals(before)&&!"disabled".equals(status);
+   evidence.put("status",status).put("status_at",received);statusAt=received;
+  }
+  if(reset){evidence.remove("motor");evidence.put("motor_at",received);motorAt=received;}
+  if(touchedMotor&&!invalidCapability){
+   Boolean motor=bool(object(auto,"current_mode").opt("engine"));
+   if(motor==null)evidence.remove("motor");else evidence.put("motor",motor);
+   evidence.put("motor_at",received);motorAt=received;
+  }
+  if(invalidCapability){evidence.remove("status");evidence.put("status_at",received);statusAt=received;}
+  String status=evidence.optString("status","");
+  Boolean motor=bool(evidence.opt("motor"));
+  Boolean active="disabled".equals(status)?Boolean.FALSE:
+    Arrays.asList("enabled","webasto","webasto-confirmed").contains(status)&&Boolean.FALSE.equals(motor)?Boolean.FALSE:
+    "enabled".equals(status)&&Boolean.TRUE.equals(motor)?Boolean.TRUE:null;
+  boolean starting="enabling".equals(status)||Arrays.asList("webasto","webasto-confirmed").contains(status)&&Boolean.TRUE.equals(motor);
+  long activeAt="disabled".equals(status)?statusAt:active!=null?Math.min(statusAt,motorAt):Math.max(statusAt,motorAt);
+  long phaseAt="enabling".equals(status)?statusAt:starting?Math.min(statusAt,motorAt):Math.max(statusAt,motorAt);
+  state.remove("remote_start");state.remove("remote_start_phase");
+  if(active!=null)state.put("remote_start",active);
+  if(starting)state.put("remote_start_phase","starting");
+  if(activeAt>0)clocks.put("remote_start",activeAt);
+  if(phaseAt>0)clocks.put("remote_start_phase",phaseAt);
+  if(touchedStatus||touchedMotor||invalidCapability){observed.put("remote_start",true);observed.put("remote_start_phase",true);}
+  if(evidence.length()>0)state.put("provider_zont_auto",evidence);
+  // A new/invalid/stopped episode invalidates the old deadline. The raw
+  // deadline supplied in the same new reply can still be the new timer.
+  boolean clearTimer=invalidCapability||status.isEmpty()&&touchedStatus||
+    Boolean.FALSE.equals(active)&&(touchedStatus||touchedMotor)||touchedMotor&&motor==null;
+  if(clearTimer||reset&&!auto.has("until"))state.remove("remote_until");
+  copyZontField(prior,state,clocks,observed,"remote_until",TecelModel.touched(raw,"io.auto-ignition.until")&&(state.has("remote_until")||TecelModel.unavailable(TecelModel.component(raw,"io.auto-ignition.until")))||clearTimer||reset,received);
+ }
+ private static void copyZontField(Vehicle prior,JSONObject state,JSONObject clocks,JSONObject observed,String key,boolean touched,long received)throws JSONException{
+  JSONObject old=prior==null?new JSONObject():object(prior.state,"provider_io_field_at");
+  if(touched||state.has(key)){
+   if(received>=old.optLong(key,0)){clocks.put(key,received);observed.put(key,true);return;}
+   // A reordered local result cannot replace even a previous invalidation.
+   state.remove(key);
+  }
+  if(prior!=null&&old.has(key)){
+   clocks.put(key,old.getLong(key));if(prior.state.has(key))state.put(key,prior.state.get(key));
+  }
  }
  static Long bits(Object raw){if(!(raw instanceof Number)&&!(raw instanceof String))return null;String s=String.valueOf(raw);if(!s.matches("[0-9]{1,19}"))return null;try{return Long.parseLong(s);}catch(NumberFormatException e){return null;}}
  static boolean bit(long n,int bit){return (n&(1L<<bit))!=0;}

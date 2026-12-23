@@ -18,6 +18,9 @@ cat > app/src/debug/AndroidManifest.xml <<'XML'
   <application android:networkSecurityConfig="@xml/rak_ci_network"/>
 </manifest>
 XML
+# Preserve full-only components in the normal test build without adding them to the SE debug variant.
+mkdir -p app/src/fullFixture
+sed 's#<application>#<application android:networkSecurityConfig="@xml/rak_ci_network">#' app/src/full/AndroidManifest.xml > app/src/fullFixture/AndroidManifest.xml
 cat > app/src/debug/res/xml/rak_ci_network.xml <<'XML'
 <network-security-config>
   <base-config cleartextTrafficPermitted="false">

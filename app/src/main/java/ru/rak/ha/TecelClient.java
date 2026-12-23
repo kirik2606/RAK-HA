@@ -26,7 +26,7 @@ class TecelClient {
  static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
  static final class AuthCache{private String token="",identity="";private long at,generation;private final Handler timer=new Handler(Looper.getMainLooper());private final Runnable expire=this::clear; synchronized long generation(){return generation;}synchronized String get(String id){if(!identity.equals(id)||SystemClock.elapsedRealtime()-at>=43200000L){clear();return "";}return token;}synchronized void set(String t,String id,long expected){if(expected!=generation)return;timer.removeCallbacks(expire);token=t;identity=id;at=SystemClock.elapsedRealtime();timer.postDelayed(expire,43200000L);}synchronized void clear(){generation++;timer.removeCallbacks(expire);token="";identity="";at=0;}}
  static final AuthCache SHARED_AUTH=new AuthCache();
- interface Listener{void devices(JSONArray list);default String selectedDevice(){return "";}void event(String device,JSONObject state);void completion(int id,boolean ok);void failure(String reason,boolean credentials);default boolean postReadCurrent(String device){return false;}default void confirmedRefusal(int request){}default void manualStartRevoked(String device){}default void subscriptionConfirmed(){}default void watchRequested(){}default void cacheRequested(String device){}default void cacheUnavailable(String device){}}
+ interface Listener{void devices(JSONArray list);default String selectedDevice(){return "";}void event(String device,JSONObject state);void completion(int id,boolean ok);void failure(String reason,boolean credentials);default boolean postReadCurrent(String device){return false;}default void confirmedRefusal(int request){}default void manualStartRevoked(String device){}default void accessRevoked(){}default void subscriptionConfirmed(){}default void watchRequested(){}default void cacheRequested(String device){}default void cacheUnavailable(String device){}}
  private static TecelClient owner;
  static synchronized boolean inUse(){return owner!=null;}
  private static synchronized boolean acquire(TecelClient client){if(owner!=null)return false;owner=client;return true;}
@@ -126,7 +126,7 @@ class TecelClient {
   else if(code==429)p.edit().putLong("retry_after",Math.max(p.getLong("retry_after",0),retryAfter(header,System.currentTimeMillis()))).commit();
  }
  void httpFailure(int code){
-  if(code==401||code==403)auth.clear();
+  if(code==401||code==403){auth.clear();listener.accessRevoked();}
   String reason=restriction(context);
   fail(!reason.isEmpty()?reason:code==409?"Tecel: конфликт сессий":"Tecel: ошибка HTTP "+code,code==401||code==403||code==429);
  }
@@ -154,7 +154,7 @@ class TecelClient {
  }
 
  void start(){
-  String restricted=restriction(context);if(!restricted.isEmpty()){fail(restricted,true);return;}
+  String restricted=restriction(context);if(!restricted.isEmpty()){if(transportPrefs(context).getBoolean("access_denied",false))listener.accessRevoked();fail(restricted,true);return;}
   if(!acquire(this)){fail("Другая сессия Tecel активна",false);return;}
   new Thread(()->{
    try{
@@ -216,7 +216,7 @@ class TecelClient {
     if(closed)return;
     handshake=true;
     requestDevices();
-   }catch(Rejected e){ui.post(()->fail("Tecel отклонил логин или пароль",true));}
+   }catch(Rejected e){ui.post(()->{if(!closed){listener.accessRevoked();fail("Tecel отклонил логин или пароль",true);}});}
     catch(HttpError e){ui.post(()->{if(!closed)httpFailure(e.code);});}
     catch(Throwable e){ui.post(()->{if(!closed)handleHubFailure(e);});}
   },"tecel-signalr-start").start();

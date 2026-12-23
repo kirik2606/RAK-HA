@@ -365,6 +365,9 @@ final class RakApiTransport implements AutoCloseable {
         }
     }
     @Override public void close(){close(false);}
+    // Read-only widget teardown releases the interaction slot immediately; use
+    // the existing bounded best-effort session cleanup, never retry a command.
+    void closeReadOnly(){close(true);}
     private void close(boolean async){
         final String session;final int id;final Call pending;
         synchronized(lifecycle){

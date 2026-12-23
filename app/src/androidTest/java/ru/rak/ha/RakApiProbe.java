@@ -276,7 +276,7 @@ public final class RakApiProbe extends Instrumentation {
                 String raw=new String(android.util.Base64.decode(encoded,android.util.Base64.DEFAULT),StandardCharsets.UTF_8);
                 ZontGatewayWireChecks.run(raw,VehicleMap::coordinates);
             } else if ("sensor_types".equals(mode)) {
-                RakSensorChecks.run();DirectCloudChecks.run();
+                RakSensorChecks.run();DirectCloudChecks.run();WidgetAccessChecks.run(context);
             } else if ("sensor_contract".equals(mode)) {
                 RakSensorChecks.server(context,args.getString("server",""));
             } else if ("rak_car_pair".equals(mode)) {

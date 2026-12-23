@@ -9,7 +9,7 @@ import org.json.JSONObject;
 
 /** One online source; separate encrypted credentials and saved vehicle selections. */
 final class OnlineSettings {
- static String source(SharedPreferences p){return p.getString("online_source","ha");}
+ static String source(SharedPreferences p){String source=p.getString("online_source","ha");return !VariantFeatures.SMS&&"sms".equals(source)?"none":source;}
  /** Shared, ordered catalog for both creating a vehicle and changing its direct connection. */
  static String[] connectionSources(boolean includeHa){return includeHa?new String[]{"ha","tecel","pandora","starline","zont"}:new String[]{"tecel","pandora","starline","zont"};}
  static boolean validSource(String source){for(String candidate:connectionSources(true))if(candidate.equals(source))return true;return false;}
@@ -89,8 +89,8 @@ final class OnlineSettings {
     result.setTextColor(ok?MainActivity.ACCENT:MainActivity.WARN);result.setText(message);ConnectionProgress.set(progress,false);check.setText("Проверить подключение");check.setEnabled(true);
   });});
   a.wrapCard(checkFrom,"Проверка связи",R.drawable.ic_signal);
-  if(a.haConfigured())a.settingsEntry("Отключить онлайн-подключение","SMS и профиль сохранятся",R.drawable.ic_signal,()->new ProfileConnectionEdit(a,VehicleProfiles.active(a.prefs)).disable());
-  a.root.addView(a.text("Один активный источник на автомобиль. Для другой машины добавьте отдельный профиль. SMS настраивается отдельно. Прямые подключения экспериментальны; используйте только разрешённый доступ.",13,MainActivity.MUTED));
+  if(a.haConfigured())a.settingsEntry("Отключить онлайн-подключение",(VariantFeatures.SMS||VariantFeatures.COMPOSER)?"SMS и профиль сохранятся":"Профиль сохранится",R.drawable.ic_signal,()->new ProfileConnectionEdit(a,VehicleProfiles.active(a.prefs)).disable());
+  a.root.addView(a.text("Один активный источник на автомобиль. Для другой машины добавьте отдельный профиль. "+((VariantFeatures.SMS||VariantFeatures.COMPOSER)?"SMS настраивается отдельно. ":"")+"Прямые подключения экспериментальны; используйте только разрешённый доступ.",13,MainActivity.MUTED));
  }
  static void tecel(MainActivity a){tecel(a,VehicleProfiles.active(a.prefs));}
  static void tecel(MainActivity a,String target){if(!VehicleProfiles.editable(a.prefs,target)){VehicleProfiles.manage(a);return;}ProfileConnectionEdit edit=new ProfileConnectionEdit(a,target);a.connectionProfile=target;a.base("tecel_settings","Tecel",VehicleProfiles.label(a.prefs,target)+" · экспериментально");a.settingsBack(()->show(a));ConnectionHelp.attach(a,"tecel");a.beginConnectionForm("tecel",target,"tecel");

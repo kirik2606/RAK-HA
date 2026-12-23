@@ -155,6 +155,12 @@ final class DirectCloudChecks {
   require(TecelModel.changedCacheFields(oldCache,new JSONObject("{\"rpm\":900.0,\"geo\":{\"lon\":2}}")).length()==0);
   JSONObject delta=TecelModel.changedCacheFields(oldCache,new JSONObject("{\"rpm\":null,\"geo\":{\"lat\":1,\"lon\":3}}"));
   require(delta.has("rpm")&&delta.isNull("rpm")&&delta.getJSONObject("geo").length()==1&&delta.getJSONObject("geo").getInt("lon")==3);
+  SyntheticProviderRouteChecks.run();
+  WidgetFieldViewChecks.run();
+  TecelFieldOrderChecks.run();
+  StarlineFieldMergeTest.run();
+  ExternalCommandClockChecks.run();
+  HaWidgetPollWindowChecks.run();WidgetReadDeadlineChecks.run();
   ZontGpsChecks.run();
   TecelRetainedStartChecks.run();
    haTecelPhaseChecks();
@@ -220,6 +226,7 @@ final class DirectCloudChecks {
   DirectCloudModel.Vehicle active=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"controls\":[{\"type\":\"ign_start\"},{\"type\":\"disarm_trunk\"},{\"type\":\"poke\"},{\"type\":\"webasto\"}],\"car_state\":{\"r_start\":true}}"),true);
   require(DirectCloudModel.extendAllowed(active,1000000)&&!active.commands.contains("search_off"));
   active.state.put("starline_state_at",1000000L);
+  active.state.getJSONObject("starline_field_at").put("remote_start",1000000L);
   DirectCloudModel.Vehicle extend=new DirectCloudModel.Vehicle(active.id,active.name,active.state,active.commands,active.starControls,1000000L);
   require(!DirectCloudModel.extendCommandAllowed(extend,DirectCloudModel.STARLINE,1001000L,1000L));
   extend.state.put("starline_timer_observed",1000L).put("starline_timer_deadline_elapsed",22000L);
@@ -302,7 +309,12 @@ final class DirectCloudChecks {
   require("rpm".equals(RakApiVehicle.engineField(plain,zontHa)));
   require("off".equals(ProfileWidgetRead.haSnapshot(zontHa,plain).engine));
   require("2026-01-01T09:00:00Z".equals(RakApiVehicle.presentation("engine_running",engine).getString("vehicle_measured_at")));
-  engine.remove("vehicle_measured_at");
+  require(!RakApiVehicle.presentation("engine_running",engine).has("source_packet_at"));
+  engine.put("source_packet_at",JSONObject.NULL);
+  require("invalid".equals(RakApiVehicle.sourcePacket(RakApiVehicle.presentation("engine_running",engine))));
+  engine.put("source_packet_at","2026-01-01T08:59:59Z");
+  require("2026-01-01T08:59:59Z".equals(RakApiVehicle.sourcePacket(RakApiVehicle.presentation("engine_running",engine))));
+  engine.remove("source_packet_at");engine.remove("vehicle_measured_at");
   JSONObject starHa=new JSONObject().put("rpm",rpm).put("remote_start",engine);
   require("remote_start".equals(RakApiVehicle.engineField(plain,starHa)));
   require("off".equals(ProfileWidgetRead.haSnapshot(starHa,plain).engine)&&"on".equals(ProfileWidgetRead.haSnapshot(starHa,plain).remote));

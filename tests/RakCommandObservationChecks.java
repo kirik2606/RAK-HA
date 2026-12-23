@@ -19,6 +19,12 @@ public final class RakCommandObservationChecks {
         require(!RakCommandObservation.confirmed("autolaunch_on",before,before,"800"));
         long attempted=java.time.Instant.parse("2026-01-01T10:00:00.500Z").toEpochMilli();
         String received="2026-01-01T10:00:01Z",measured="2026-01-01T10:00:00.750Z";
+        require(!RakCommandObservation.confirmed("guard_on",before,received,"",after,attempted,"guard","on"));
+        require(!RakCommandObservation.confirmed("guard_on",before,received,"",received+"-bad",attempted,"guard","on"));
+        require(RakCommandObservation.confirmed("guard_on",before,received,"",measured,attempted,"guard","on"));
+        require(!RakCommandObservation.confirmed("guard_on",before,after,"",attempted,"guard","on"));
+        require(!RakCommandObservation.confirmed("guard_on",before,java.time.Instant.ofEpochMilli(attempted).toString(),"",attempted,"guard","on"));
+        require(!RakCommandObservation.confirmed("guard_on",before,received,java.time.Instant.ofEpochMilli(attempted).toString(),attempted,"guard","on"));
         require(!RakCommandObservation.confirmed("autolaunch_on",before,received,after,attempted,"engine_running","on"));
         require(RakCommandObservation.confirmed("autolaunch_on",before,received,measured,attempted,"engine_running","on"));
         require(RakCommandObservation.confirmed("autolaunch_off",before,received,"",attempted,"engine_running","off"));

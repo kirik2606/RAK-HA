@@ -1,10 +1,36 @@
 plugins { id 'com.android.application' }
+// Store builds opt into an isolated product variant. The existing release pipeline
+// keeps its original task names, output paths, package and signing inputs.
+def storeEdition = providers.gradleProperty('rakStoreEdition').orElse('false').get().toBoolean()
 def upgradeTest = project.hasProperty('rakUpgradeTest')
 android {
  testBuildType upgradeTest ? 'release' : 'debug'
  namespace 'ru.rak.ha'
  compileSdk 37
- defaultConfig { applicationId 'ru.rak.ha'; minSdk 29; targetSdk 37; versionCode 161; versionName '5.4.21'; testInstrumentationRunner (upgradeTest ? 'ru.rak.ha.RakUpgradeProbe' : 'ru.rak.ha.RakApiProbe') }
+ defaultConfig { applicationId 'ru.rak.ha'; minSdk 29; targetSdk 37; versionCode 162; versionName '5.4.22'; testInstrumentationRunner (upgradeTest ? 'ru.rak.ha.RakUpgradeProbe' : 'ru.rak.ha.RakApiProbe') }
+ if (storeEdition) {
+  flavorDimensions += 'distribution'
+  productFlavors {
+   noSms { dimension 'distribution'; applicationIdSuffix '.se'; testInstrumentationRunner 'ru.rak.ha.StoreIsolationProbe' }
+  }
+  sourceSets {
+   // Template formatting/profile storage are shared. Platform telephony, inbox and direct widget transport are not compiled.
+   main.java.exclude 'ru/rak/ha/UpdatePolicy.java'
+   // Store test sources do not inherit instrumentation written for full-only capabilities.
+   androidTest.java.setSrcDirs(['src/androidTest/java'])
+   // Only shared, offline telemetry fixtures. No Full-only telephony/updater
+   // probe or component is compiled into the SE test APK.
+   ['SyntheticProviderRouteChecks','ExternalFieldMergeChecks','ExternalCommandClockChecks','MalformedFieldChecks',
+    'WidgetAccessChecks','TecelFieldOrderChecks','StarlineFieldMergeTest','ZontGpsChecks','WidgetFieldViewChecks','HaWidgetPollWindowChecks','WidgetReadDeadlineChecks'
+   ].each { androidTest.java.include "ru/rak/ha/${it}.java" }
+  }
+ } else {
+  sourceSets.main.java.srcDir 'src/full/java'
+  sourceSets.main.res.srcDir 'src/full/res'
+  // The unflavored app keeps its historical output paths. Full-only components never enter SE's manifest inputs.
+  sourceSets.release.manifest.srcFile 'src/full/AndroidManifest.xml'
+  sourceSets.debug.manifest.srcFile(file('src/fullFixture/AndroidManifest.xml').exists() ? 'src/fullFixture/AndroidManifest.xml' : 'src/full/AndroidManifest.xml')
+ }
  buildTypes { release { minifyEnabled false } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }

@@ -21,7 +21,7 @@ final class WidgetTecel implements TecelClient.Listener {
  final Runnable done;
  final ReadResult readResult;
  final Handler ui=new Handler(Looper.getMainLooper());
- final JSONObject raw=new JSONObject();final Map<String,Long> fieldTimes=new HashMap<>();
+ final JSONObject raw=new JSONObject();final Map<String,Long> fieldTimes=new HashMap<>(),displaySource=new HashMap<>();
  TecelClient client;
  boolean finished,attempted,received;
  int request=-1;
@@ -68,7 +68,7 @@ final class WidgetTecel implements TecelClient.Listener {
   if(finished)return;
   if(!current()){finish("Источник изменился",false);return;}
   for(int i=0;i<list.length();i++){JSONObject d=list.optJSONObject(i);if(d!=null&&device.equals(String.valueOf(d.optLong("device_id",-1))))return;}
-  finish("Автомобиль не найден в Tecel",false);
+  accessRevoked();finish("Автомобиль не найден в Tecel",false);
  }
  long fieldAt(String key){Long at=fieldTimes.get(key);return at==null?0:at;}
  boolean fresh(String key){long at=fieldAt(key);return VehicleSafety.fresh(at,SystemClock.elapsedRealtime());}
@@ -93,12 +93,17 @@ final class WidgetTecel implements TecelClient.Listener {
   String physical=VehicleSafety.engineState(VehicleSafety.commandValue(evidence,value(evidence)));
   long wall=System.currentTimeMillis();
   c.getSharedPreferences(VehicleWidgets.CACHE,0).edit().putInt("autostart_action","off".equals(physical)&&LinkStatus.observationRecent(fieldAt(evidence),SystemClock.elapsedRealtime())?AutostartState.START:AutostartState.NONE).putLong("autostart_checked",wall).apply();
+  WidgetViewStore.write(c,WidgetViewStore.active(c,device),WidgetViewStore.values(values),displaySource,wall);
   VehicleWidgets.publish(c,device,values,false,wall,ids,criticalTimes(),physical);
  }
  @Override public void event(String id,JSONObject patch){
   if(finished||!device.equals(id))return;
   if(!current()){if(attempted)uncertain();else finish("Источник изменился",false);return;}
-  try{String previous=TecelModel.value(raw,"connection_state");TecelModel.merge(raw,patch);long now=SystemClock.elapsedRealtime();
+  try{String previous=TecelModel.value(raw,"connection_state");TecelModel.merge(raw,patch);long elapsed=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();
+   long source=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));
+   long now=TecelModel.elapsedObservation(source,wall,elapsed);
+   for(String[] m:TecelModel.SENSORS)if(TecelModel.touched(patch,m[1]))displaySource.put(m[0],source);
+   for(String[] m:TecelModel.BINARY)if(TecelModel.touched(patch,m[1]))displaySource.put(m[0],source);
    if(patch.has("connection_state")&&!previous.equals(TecelModel.value(raw,"connection_state")))fieldTimes.put("@connection",now);
    for(String key:new String[]{"guard","rpm","connection"})VehicleSafety.observe(fieldTimes,key,patch.has(VehicleSafety.field(key)),now);
    for(String[] m:TecelModel.SENSORS)if(TecelModel.touched(patch,m[1]))fieldTimes.put(m[0],now);
@@ -145,6 +150,7 @@ final class WidgetTecel implements TecelClient.Listener {
   try{request=client.command(device,key);}catch(Exception e){uncertain();}
  }
  @Override public void completion(int id,boolean ok){if(!finished&&attempted&&id==request){if(ok){acknowledged=true;checkObservation();}else finish("Результат неизвестен · не повторяйте команду",false);}}
+ @Override public void accessRevoked(){if(finished||!current())return;received=false;ProfileWidgetRead.invalidateTelemetry(c,WidgetViewStore.active(c,device));}
  @Override public void failure(String reason,boolean credentials){if(finished)return;if(attempted)uncertain();else finish(reason,false);}
  void uncertain(){
   ui.removeCallbacks(poll);

@@ -12,7 +12,7 @@ final class WidgetExternal {
  WidgetExternal(Context context){c=context.getApplicationContext();prefs=SecureStorage.prefs(c);profile=VehicleProfiles.token(prefs);provider=OnlineSettings.source(prefs);device=prefs.getString("cloud_device","");cipher=prefs.getString("external_cipher","");iv=prefs.getString("external_iv","");}
  boolean current(){return LegalScreen.accepted(prefs)&&!DemoSession.enabled(c)&&VehicleProfiles.current(prefs,profile)&&OnlineSettings.external(provider)&&provider.equals(OnlineSettings.source(prefs))&&!device.isEmpty()&&device.equals(prefs.getString("cloud_device",""))&&device.equals(prefs.getString("external_device",""))&&!cipher.isEmpty()&&cipher.equals(prefs.getString("external_cipher",""))&&iv.equals(prefs.getString("external_iv",""));}
  DirectCloudApi open()throws Exception{if(!current()||ExternalCloudSession.active.get()>0)throw new IllegalStateException();return new DirectCloudApi(provider,new JSONObject(SecureStorage.readText(c,SecureStorage.Kind.EXTERNAL,cipher,iv)));}
- DirectCloudModel.Vehicle selected(DirectCloudApi api)throws Exception{for(DirectCloudModel.Vehicle v:api.read(device,false))if(device.equals(v.id))return v;throw new IllegalStateException();}
+ DirectCloudModel.Vehicle selected(DirectCloudApi api)throws Exception{for(DirectCloudModel.Vehicle v:api.read(device,false))if(device.equals(v.id))return v;throw new ProfileWidgetRead.VehicleRemoved();}
  static String value(DirectCloudModel.Vehicle v,String key){for(String[] m:TecelModel.BINARY)if(key.equals(m[0]))return TecelModel.binary(key,TecelModel.value(v.state,m[1]));for(String[] m:TecelModel.SENSORS)if(key.equals(m[0]))return TecelModel.sensorValue(v.state,key,m[1]);return "unknown";}
  static String engine(DirectCloudModel.Vehicle v){Object e=v.state.opt("engine_running");if(e instanceof Boolean)return Boolean.TRUE.equals(e)?"on":"off";int rpm=VehicleSafety.rpm(value(v,"rpm"));return rpm<0?"unknown":rpm==0?"off":"on";}
  static String remote(DirectCloudModel.Vehicle v){Object e=v.state.opt("remote_start");return e instanceof Boolean?(Boolean.TRUE.equals(e)?"on":"off"):"unknown";}
@@ -22,13 +22,13 @@ final class WidgetExternal {
   if(attempted<=0||received<=attempted||!before.id.equals(after.id)||!known(initial)||target(i,initial)
       ||!DirectCloudModel.commandFresh(after,provider,received)||!"on".equals(value(after,"connection"))
       ||!target(i,observation(after,provider,i)))return false;
-  if(DirectCloudModel.ZONT.equals(provider)&&i==AutostartState.START&&!Boolean.TRUE.equals(after.state.opt("engine_running")))return false;
-  if(DirectCloudModel.STARLINE.equals(provider)&&i>=2)
-   return DirectCloudModel.measuredAt(after,provider,"remote_start",0)>=attempted-1000;
-  if(!DirectCloudModel.PANDORA.equals(provider))return true; // ZONT legacy IO has no physical sample clock.
-  String field=i<2?"guard":"remote_start";
-  return DirectCloudModel.postCommandSample(after,field,attempted,received)
-      &&DirectCloudModel.measuredAt(after,provider,field,0)>DirectCloudModel.measuredAt(before,provider,field,0);
+  if(DirectCloudModel.ZONT.equals(provider))return DirectCloudModel.zontCommandObservation(after,i==0?"guard_off":i==1?"guard_on":i==2?"autolaunch_on":"autolaunch_off",attempted,received);
+  if(DirectCloudModel.STARLINE.equals(provider)||DirectCloudModel.PANDORA.equals(provider)){
+   String field=i<2?"guard":"remote_start";
+   return DirectCloudModel.externalCommandProof(after,provider,field,
+       DirectCloudModel.externalProofAt(before,provider,field),attempted,received);
+  }
+  return true;
  }
  static boolean fresh(DirectCloudModel.Vehicle v,String provider){return DirectCloudModel.commandFresh(v,provider,System.currentTimeMillis());}
  static boolean target(int i,String v){return (i==1||i==2?"on":"off").equals(v);}
@@ -39,11 +39,12 @@ final class WidgetExternal {
   for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,v.commands.contains(key)?key:"");
   for(String[] m:TecelModel.SENSORS)ed.putString("unit_"+m[0],m[2]);
   AutostartState auto=DirectCloudModel.autostart(v,OnlineSettings.source(prefs),received,SystemClock.elapsedRealtime());ed.putInt("autostart_action",auto.action()).putLong("autostart_checked",received).putString("engine_running",auto.running==null?"unknown":auto.running?"on":"off").putString("remote_start",auto.active==null?"unknown":auto.active?"on":"off").putLong("starline_activity",v.activity);ed.apply();
+  WidgetViewStore.write(c,WidgetViewStore.active(c,v.id),WidgetViewStore.values(values),WidgetViewStore.external(v,OnlineSettings.source(prefs)),received);
   VehicleWidgets.publish(c,v.id,values,!"on".equals(value(v,"connection"))||!fresh(v,OnlineSettings.source(prefs)),received,Collections.emptyMap(),new long[]{known(value(v,"guard"))&&fresh(v,OnlineSettings.source(prefs))?DirectCloudModel.measuredAt(v,OnlineSettings.source(prefs),"guard",received):0,known(engine(v))&&fresh(v,OnlineSettings.source(prefs))?DirectCloudModel.measuredAt(v,OnlineSettings.source(prefs),"rpm",received):0,known(value(v,"connection"))?received:0});
  }
  static void read(Context c,VehicleReadScope.Read read,Consumer<Boolean> callback){
   WidgetExternal w=new WidgetExternal(c);new Thread(()->{
-   boolean ok=false;try(DirectCloudApi api=w.open()){if(read.attach(api::close)){DirectCloudModel.Vehicle v=w.selected(api);if(read.current()&&w.current()){ok=true;WidgetCommand.ui.post(()->{if(read.current()&&w.current())publish(w.c,v,System.currentTimeMillis());});}}}catch(Exception ignored){}
+   boolean ok=false;try(DirectCloudApi api=w.open()){if(read.attach(api::close)){DirectCloudModel.Vehicle v=w.selected(api);if(read.current()&&w.current()){ok=true;WidgetCommand.ui.post(()->{if(read.current()&&w.current())publish(w.c,v,System.currentTimeMillis());});}}}catch(Exception err){if(w.current()&&ProfileWidgetRead.accessLost(err))ProfileWidgetRead.invalidateTelemetry(c,WidgetViewStore.active(c,w.device));}
    boolean result=ok;WidgetCommand.ui.post(()->callback.accept(result&&w.current()));
   },"external-widget-read").start();
  }
@@ -66,7 +67,7 @@ final class WidgetExternal {
      DirectCloudModel.Vehicle after=detail==null?w.selected(api):detail;WidgetCommand.ui.post(()->{if(w.current())publish(w.c,after,System.currentTimeMillis());});
      if(SystemClock.elapsedRealtime()<limit&&observedTransition(before,after,w.provider,i,attemptedWall,System.currentTimeMillis())){message="starline".equals(w.provider)&&i>=2?"Состояние автозапуска изменилось · по данным облака":"Состояние изменилось · по данным облака";success=true;break;}
     }
-   }catch(Exception e){if(!sent)message="Команда не отправлена · проверьте подключение";}
+   }catch(Exception e){if(w.current()&&ProfileWidgetRead.accessLost(e))ProfileWidgetRead.invalidateTelemetry(c,WidgetViewStore.active(c,w.device));if(!sent)message="Команда не отправлена · проверьте подключение";}
    finally{long pending=deadline;String outcome=message;boolean confirmed=success;WidgetCommand.ui.post(()->{
     synchronized(WidgetCommand.lock){if(ticket==WidgetCommand.generation){if(pending>0)WidgetCommand.clearPending(w.c,pending);WidgetCommand.sending.set(false);WidgetCommand.onSettled=null;w.c.getSharedPreferences(VehicleWidgets.CACHE,0).edit().putBoolean("dispatch_finished",true).apply();}}
     if(w.current())WidgetCommand.result(w.c,grant.action,outcome,confirmed);VehicleWidgets.refresh(w.c);done.run();

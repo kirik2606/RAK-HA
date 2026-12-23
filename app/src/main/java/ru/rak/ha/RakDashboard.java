@@ -132,7 +132,7 @@ final class RakDashboard implements AutoCloseable {
             RakApiTransport.Failure kind=((RakApiTransport.ConnectFailure)e).kind;
             if(kind==RakApiTransport.Failure.NETWORK||kind==RakApiTransport.Failure.CLOSED)return false;
             RakConnectionLog.Diagnostic diagnostic=RakConnectionLog.diagnostic(e);
-            return kind!=RakApiTransport.Failure.ENDPOINT||diagnostic==null||diagnostic.http!=503;
+            return kind!=RakApiTransport.Failure.ENDPOINT||diagnostic==null||!ReadRecovery.temporaryHttp(diagnostic.http);
         }
         return false;
     }

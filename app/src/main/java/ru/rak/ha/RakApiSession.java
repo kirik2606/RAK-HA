@@ -19,12 +19,14 @@ final class RakApiSession implements AutoCloseable {
 
     private final RakApiTransport transport;
     private final RakApiIdentity.Profile profile;
+    private final boolean readOnlyCleanup;
     private Offer currentOffer;
     private volatile boolean closed;
 
-    private RakApiSession(RakApiTransport transport, RakApiIdentity.Profile profile) {
+    private RakApiSession(RakApiTransport transport, RakApiIdentity.Profile profile,boolean readOnlyCleanup) {
         this.transport = transport;
         this.profile = profile;
+        this.readOnlyCleanup = readOnlyCleanup;
     }
 
     static RakApiSession connect(Context context, RakApiIdentity.Profile profile) throws Exception {
@@ -32,16 +34,22 @@ final class RakApiSession implements AutoCloseable {
     }
 
     static RakApiSession connect(Context context,RakApiIdentity.Profile profile,VehicleReadScope.Read read)throws Exception {
+        return connect(context,profile,read,false);
+    }
+    static RakApiSession connectReadOnly(Context context,RakApiIdentity.Profile profile,VehicleReadScope.Read read)throws Exception {
+        return connect(context,profile,read,true);
+    }
+    private static RakApiSession connect(Context context,RakApiIdentity.Profile profile,VehicleReadScope.Read read,boolean readOnlyCleanup)throws Exception {
         RakApiTransport channel = RakApiTransport.openRaced(context,profile.local, profile.external, profile.serverId, profile.spki,read);
-        if(read!=null&&!read.attach(channel::close))throw new java.io.IOException("Vehicle read cancelled");
-        return authenticate(context, profile, channel);
+        if(read!=null&&!read.attach(readOnlyCleanup?channel::closeReadOnly:channel::close))throw new java.io.IOException("Vehicle read cancelled");
+        return authenticate(context, profile, channel,readOnlyCleanup);
     }
 
     static RakApiSession connectAt(Context context, RakApiIdentity.Profile profile, String origin, boolean external) throws Exception {
-        return authenticate(context, profile, RakApiTransport.open(context,origin, external, profile.serverId, profile.spki));
+        return authenticate(context, profile, RakApiTransport.open(context,origin, external, profile.serverId, profile.spki),false);
     }
 
-    private static RakApiSession authenticate(Context context, RakApiIdentity.Profile profile, RakApiTransport channel) throws Exception {
+    private static RakApiSession authenticate(Context context, RakApiIdentity.Profile profile, RakApiTransport channel,boolean readOnlyCleanup) throws Exception {
         try {
             channel.trace.begin(RakConnectionLog.Stage.AUTH_CHALLENGE);
             JSONObject challenge = channel.request("auth.challenge", new JSONObject().put("client_id", profile.clientId));
@@ -54,9 +62,9 @@ final class RakApiSession implements AutoCloseable {
                     profile.serverId, profile.clientId, connection, nonce));
             JSONObject result = channel.request("auth.prove", new JSONObject().put("signature", proof));
             if (!Boolean.TRUE.equals(result.opt("authenticated"))||!(result.opt("expires_in") instanceof Integer)||result.getInt("expires_in")!=900) throw new GeneralSecurityException("Authentication refused");
-            channel.trace.ok();return new RakApiSession(channel, profile);
+            channel.trace.ok();return new RakApiSession(channel, profile,readOnlyCleanup);
         } catch (Exception failure) {
-            channel.trace.fail(failure);channel.trace.attach(failure);channel.close();
+            channel.trace.fail(failure);channel.trace.attach(failure);if(readOnlyCleanup)channel.closeReadOnly();else channel.close();
             throw failure; // No fallback on auth failure, including pending approval/revocation.
         }
     }
@@ -217,6 +225,6 @@ final class RakApiSession implements AutoCloseable {
     @Override public void close() {
         // Cancel immediately, including when a worker is blocked in a read.
         closed = true;
-        transport.close();
+        if(readOnlyCleanup)transport.closeReadOnly();else transport.close();
     }
 }

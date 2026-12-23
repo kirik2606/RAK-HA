@@ -9,6 +9,7 @@ final class ZontGpsChecks {
  static JSONObject reply(Object id,JSONArray gps)throws JSONException{return DirectCloudModel.obj("device_id",id,"ok",true,"gps",gps);}
  static DirectCloudModel.Vehicle vehicle(String id)throws JSONException{return DirectCloudModel.zont(DirectCloudModel.obj("id",id,"devtype","ZTC-Test","io",new JSONObject()),DirectCloudModel.obj("online",true));}
  static void run()throws Exception{
+  ExternalFieldMergeChecks.run();MalformedFieldChecks.run();
   long now=1800000000000L,t=now/1000;
   JSONArray cars=rows("[{\"id\":17},{\"id\":22}]"),voltage=rows("[{\"device_id\":17},{\"device_id\":22}]");
   ZontGps geo=new ZontGps();
@@ -28,11 +29,11 @@ final class ZontGpsChecks {
    moving.accept("17",rows("[{},{}]").put(reply(n==4?22:17,observations)),2,3,now);
    DirectCloudModel.Vehicle car=vehicle("17");moving.attach(car,now+n);
    check("on".equals(TecelModel.binary("connection",TecelModel.value(car.state,"connection_state"))));
-   if(n<3){
+   {
     check(car.state.getJSONObject("geo").getDouble("lat")==(n==0?-31:-32));
     check(car.state.getJSONObject("geo").getDouble("lon")==(n==0?122:123));
     check(DirectCloudModel.measuredAt(car,"zont","latitude",now+n)==1000*(t-(n==0?65:5)));
-   }else check(!car.state.has("geo"));
+   } // out-of-range data is not a provider loss-of-fix flag
   }
   JSONArray samples=rows("[["+(t-40)+",122,-31,0,0],[-10,123,-32,0,0]]");
   JSONObject good=reply(17,samples);
@@ -43,7 +44,7 @@ final class ZontGpsChecks {
   for(String axis:new String[]{"latitude","longitude"})check(DirectCloudModel.measuredAt(v,"zont",axis,now)==(t-30)*1000);
   DirectCloudModel.Vehicle other=vehicle("22");geo.attach(other,now);check(!other.state.has("geo"));
   geo.accept("17",answer,slot,3,now+30000);v=vehicle("17");geo.attach(v,now+30000);check(v.state.getLong("provider_gps_at")==now-30000);
-  geo.accept("17",rows("[{},{}]").put(reply(22,samples)),slot,3,now);geo.accept("17",answer,slot,3,now);v=vehicle("17");geo.attach(v,now);check(!v.state.has("geo"));
+  geo.accept("17",rows("[{},{}]").put(reply(22,samples)),slot,3,now);geo.accept("17",answer,slot,3,now);v=vehicle("17");geo.attach(v,now);check(v.state.has("geo"));
   for(String row:new String[]{"["+t+",122,-31,0,1]","["+t+",122,-31,0,false]","["+t+",122,-91,0,0]",
     "["+t+",181,-31,0,0]","["+(t+1)+",122,-31,0,0]","["+(t-660)+",122,-31,0,0]","[-1,122,-31,0,0]","["+t+",1,2]","["+t+",true,-31,0,0]"})
    check(ZontGps.parse(reply(17,rows("["+row+"]")),now)==null);

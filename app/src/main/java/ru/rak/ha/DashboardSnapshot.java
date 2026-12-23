@@ -25,7 +25,7 @@ final class DashboardSnapshot {
   String next=key(c);if(next.equals(scope))return;scope=next;entities.clear();values.clear();name="";time=0;serialized="";
   if(scope.isEmpty())return;
   try{serialized=prefs(c).getString(scope,"");JSONObject root=new JSONObject(serialized);name=root.optString("name","");time=root.optLong("time",0);JSONArray rows=root.getJSONArray("rows");
-   for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i),e=row.getJSONObject("entity"),s=row.optJSONObject("state");String id=e.optString("entity_id");if(!id.isEmpty()&&!RakSensorCatalog.extra(id)&&c.dashboardSensor(e)){entities.put(id,e);if(s!=null&&!id.equals(RakApiVehicle.id("serial_no"))&&c.valid(s.optString("state","")))values.put(id,s);}}
+   for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i),e=row.getJSONObject("entity"),s=row.optJSONObject("state");String id=e.optString("entity_id");if(!id.isEmpty()&&!RakSensorCatalog.extra(id)&&c.dashboardSensor(e)){entities.put(id,e);if(s!=null&&!id.equals(RakApiVehicle.id("serial_no"))&&(c.valid(s.optString("state",""))||OnlineSettings.direct(c.p)&&s.optBoolean("invalidated")))values.put(id,s);}}
   }catch(Exception ignored){entities.clear();values.clear();name="";time=0;serialized="";}
  }
  static boolean retainDirect(CloudScreen c,JSONObject e){String id=e.optString("entity_id");return !RakSensorCatalog.extra(id)&&c.belongs(e)&&!id.equals(c.tecelId("sensor",c.selected,"serial_no"));}
@@ -39,9 +39,14 @@ final class DashboardSnapshot {
    JSONObject s=c.states.get(id);if("rak_v1".equals(e.optString("platform")))s=RakApiVehicle.displayProjection(s);
    // Only the server-authorized display projection may retain last-known values; no fallback for missing fields.
    if("rak_v1".equals(e.optString("platform"))&&(id.equals(RakApiVehicle.id("serial_no"))||s==null||!c.valid(s.optString("state","")))){values.remove(id);continue;}
-   if(s!=null&&!c.valid(s.optString("state",""))){if(!direct||!retainDirect(c,e))values.remove(id);continue;}
-   if(s==null)continue;
    if(direct&&!retainDirect(c,e)){values.remove(id);continue;}
+   if(s==null)continue;
+   if(direct&&DisplayFieldOrder.older(s,values.get(id)))continue;
+   if(!c.valid(s.optString("state",""))){
+    if(direct&&VehicleSafety.observedMillis(s.optString("last_updated",""))>0)
+     values.put(id,c.obj("state","unknown","last_updated",s.optString("last_updated"),"invalidated",true));
+    else values.remove(id);continue;
+   }
    JSONObject at=s.optJSONObject("attributes");JSONObject attr=c.obj("unit_of_measurement",at==null?"":at.optString("unit_of_measurement",""),"friendly_name",at==null?"":at.optString("friendly_name",""));
    // Use the field's source timestamp. Replays keep it; a new equal-value sample advances it.
    String observed=s.optString("last_updated","");

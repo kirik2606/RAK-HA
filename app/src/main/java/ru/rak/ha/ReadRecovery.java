@@ -29,10 +29,12 @@ final class ReadRecovery {
   if(!unavailable||consumed)return 0;
   return "starline".equals(provider)?60000L:"zont".equals(provider)?10000L:0;
  }
+ // Only known temporary upstream responses in a read-only flow.
+ static boolean temporaryHttp(int status){return status==502||status==503||status==504;}
  enum OptionalOutcome { FAIL, OMIT, RENEW }
  static OptionalOutcome optional(boolean primaryAccepted,int http,boolean authenticatedUnavailable,boolean protectedFailure){
   if(!primaryAccepted||protectedFailure||http==401||http==403||http==429)return OptionalOutcome.FAIL;
   if(authenticatedUnavailable)return OptionalOutcome.OMIT;
-  return http==0||http==503?OptionalOutcome.RENEW:OptionalOutcome.FAIL;
+  return http==0||temporaryHttp(http)?OptionalOutcome.RENEW:OptionalOutcome.FAIL;
  }
 }

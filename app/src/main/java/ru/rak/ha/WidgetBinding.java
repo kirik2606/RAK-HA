@@ -20,14 +20,14 @@ final class WidgetBinding {
         return !VehicleProfiles.drafting(p) && !VehicleProfiles.ids(p).isEmpty() && (target.isEmpty() || target.equals(VehicleProfiles.active(p)));
     }
     static String smsTarget(SharedPreferences p,int id) {
-        String target=target(p,id);if(target.isEmpty())target=VehicleProfiles.active(p);
+        if(!(VariantFeatures.SMS||VariantFeatures.COMPOSER))return "";String target=target(p,id);if(target.isEmpty())target=VehicleProfiles.active(p);
         return !VehicleProfiles.drafting(p)&&VehicleProfiles.ids(p).contains(target)?target:"";
     }
     static boolean owns(Context c, int id) {
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return false;
         android.appwidget.AppWidgetProviderInfo info = AppWidgetManager.getInstance(c).getAppWidgetInfo(id);
         if (info == null) return false;
-        if (new ComponentName(c, SmsWidget.class).equals(info.provider)) return true;
+        if ((VariantFeatures.SMS||VariantFeatures.COMPOSER) && new ComponentName(c, SmsWidget.class).equals(info.provider)) return true;
         for (Class<?> type : VehicleWidgets.PROVIDERS)
             if (new ComponentName(c, type).equals(info.provider)) return true;
         return false;
@@ -55,7 +55,7 @@ final class WidgetBinding {
     }
     static void entries(MainActivity a) {
         AppWidgetManager manager = AppWidgetManager.getInstance(a);
-        String[] names = {"Автомобиль и управление", "Автомобиль", "Замок", "Двигатель", "SMS-команда"};
+        String[] names = (VariantFeatures.SMS||VariantFeatures.COMPOSER)?new String[]{"Автомобиль и управление", "Автомобиль", "Замок", "Двигатель", "SMS-команда"}:new String[]{"Автомобиль и управление", "Автомобиль", "Замок", "Двигатель"};
         boolean found = false;
         for (int type = 0; type < names.length; type++) {
             Class<?> cls = type == 4 ? SmsWidget.class : VehicleWidgets.PROVIDERS[type];
@@ -69,7 +69,7 @@ final class WidgetBinding {
     }
     static void choose(MainActivity a, int id) {
         if (!VehicleProfiles.allowed(a) || VehicleProfiles.drafting(a.prefs) || !owns(a,id)) return;
-        if(SmsWidget.owns(a,id)){SmsWidget.chooseInApp(a,id);return;}
+        if((VariantFeatures.SMS||VariantFeatures.COMPOSER)&&SmsWidget.owns(a,id)){SmsWidget.chooseInApp(a,id);return;}
         String before = VehicleProfiles.token(a.prefs);
         ArrayList<String> profiles = VehicleProfiles.ids(a.prefs);
         ArrayList<String> labels = new ArrayList<>();

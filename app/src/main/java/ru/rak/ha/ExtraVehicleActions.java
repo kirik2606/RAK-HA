@@ -23,7 +23,8 @@ final class ExtraVehicleActions {
  }
  static ArrayList<String> selected(CloudScreen c){return c.a.demo()?new ArrayList<>(demoSelection):parse(c.p.getString(PREF,"[]"));}
  static boolean supported(CloudScreen c,String key){
-  return known(key)&&(c.a.demo()||!OnlineSettings.direct(c.p)&&RakApiVehicle.additionalCatalog(c.rakCaps,key,false)||"tecel".equals(OnlineSettings.source(c.p))&&c.tecel!=null&&c.tecel.supportsExtra(c.selected,key)||OnlineSettings.external(c.p)&&c.external!=null&&c.external.current()&&c.external.latest!=null&&c.external.latest.commands.contains(key));
+  if(c.a.demo())return known(key)&&DemoSession.supportsExtra(key);
+  return known(key)&&(!OnlineSettings.direct(c.p)&&RakApiVehicle.additionalCatalog(c.rakCaps,key,false)||"tecel".equals(OnlineSettings.source(c.p))&&c.tecel!=null&&c.tecel.supportsExtra(c.selected,key)||OnlineSettings.external(c.p)&&c.external!=null&&c.external.current()&&c.external.latest!=null&&c.external.latest.commands.contains(key));
  }
  static boolean editorAvailable(CloudScreen c){
   if(c.a.demo()||!selected(c).isEmpty())return true;
@@ -103,7 +104,7 @@ final class ExtraVehicleActions {
   if(!enabled(c,key))return;MainActivity a=c.a;String profile=VehicleProfiles.token(c.p),device=c.selected;int generation=c.gen;boolean demo=a.demo();
   Runnable send=()->{
    if(a.cloud!=c||a.demo()!=demo||!VehicleProfiles.current(c.p,profile)||generation!=c.gen||!device.equals(c.selected)||!enabled(c,key))return;
-   if(demo){c.startWaitingVisual();c.demoWaitingKey=key;c.render();c.demoWaitEnd=()->{if(!key.equals(c.demoWaitingKey))return;c.demoWaitEnd=null;c.demoWaitingKey="";if(!a.demo()||!a.resumed||a.gate.locked||!c.attached)return;DemoSession.online(key);DemoSession.load(c);c.render();a.banner("Демо · выполнено",label(key),true);};c.ui.postDelayed(c.demoWaitEnd,1400);return;}
+   if(demo){c.startWaitingVisual();c.demoWaitingKey=key;c.render();c.demoWaitEnd=()->{if(!key.equals(c.demoWaitingKey))return;c.demoWaitEnd=null;c.demoWaitingKey="";if(!a.demo()||!a.resumed||a.gate.locked||!c.attached)return;boolean simulated=DemoSession.online(key);DemoSession.load(c);c.finishWaitingVisual(key);c.render();a.banner(simulated?"Демо · выполнено":"Демо · действие не моделируется",label(key),simulated);};c.ui.postDelayed(c.demoWaitEnd,1400);return;}
    c.checkRoute();if(!enabled(c,key)||generation!=c.gen)return;
    if(!OnlineSettings.direct(c.p)){
     RakCommandJob job;try{job=new RakCommandJob(c,key,-1);}catch(RuntimeException e){a.banner("Команда не отправлена","Проверьте подключение HA",false);return;}
