@@ -137,7 +137,7 @@ REQUIRED_PERMISSIONS = {
     "android.permission.HIDE_OVERLAY_WINDOWS",
 }
 VEHICLE_WIDGETS = {"VehicleWidgets$" + x for x in ("Large", "Car", "Open", "Start")}
-SMS_COMPONENTS = {"SmsWidget", "SmsWidgetConfig", "SmsWidgetResult", "SmsArrival",
+SMS_COMPONENTS = {"SmsWidgetResult", "SmsArrival",
                   "SmsWidgetTransport", "SmsReceiver", "SmsService"}
 FORBIDDEN_SCHEMES = {"sms", "smsto", "mms", "mmsto"}
 APP_COMPONENTS = {"activity", "activity-alias", "receiver", "service", "provider"}
@@ -168,6 +168,26 @@ def component_name(name, package):
 
 def short_name(name):
     return name.rsplit(".", 1)[-1]
+
+
+def composer_widget_manifest(comps):
+    """The SMS widget is a launcher entry point, not an incoming-SMS endpoint."""
+    for name, tag, exported, action in (
+        ("SmsWidget","receiver","false","android.appwidget.action.APPWIDGET_UPDATE"),
+        ("SmsWidgetConfig","activity","true","android.appwidget.action.APPWIDGET_CONFIGURE"),
+    ):
+        matches = [c for c in comps if short_name(attr(c,"name")) == name]
+        require(len(matches) == 1, "Missing or duplicate " + name)
+        c = matches[0]
+        require(attr(c,"name") == FULL + "." + name and c.tag == tag and
+                attr(c,"exported") == exported, "Unexpected widget identity or exposure: " + name)
+        filters = c.findall("intent-filter")
+        require(len(filters) == 1 and len(filters[0]) == 1 and
+                filters[0][0].tag == "action" and attr(filters[0][0],"name") == action,
+                "Unexpected SMS widget filter: " + name)
+        if name == "SmsWidget":
+            require(any(attr(m,"name") == "android.appwidget.provider" and attr(m,"resource")
+                        for m in c.findall("meta-data")), "Missing SMS widget provider definition")
 
 
 def manifest(xml, package, store, version, code, target):
@@ -216,6 +236,7 @@ def manifest(xml, package, store, version, code, target):
                                 for tok in ("SMS_RECEIVED", "SMS_DELIVER", "WAP_PUSH", "INSTALL_PACKAGE"))
                             for x in c.iter("action")), "Forbidden intent action")
     if store:
+        composer_widget_manifest(comps)
         bad_perms = {p for p in perms if re.search(r"SMS|MMS|WAP_PUSH|CELL_BROADCAST|"
                       r"INSTALL_PACKAGES|DELETE_PACKAGES", p, re.I)}
         require(not bad_perms, "Forbidden permissions: " + str(sorted(bad_perms)))

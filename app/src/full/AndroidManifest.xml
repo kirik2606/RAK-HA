@@ -6,8 +6,6 @@
  <uses-feature android:name="android.hardware.telephony" android:required="false"/>
  <application>
   <provider android:name="androidx.core.content.FileProvider" android:authorities="ru.rak.ha.updates" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/></provider>
-  <activity android:name=".SmsWidgetConfig" android:exported="true" android:excludeFromRecents="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/></intent-filter></activity>
-  <receiver android:name=".SmsWidget" android:exported="false" android:label="RAK · SMS-команда"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_sms_info"/></receiver>
   <receiver android:name=".SmsWidgetResult" android:exported="false"/>
  </application>
 </manifest>

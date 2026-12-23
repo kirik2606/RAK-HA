@@ -16,5 +16,7 @@
   <receiver android:name=".VehicleWidgets$Car" android:exported="false" android:label="RAK · Автомобиль"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_car_info"/></receiver>
   <receiver android:name=".VehicleWidgets$Open" android:exported="false" android:label="RAK · Открыть / Закрыть"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_open_info"/></receiver>
   <receiver android:name=".VehicleWidgets$Start" android:exported="false" android:label="RAK · Автозапуск / Остановить"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_start_info"/></receiver>
+  <activity android:name=".SmsWidgetConfig" android:exported="true" android:excludeFromRecents="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/></intent-filter></activity>
+  <receiver android:name=".SmsWidget" android:exported="false" android:label="RAK · SMS-команда"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_sms_info"/></receiver>
  </application>
 </manifest>

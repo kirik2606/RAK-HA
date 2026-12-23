@@ -15,16 +15,6 @@ final class SmsContactPicker {
  static Intent intent(){throw new UnsupportedOperationException();}
  static Result read(Context unused,Intent intent){return null;}
 }
-final class SmsWidget {
- static final String EXTRA="";
- static boolean owns(Context c,int id){return false;}
- static boolean configured(Context c,int id){return false;}
- static boolean configured(Context c){return false;}
- static int index(Context c,int id){return -1;}
- static SmsProfile.Config config(Context c,int id){return null;}
- static void chooseInApp(MainActivity a,int id) {}
- static void refresh(Context c) {}
-}
 final class SmsWidgetTransport {
  static boolean send(Context c,int id,SmsProfile.Config cfg,String code,String profile){return false;}
 }

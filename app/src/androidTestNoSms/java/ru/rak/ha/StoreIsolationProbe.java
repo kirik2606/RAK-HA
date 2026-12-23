@@ -108,6 +108,107 @@ public final class StoreIsolationProbe extends Instrumentation {
             });
         } finally { removeMonitor(blocker); }
     }
+    private WidgetActionActivity launchWidget(android.app.PendingIntent pending) throws Exception {
+        ActivityMonitor m=addMonitor(WidgetActionActivity.class.getName(),null,false);
+        try{
+            pending.send();
+            Activity found=waitForMonitorWithTimeout(m,8000);
+            require(found instanceof WidgetActionActivity,"Actual widget confirmation activity launched");
+            waitForIdleSync();
+            return (WidgetActionActivity)found;
+        }finally{removeMonitor(m);}
+    }
+    private void verifyWidget(MainActivity a) throws Exception {
+        Context c=getTargetContext();
+        android.appwidget.AppWidgetManager manager=android.appwidget.AppWidgetManager.getInstance(c);
+        android.appwidget.AppWidgetHost host=new android.appwidget.AppWidgetHost(c,72915);
+        int widget=host.allocateAppWidgetId();
+        AtomicReference<Intent> recorded=new AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger hits=new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean noHandler=new java.util.concurrent.atomic.AtomicBoolean();
+        ActivityMonitor blocker=new ActivityMonitor(){
+            @Override public ActivityResult onStartActivity(Intent intent) {
+                if(!Intent.ACTION_SENDTO.equals(intent.getAction()))return null;
+                hits.incrementAndGet();recorded.set(new Intent(intent));
+                if(noHandler.get())throw new android.content.ActivityNotFoundException("synthetic-no-handler");
+                return new ActivityResult(Activity.RESULT_CANCELED,null);
+            }
+        };
+        addMonitor(blocker);
+        try {
+            ComponentName provider=new ComponentName(c,SmsWidget.class);
+            require(manager.bindAppWidgetIdIfAllowed(widget,provider),"Disposable SE appwidget grantbind required");
+            require(SmsWidget.owns(c,widget),"Real AppWidget provider owns allocated widget");
+            String first=VehicleProfiles.active(a.prefs);
+            String firstName=VehicleProfiles.label(a.prefs,first);
+            ui(()->{
+                a.widgetsHelp();
+                require(hasText(a.root,"SMS-команда"),"Fifth widget listed");
+                require(tap(a.root,"SMS-команда"),"Open real widget settings entry");
+                require(tapDialog(a,firstName)&&tapDialog(a,"Поставить на охрану"),"Select first vehicle and its command");
+                require(first.equals(WidgetBinding.target(a.prefs,widget))&&SmsWidget.index(c,widget)==0,"Explicit stable binding");
+                new SmsWidget().onUpdate(c,manager,new int[]{widget});
+                require(hits.get()==0,"No SENDTO on widget update");
+                VehicleProfiles.beginSetup(a,"sms");
+                require("sms_settings".equals(a.page),"Second fixture vehicle settings");
+                require(tap(a.root,"Выбрать производителя и модель")&&tapDialog(a,SmsProtocol.name(SmsProtocol.TEC)),"Second fixture protocol");
+                a.smsPhoneField.setText("+12025550124");
+                android.widget.EditText pin=editText(a.root,"Введите код");require(pin!=null,"Second fixture code editor");pin.setText("4321");
+                require(tap(a.root,"Сохранить настройки")&&a.draftFinishDialog!=null,"Save second local template");
+                require(tapDialog(a,"Готово")&&"controls".equals(a.page),"Activate second vehicle");
+                require(!first.equals(VehicleProfiles.active(a.prefs)),"Active vehicle changes");
+                require(first.equals(WidgetBinding.target(a.prefs,widget))&&SmsWidget.index(c,widget)==0,"Widget remains bound");
+                try{a.gate.save("2468");}catch(Exception e){throw new AssertionError("Synthetic app PIN setup",e);}
+            });
+            SmsProfile.Config cfg=SmsWidget.config(c,widget);
+            require(cfg!=null&&first.equals(cfg.id)&&"+12025550123".equals(cfg.number),"Pinned vehicle and recipient after switch");
+            SmsProtocol.Command command=SmsProtocol.commands(cfg.model)[SmsWidget.index(c,widget)];
+            require(command.code.equals("822#"),"Pinned command after switch");
+            // Use the very PendingIntent constructor used by provider draw. Android launches production non-exported Activity.
+            new SmsWidget().onUpdate(c,manager,new int[]{widget});
+            require(hits.get()==0,"Refresh after car switch cannot dispatch");
+            WidgetActionActivity cancel=launchWidget(SmsWidget.actionPendingIntent(c,widget,cfg,command));
+            ui(()->{
+                require(cancel.dialog!=null&&cancel.dialog.isShowing()&&!cancel.confirmed,"Widget tap opens confirmation only");
+                require(tap(cancel.dialog.getWindow().getDecorView(),"Отмена")&&hits.get()==0,"Cancel never opens composer");
+            });
+            WidgetActionActivity opened=launchWidget(SmsWidget.actionPendingIntent(c,widget,cfg,command));
+            ui(()->{
+                require(opened.dialog!=null&&tap(opened.dialog.getWindow().getDecorView(),"Открыть SMS-приложение"),"Widget explicit confirmation");
+                require(hits.get()==0&&opened.pin!=null&&!opened.authorized,"PIN required before handoff");
+                opened.pin.setText("1357");opened.verify();require(hits.get()==0&&!opened.authorized,"Wrong PIN blocks handoff");
+                opened.pin.setText("2468");opened.verify();
+            });
+            // The blocked composer result is recorded in the invocation, not handed to a messaging app.
+            long deadline=android.os.SystemClock.elapsedRealtime()+5000;
+            while(hits.get()<1&&android.os.SystemClock.elapsedRealtime()<deadline){Thread.sleep(50);waitForIdleSync();}
+            require(hits.get()==1&&recorded.get()!=null,"Correct PIN opens only one composer");
+            require("+12025550123".equals(recorded.get().getData().getSchemeSpecificPart()),"Not retargeted to active second vehicle");
+            require(SmsProtocol.body(SmsProtocol.TEC,true,false,"1234","822#").equals(recorded.get().getStringExtra("sms_body")),"Pinned code, not second vehicle's PIN");
+            noHandler.set(true);
+            WidgetActionActivity missing=launchWidget(SmsWidget.actionPendingIntent(c,widget,cfg,command));
+            ui(()->{
+                require(missing.dialog!=null&&tap(missing.dialog.getWindow().getDecorView(),"Открыть SMS-приложение"),"Missing handler path confirmation");
+                require(missing.pin!=null&&hits.get()==1,"Still protected by PIN");
+                missing.pin.setText("2468");missing.verify();
+            });
+            deadline=android.os.SystemClock.elapsedRealtime()+5000;
+            while(hits.get()<2&&android.os.SystemClock.elapsedRealtime()<deadline){Thread.sleep(50);waitForIdleSync();}
+            require(hits.get()==2,"Exactly one attempted compose handoff with missing handler");
+            ui(()->{
+                require(missing.dialog!=null&&missing.dialog.isShowing()&&hasText(missing.dialog.getWindow().getDecorView(),"Не удалось открыть приложение для SMS"),"Missing handler visible and no fake success");
+                missing.finish();
+            });
+            // Deliberately invalid widget id: production intent validation must reject without opening a draft.
+            Intent forged=SmsWidget.actionIntent(c,widget,cfg,command).putExtra(SmsWidget.EXTRA,99999999);
+            android.app.PendingIntent invalid=android.app.PendingIntent.getActivity(c,72916,forged,android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_CANCEL_CURRENT);
+            WidgetActionActivity rejected=launchWidget(invalid);
+            ui(()->{require(rejected.isFinishing()&&hits.get()==2,"Forged ownership never stages a command");});
+        } finally{
+            removeMonitor(blocker);
+            host.deleteAppWidgetId(widget);host.deleteHost();
+        }
+    }
     @Override public void onStart() {
         Bundle report=new Bundle(); MainActivity launched=null;
         try {
@@ -126,8 +227,15 @@ public final class StoreIsolationProbe extends Instrumentation {
             HashSet<String> permissions=new HashSet<>();
             if(p.requestedPermissions!=null) Collections.addAll(permissions,p.requestedPermissions);
             for(String forbidden:new String[]{"SEND_SMS","READ_SMS","RECEIVE_SMS","WRITE_SMS","RECEIVE_MMS","RECEIVE_WAP_PUSH","REQUEST_INSTALL_PACKAGES","READ_CONTACTS"}) require(!permissions.contains("android.permission."+forbidden),"No "+forbidden);
-            if(p.receivers!=null) for(android.content.pm.ActivityInfo r:p.receivers) require(!r.name.contains("Sms"),"No SMS receiver");
-            if(p.activities!=null) for(android.content.pm.ActivityInfo r:p.activities) require(!r.name.contains("Sms"),"No SMS widget config");
+            boolean smsWidgetPresent=false,smsConfigPresent=false;
+            if(p.receivers!=null) for(android.content.pm.ActivityInfo r:p.receivers) if(r.name.contains("Sms")){
+                require(r.name.equals(SmsWidget.class.getName()),"Only SMS widget receiver");
+                require(!r.exported,"SMS widget receiver not exported");smsWidgetPresent=true;
+            }
+            if(p.activities!=null) for(android.content.pm.ActivityInfo r:p.activities) if(r.name.contains("Sms")){
+                require(r.name.equals("ru.rak.ha.SmsWidgetConfig"),"Only safe SMS widget config activity");smsConfigPresent=true;
+            }
+            require(smsWidgetPresent&&smsConfigPresent,"Configurable fifth store widget");
             if(p.services!=null) for(android.content.pm.ServiceInfo r:p.services) require(!r.name.contains("Sms"),"No SMS service");
             if(p.providers!=null) for(android.content.pm.ProviderInfo r:p.providers) require(!r.authority.contains(".updates"),"No APK installer provider");
             require(!LegalScreen.accepted(c),"Clean disposable emulator");
@@ -173,6 +281,7 @@ public final class StoreIsolationProbe extends Instrumentation {
                 noAutomaticSmsUi(a);
             });
             verifyManualTemplate(a);
+            verifyWidget(a);
             report.putString("result","PASS: store manifest identity, launcher, online onboarding, demo, unsupported routes and callbacks");
             ui(a::finish);
             finish(Activity.RESULT_OK,report);

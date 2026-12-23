@@ -19,16 +19,17 @@ final class StoreSmsComposer {
   if(a instanceof MainActivity)((MainActivity)a).notice(msg);
   else Toast.makeText(a,msg,Toast.LENGTH_LONG).show();
  }
- static void open(Context c,String number,String body){
-  if(!(c instanceof Activity))return;
+ static boolean open(Context c,String number,String body){
+  if(!(c instanceof Activity))return false;
   Activity a=(Activity)c;
-  if(a.isFinishing()||a.isDestroyed())return;
+  if(a.isFinishing()||a.isDestroyed())return false;
   Intent draft=buildIntent(number,body);
-  if(draft==null){notice(a,"Проверьте номер автомобиля и шаблон сообщения");return;}
-  try { a.startActivity(draft); }
+  if(draft==null){notice(a,"Проверьте номер автомобиля и шаблон сообщения");return false;}
+  try { a.startActivity(draft); return true; }
   catch(ActivityNotFoundException | SecurityException unavailable){
    // Do not copy secret-bearing templates to the system clipboard or offer other recipients/apps.
    notice(a,"Не удалось открыть приложение для SMS. Установите или выберите его в настройках Android. Сообщение не отправлено.");
+   return false;
   }
  }
 }

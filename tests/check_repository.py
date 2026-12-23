@@ -130,7 +130,7 @@ assert "filler.setMargins(margin,0,margin,0)" in cloud
 assert 'screenSubtitle.setMaxLines("cloud".equals(id)?2:1)' in main
 # Demo and SMS widgets: explicit routing, independent command IDs and authorization.
 demo = (java / "DemoSession.java").read_text()
-smswidget = (full_java / "SmsWidget.java").read_text()
+smswidget = (java / "SmsWidget.java").read_text()
 auth = (java / "WidgetActionActivity.java").read_text()
 assert "HOLD_MS=1000" in (java / "HoldButton.java").read_text()
 assert "DemoSession.online(key)" in cloud and "if(VehicleProfiles.drafting(p)||a.demo()||!ready" in cloud
