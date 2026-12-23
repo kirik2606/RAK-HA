@@ -68,11 +68,27 @@ final class RakFoldLayoutProbe {
         return new Rect(screen[0],screen[1],screen[0]+view.getWidth(),screen[1]+view.getHeight());
     }
 
-    private void recordBitmap(String name)throws Exception {
+    private void recordBitmap(String name)throws Exception {recordBitmap(name,null);}
+    private void recordBitmap(String name,Rect legalViewport)throws Exception {
         Bitmap frame=instrumentation.getUiAutomation().takeScreenshot();
         require(frame!=null,"synthetic screenshot");
         try(FileOutputStream file=new FileOutputStream(new File(context.getFilesDir(),name+".png"))) {
             require(frame.compress(Bitmap.CompressFormat.PNG,100,file),"write synthetic screenshot");
+            // File size is still checked by the shell. For the initial legal
+            // page check actual nonblank pixels inside its content viewport,
+            // excluding system bars (which alone made a valid blank PNG).
+            if(legalViewport!=null){
+                Rect region=new Rect(legalViewport);
+                require(region.intersect(0,0,frame.getWidth(),frame.getHeight())&&!region.isEmpty(),"legal screenshot content bounds");
+                int[] histogram=new int[4096];int samples=0,dominant=0;
+                for(int y=region.top;y<region.bottom;y+=4)for(int x=region.left;x<region.right;x+=4){
+                    int color=frame.getPixel(x,y);
+                    int bin=((color>>16)&0xf0)<<4|((color>>8)&0xf0)|((color&0xf0)>>4);
+                    dominant=Math.max(dominant,++histogram[bin]);samples++;
+                }
+                android.util.Log.i("RakFoldLayout","FOLD_SHORT_ONBOARDING first-run pixels="+samples+" non-dominant="+(samples-dominant));
+                require(samples>=100&&100L*(samples-dominant)>=samples,"first-run screenshot must show actual nonblank legal content");
+            }
         } finally {frame.recycle();}
     }
 
@@ -259,10 +275,41 @@ final class RakFoldLayoutProbe {
             instrumentation.waitForIdleSync();
         }
     }
+    private static boolean initialLegalViewReady(MainActivity a){
+        if(!a.resumed||a.isFinishing()||a.isDestroyed()||!"legal_accept".equals(a.page)||LegalScreen.accepted(a.prefs)
+                ||a.gate==null||a.gate.locked||!a.dialogs.isEmpty()||!a.getWindow().getDecorView().hasWindowFocus())return false;
+        View root=a.root,scroll=a.contentScroll;
+        TextView title=a.screenTitle;
+        return title!=null&&title.isAttachedToWindow()&&title.isShown()&&title.isLaidOut()&&title.getWidth()>0&&title.getHeight()>0
+                &&"Условия использования".contentEquals(title.getText())
+                &&root!=null&&scroll!=null&&root.isAttachedToWindow()&&scroll.isAttachedToWindow()&&root.isShown()&&scroll.isShown()
+                &&root.isLaidOut()&&scroll.isLaidOut()&&!root.isLayoutRequested()&&!scroll.isLayoutRequested()
+                &&root.getWidth()>0&&root.getHeight()>0&&scroll.getWidth()>0&&scroll.getHeight()>0&&a.contentScroll.getScrollY()==0;
+    }
+    private static String initialLegalViewState(MainActivity a){
+        View root=a.root,scroll=a.contentScroll;
+        return "resumed="+a.resumed+", legal="+"legal_accept".equals(a.page)+", accepted="+LegalScreen.accepted(a.prefs)
+                +", focus="+a.getWindow().getDecorView().hasWindowFocus()+", dialogs="+a.dialogs.size()+", locked="+(a.gate!=null&&a.gate.locked)
+                +", titleShown="+(a.screenTitle!=null&&a.screenTitle.isShown())
+                +", root="+(root==null?"none":root.getWidth()+"x"+root.getHeight()+"/attached:"+root.isAttachedToWindow()+"/shown:"+root.isShown()+"/laidout:"+root.isLaidOut()+"/layout-request:"+root.isLayoutRequested())
+                +", scroll="+(scroll==null?"none":scroll.getWidth()+"x"+scroll.getHeight()+"/attached:"+scroll.isAttachedToWindow()+"/shown:"+scroll.isShown()+"/laidout:"+scroll.isLaidOut()+"/layout-request:"+scroll.isLayoutRequested()+"/offset:"+scroll.getScrollY());
+    }
     private void acceptTermsWithNativeScroll(MainActivity a)throws Exception {
         require(!LegalScreen.accepted(a.prefs),"fresh legal screen at short 150% size");
-        recordBitmap("short-landscape-large-first-run");
         try{
+            // page is set by base() before the window's first actual frame.
+            // Capture the untouched legal page only after Android has attached,
+            // focused, laid out, and committed the frame, never before scrolling.
+            helper.await("initial legal page ready to draw",()->initialLegalViewReady(a),()->initialLegalViewState(a));
+            committedFrame(a);
+            Rect[] viewport={null};
+            helper.ui("committed untouched initial legal page",()->{
+                require(initialLegalViewReady(a),"initial legal page remains attached, focused and unscrolled");
+                viewport[0]=visibleOnScreen(a.contentScroll);
+                require(viewport[0]!=null&&viewport[0].width()>0&&viewport[0].height()>0,"actual initial legal viewport");
+                android.util.Log.i("RakFoldLayout","FOLD_SHORT_ONBOARDING initial legal frame committed "+viewport[0].flattenToString());
+            });
+            recordBitmap("short-landscape-large-first-run",viewport[0]);
             int gestures=nativeFirstRunTap(a,"legal_accept","Принимаю условия","consent",100);
             helper.await("native legal tap persists acceptance",()->LegalScreen.accepted(a.prefs)&&!"legal_accept".equals(a.page));
             helper.ui(()->android.util.Log.i("RakFoldLayout","FOLD_SHORT_ONBOARDING accepted via native touch after "
