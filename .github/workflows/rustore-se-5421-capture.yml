@@ -1,0 +1,52 @@
+name: Capture RuStore screenshots of exact signed SE APK
+on:
+  push:
+    branches: ['qa/rustore-se-5421-capture-01']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capture:
+    if: github.repository == 'kirik2606/RAK-HA' && github.actor == 'kirik2606' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Fetch previously verified production SE from its short-lived artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 9d623b8415175dad7053a889229917b91e93e714
+          test "$(gh api repos/kirik2606/RAK-HA/actions/runs/51357673695 --jq '.conclusion')" = success
+          gh api repos/kirik2606/RAK-HA/actions/artifacts/17673392608/zip > "$RUNNER_TEMP/se-capture-source.zip"
+          echo "a2c170405e7a4d6c8abc44dd40c6a5ae43f88f38c8b4531074d399977be5d20b  $RUNNER_TEMP/se-capture-source.zip" | sha256sum --check
+          unzip -p "$RUNNER_TEMP/se-capture-source.zip" RAK-HA-SE-5.4.21.apk > "$RUNNER_TEMP/se-prepared.apk"
+          echo "437af83703b90f8bc15ea1cbb7f16f3242ada0391045fe9e4597e560c3205126  $RUNNER_TEMP/se-prepared.apk" | sha256sum --check
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          python3 -c 'from PIL import Image'
+      - name: Offline real emulator capture; no vehicle accounts or actions
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 8G
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: python3 qa/rustore-se-5421/capture.py
+      - name: Keep only real screenshots and provenance for one day
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RAK-HA-SE-RuStoreScreens-${{ github.sha }}
+          path: ${{ runner.temp }}/rustore-captures/
+          retention-days: 1
+          if-no-files-found: warn
