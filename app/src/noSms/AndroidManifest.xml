@@ -10,10 +10,6 @@
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove"/>
  <uses-feature android:name="android.hardware.telephony" tools:node="remove"/>
  <application>
-  <provider android:name="androidx.core.content.FileProvider" tools:node="remove"/>
   <activity android:name="ru.rak.ha.WidgetActionActivity" android:taskAffinity="${applicationId}.widget" tools:replace="android:taskAffinity"/>
-  <activity android:name="ru.rak.ha.SmsWidgetConfig" tools:node="remove"/>
-  <receiver android:name="ru.rak.ha.SmsWidget" tools:node="remove"/>
-  <receiver android:name="ru.rak.ha.SmsWidgetResult" tools:node="remove"/>
  </application>
 </manifest>

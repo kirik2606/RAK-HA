@@ -22,6 +22,9 @@ android {
  } else {
   sourceSets.main.java.srcDir 'src/full/java'
   sourceSets.main.res.srcDir 'src/full/res'
+  // The unflavored app keeps its historical output paths. Full-only components never enter SE's manifest inputs.
+  sourceSets.release.manifest.srcFile 'src/full/AndroidManifest.xml'
+  sourceSets.debug.manifest.srcFile(file('src/fullFixture/AndroidManifest.xml').exists() ? 'src/fullFixture/AndroidManifest.xml' : 'src/full/AndroidManifest.xml')
  }
  buildTypes { release { minifyEnabled false } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }

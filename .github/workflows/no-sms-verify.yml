@@ -28,6 +28,38 @@ jobs:
           git merge-base --is-ancestor a043c5a127118018107678b70df3351b969f4ba4 HEAD
           test "$(git rev-parse v5.4.21^{commit})" = a043c5a127118018107678b70df3351b969f4ba4
           python3 tests/check_repository.py
+          mkdir -p "$RUNNER_TEMP/rak-tests"
+          javac -d "$RUNNER_TEMP" app/src/main/java/ru/rak/ha/TecelCacheReads.java tests/TecelCacheReadChecks.java
+          java -cp "$RUNNER_TEMP" ru.rak.ha.TecelCacheReadChecks
+          javac -d "$RUNNER_TEMP" app/src/main/java/ru/rak/ha/TecelAfterCommand.java tests/TecelAfterCommandChecks.java
+          java -cp "$RUNNER_TEMP" ru.rak.ha.TecelAfterCommandChecks
+          javac -d "$RUNNER_TEMP" app/src/main/java/ru/rak/ha/VehicleReadScope.java tests/VehicleReadScopeChecks.java
+          java -cp "$RUNNER_TEMP" ru.rak.ha.VehicleReadScopeChecks
+          mkdir -p "$RUNNER_TEMP/rak-tests"
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
+          javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{AutostartState,AutostartLayout}.java tests/AutostartChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.AutostartChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/ReadRecovery.java tests/ReadRecoveryChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.ReadRecoveryChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/HaVehicleRefresh.java tests/HaVehicleRefreshChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.HaVehicleRefreshChecks
+          javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/HaVehicleLink.java tests/HaVehicleLinkChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.HaVehicleLinkChecks
+          javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" tests/{TecelRecoveryChecks,TecelDirectTimerChecks}.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.TecelRecoveryChecks refresh
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.TecelRecoveryChecks start
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.TecelDirectTimerChecks
+          javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/NativeCachedAutostart.java tests/NativeCachedAutostartChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.NativeCachedAutostartChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/SmsProtocol.java tests/SmsProtocolChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SmsProtocolChecks
+          javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/RakCommandObservation.java tests/RakCommandObservationChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.RakCommandObservationChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/RakApiWire.java tests/RakApiWireChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.RakApiWireChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{SensorExpression,SensorValueFormatter}.java tests/SensorCalculationChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SensorCalculationChecks
       - name: Use runner-provisioned Android SDK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
@@ -40,6 +72,18 @@ jobs:
           gradle --console plain -PrakStoreEdition=true :app:assembleNoSmsRelease :app:bundleNoSmsRelease :app:lintNoSmsRelease :app:assembleNoSmsDebug :app:assembleNoSmsDebugAndroidTest
           cp app/build/outputs/apk/noSms/release/*unsigned.apk "$RUNNER_TEMP/rak-store-evidence/RAK-HA-SE-5.4.21-unsigned.apk"
           cp app/build/outputs/bundle/noSmsRelease/*.aab "$RUNNER_TEMP/rak-store-evidence/RAK-HA-SE-5.4.21-unsigned.aab"
+      - name: Report all lint errors (never suppress an error)
+        if: failure()
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for report in sorted(Path('app/build/reports').glob('lint-results-*.xml')):
+              for issue in ET.parse(report).getroot().findall('issue'):
+                  if issue.get('severity') in ('Fatal','Error'):
+                      loc=issue.find('location')
+                      print(report.name,issue.get('id'),loc.get('file') if loc is not None else '',loc.get('line') if loc is not None else '',issue.get('message'))
+          PYTHON
       - name: Build disposable code-160 predecessor from exact source for upgrade testing only
         run: |
           set -euo pipefail
