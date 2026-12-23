@@ -16,6 +16,8 @@ final class RakDashboard implements AutoCloseable {
     private volatile boolean running;
     private volatile RakApiSession session;
     private final AtomicBoolean refresh=new AtomicBoolean();
+    private final VehicleReadScope reads=new VehicleReadScope();private final VehicleReadScope.Read read=reads.begin("foreground");
+    private volatile Thread worker;
     private final AtomicLong providerManual=new AtomicLong();
     private final long foreground;
     private final String refreshScope;
@@ -35,7 +37,7 @@ final class RakDashboard implements AutoCloseable {
     }
     void start() {
         running = true;
-        new Thread(() -> { try { run(); } finally { running = false; } }, "rak-live").start();
+        worker=new Thread(() -> { try { run(); } finally { running = false;read.end(); } }, "rak-live");worker.start();
     }
     void refresh() { refresh.set(true); }
     void requestProviderRefresh(long ticket){providerManual.set(ticket);refresh();}
@@ -146,7 +148,7 @@ final class RakDashboard implements AutoCloseable {
             while(current()){
                 refresh.set(false);
                 boolean renewAfterOptional=false;
-                try(RakApiSession s=access.connect()){
+                try(RakApiSession s=access.connect(read)){
                     session=s;check();
                     long until=SystemClock.elapsedRealtime()+780000;
                     JSONObject caps=s.capabilities();
@@ -209,5 +211,5 @@ final class RakDashboard implements AutoCloseable {
             c.ui.post(()->{if(current()&&c.rakLive==this)c.rakFailure(message,denied||security||SecureStorage.needsAuth(e),denied);});
         }
     }
-    @Override public void close(){cancelled=true;RakApiSession s=session;if(s!=null)s.close();}
+    @Override public void close(){cancelled=true;reads.cancel("foreground");Thread t=worker;if(t!=null)t.interrupt();RakApiSession s=session;if(s!=null)s.close();}
 }

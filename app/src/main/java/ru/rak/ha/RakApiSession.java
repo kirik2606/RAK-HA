@@ -28,7 +28,12 @@ final class RakApiSession implements AutoCloseable {
     }
 
     static RakApiSession connect(Context context, RakApiIdentity.Profile profile) throws Exception {
-        RakApiTransport channel = RakApiTransport.openRaced(context,profile.local, profile.external, profile.serverId, profile.spki);
+        return connect(context,profile,null);
+    }
+
+    static RakApiSession connect(Context context,RakApiIdentity.Profile profile,VehicleReadScope.Read read)throws Exception {
+        RakApiTransport channel = RakApiTransport.openRaced(context,profile.local, profile.external, profile.serverId, profile.spki,read);
+        if(read!=null&&!read.attach(channel::close))throw new java.io.IOException("Vehicle read cancelled");
         return authenticate(context, profile, channel);
     }
 

@@ -749,7 +749,10 @@ assert "sync-main-5-4-2:" not in workflow  # historical one-off synchronization 
 
 # Tested Tecel maintainer guidance: ordinary mobile subscription and stable IDs.
 tecel_setup = (java / "TecelSetup.java").read_text()
-assert 'selectedOnly.equals(String.valueOf(device.optLong("device_id")))' in tecel
+assert 'watched=watchTarget(list,selectedOnly!=null?selectedOnly:listener.selectedDevice())' in tecel
+assert 'target.equals(String.valueOf(id))){result.put(id);break;}' in tecel
+assert 'String selectedDevice(){return current()?selected:"";}' in cloud
+assert '!device.equals(selected)||!devices.containsKey(device)' in cloud
 assert 'long id=d==null?-1:d.optLong("device_id",-1)' in tecel_setup
 assert 'edit.commitDirect("tecel",device,name' in tecel_setup
 assert 'json("device_ids",watched)' in tecel and 'keep_offline' not in tecel

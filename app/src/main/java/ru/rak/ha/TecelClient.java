@@ -26,7 +26,7 @@ final class TecelClient {
  static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
  static final class AuthCache{private String token="",identity="";private long at,generation;private final Handler timer=new Handler(Looper.getMainLooper());private final Runnable expire=this::clear; synchronized long generation(){return generation;}synchronized String get(String id){if(!identity.equals(id)||SystemClock.elapsedRealtime()-at>=43200000L){clear();return "";}return token;}synchronized void set(String t,String id,long expected){if(expected!=generation)return;timer.removeCallbacks(expire);token=t;identity=id;at=SystemClock.elapsedRealtime();timer.postDelayed(expire,43200000L);}synchronized void clear(){generation++;timer.removeCallbacks(expire);token="";identity="";at=0;}}
  static final AuthCache SHARED_AUTH=new AuthCache();
- interface Listener{void devices(JSONArray list);void event(String device,JSONObject state);void completion(int id,boolean ok);void failure(String reason,boolean credentials);default void confirmedRefusal(int request){}default void manualStartRevoked(String device){}default void subscriptionConfirmed(){}default void watchRequested(){}default void cacheRequested(String device){}default void cacheUnavailable(String device){}}
+ interface Listener{void devices(JSONArray list);default String selectedDevice(){return "";}void event(String device,JSONObject state);void completion(int id,boolean ok);void failure(String reason,boolean credentials);default void confirmedRefusal(int request){}default void manualStartRevoked(String device){}default void subscriptionConfirmed(){}default void watchRequested(){}default void cacheRequested(String device){}default void cacheUnavailable(String device){}}
  private static TecelClient owner;
  static synchronized boolean inUse(){return owner!=null;}
  private static synchronized boolean acquire(TecelClient client){if(owner!=null)return false;owner=client;return true;}
@@ -248,6 +248,12 @@ final class TecelClient {
   }catch(Throwable error){ui.post(()->{if(!closed)failure.accept(error);});}
  }
 
+ // Discovery may list the account, but telemetry is subscribed to exactly one chosen device.
+ static JSONArray watchTarget(JSONArray list,String target){
+  JSONArray result=new JSONArray();if(target==null||target.isEmpty())return result;
+  for(int i=0;i<list.length();i++){JSONObject row=list.optJSONObject(i);long id=row==null?-1:row.optLong("device_id",-1);if(id>0&&target.equals(String.valueOf(id))){result.put(id);break;}}
+  return result;
+ }
  void requestDevices()throws JSONException{
   int request=++seq;devicesRequest=request;
   ui.postDelayed(()->{if(!closed&&!listed&&devicesRequest==request)fail("Tecel не ответил на запрос списка автомобилей",false);},60000);
@@ -259,8 +265,8 @@ final class TecelClient {
    manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();extendRevoked.clear();serverDecidedStartDevices.clear();explicitHumanStartDevices.clear();streamStartRights.freshDiscovery();
    for(int i=0;i<list.length();i++){JSONObject row=list.optJSONObject(i);if(row==null)continue;long id=row.optLong("device_id",-1);if(id>0){manualCapabilities.put(id,row.opt("possible_commands"));if(TecelManualStart.authoritativeRow(row,id))explicitHumanStartDevices.add(id);if(TecelModel.serverDecidedStartRow(row,id))serverDecidedStartDevices.add(id);JSONObject permissions=row.optJSONObject("permissions");if(permissions!=null&&Boolean.FALSE.equals(permissions.opt("Control")))controlDenied.add(id);}}
    if(validationOnly){close();listener.devices(list);return;}
-   listener.devices(list);watched=new JSONArray();
-   for(int i=0;i<list.length();i++){JSONObject device=list.optJSONObject(i);if(device!=null&&device.optLong("device_id",-1)>0&&(selectedOnly==null||selectedOnly.equals(String.valueOf(device.optLong("device_id")))))watched.put(device.optLong("device_id"));}
+   listener.devices(list);if(closed)return;
+   watched=watchTarget(list,selectedOnly!=null?selectedOnly:listener.selectedDevice());
    if(watched.length()>0)try{refresh();}catch(Exception e){fail("Не удалось подписаться на автомобиль Tecel",false);}
   },error->fail("Tecel не вернул список автомобилей",false));
  }

@@ -42,7 +42,7 @@ final class WidgetTecel implements TecelClient.Listener {
   cipher=settings.getString("tecel_cipher","");iv=settings.getString("tecel_iv","");
  }
  static void command(Context c,WidgetCommand.Grant grant,long ticket,Runnable done){new WidgetTecel(c,grant,ticket,done,null).start();}
- static void read(Context c,ReadResult callback){new WidgetTecel(c,null,0,null,callback).start();}
+ static void read(Context c,VehicleReadScope.Read read,ReadResult callback){WidgetTecel w=new WidgetTecel(c,null,0,null,callback);if(read.attach(()->w.finish(null,false)))w.start();}
  boolean current(){
   return VehicleProfiles.current(settings,vehicleProfile)&&!DemoSession.enabled(c)&&LegalScreen.accepted(c)&&!VehicleProfiles.drafting(settings)&&"tecel".equals(OnlineSettings.source(settings))&&!device.isEmpty()&&device.equals(settings.getString("cloud_device",""))
     &&!cipher.isEmpty()&&cipher.equals(settings.getString("tecel_cipher",""))&&iv.equals(settings.getString("tecel_iv",""));

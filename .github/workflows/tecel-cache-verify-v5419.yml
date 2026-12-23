@@ -79,6 +79,8 @@ jobs:
           python3 tests/check_repository.py
           javac -d "$RUNNER_TEMP" app/src/main/java/ru/rak/ha/TecelCacheReads.java tests/TecelCacheReadChecks.java
           java -cp "$RUNNER_TEMP" ru.rak.ha.TecelCacheReadChecks
+          javac -d "$RUNNER_TEMP" app/src/main/java/ru/rak/ha/VehicleReadScope.java tests/VehicleReadScopeChecks.java
+          java -cp "$RUNNER_TEMP" ru.rak.ha.VehicleReadScopeChecks
           python3 tests/synthetic_press_log.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
