@@ -29,6 +29,15 @@ final class RakPresentationProbe {
     private static void require(boolean value,String label) {
         if(!value)throw new AssertionError(label);
     }
+    // Build the same projected state as a real gateway read. No command worker or
+    // real provider is involved; receipt, measurement and packet clocks stay separate.
+    private static JSONObject commandProbeRpm(int rpm,long receipt,Long measured,Object packet)throws Exception {
+        JSONObject row=new JSONObject().put("value",rpm).put("quality","unverified").put("unit","rpm")
+                .put("ha_observed_at",java.time.Instant.ofEpochMilli(receipt).toString())
+                .put("vehicle_measured_at",measured==null?JSONObject.NULL:java.time.Instant.ofEpochMilli(measured).toString());
+        if(packet!=null)row.put("source_packet_at",packet instanceof Long?java.time.Instant.ofEpochMilli((Long)packet).toString():packet);
+        return RakApiVehicle.presentation("rpm",row);
+    }
     private void ui(Check check)throws Exception {
         AtomicReference<Throwable> error=new AtomicReference<>();
         instrumentation.runOnMainSync(()->{
@@ -89,9 +98,12 @@ final class RakPresentationProbe {
         }finally{ledger.edit().remove(receipt).commit();}
         CloudScreen c=new CloudScreen(a);c.selected="123";c.ready=true;c.devices.put("123",c.obj("id","123","name","Synthetic"));
         c.tecelEntity("binary_sensor","123","guard");String key=c.tecelId("binary_sensor","123","guard");
-        c.tecelState("binary_sensor","123","guard","on","",java.time.Instant.now().toString());c.syncDisplay();
-        c.tecelState("binary_sensor","123","guard","unknown","",java.time.Instant.now().toString());c.syncDisplay();
-        require("on".equals(c.displayValue("binary_sensor","guard"))&&c.displayStale(key),"last guard shown as stale");
+        String firstGuardStamp=java.time.Instant.now().minusSeconds(10).toString();
+        c.tecelState("binary_sensor","123","guard","on","",firstGuardStamp);c.syncDisplay();
+        // Omission does not invalidate a previously observed independent field.
+        c.states.remove(key);c.syncDisplay();
+        require("on".equals(c.displayValue("binary_sensor","guard"))&&c.displayStale(key),"omitted guard shown as stale");
+        require(firstGuardStamp.equals(c.displayState(key).optString("last_updated")),"omission does not renew guard clock");
         require(!"on".equals(c.stateOf("binary_sensor","guard")),"cached guard never live");
         c.active=true;long at=android.os.SystemClock.elapsedRealtime();java.util.HashMap<String,Long> times=new java.util.HashMap<>();times.put("connection",at);times.put("rpm",at);c.tecelFields.put("123",times);
         c.tecelEntity("binary_sensor","123","connection");c.tecelState("binary_sensor","123","connection","on","",java.time.Instant.now().toString());
@@ -166,7 +178,24 @@ final class RakPresentationProbe {
         c.selected="123";require(c.customSensors.get(d.id)!=null&&"32,75 л".equals(c.slotValue(d.id,false)),"restore vehicle-specific formula");
         require(p.contains(customPref)&&p.contains(precision),"profile settings persisted");c.active=false;c.tecel.close();c.tecel=null;
         c.entities.clear();c.states.clear();c.syncDisplay();require("on".equals(c.displayValue("binary_sensor","guard")),"missing guard retained");
-        c.tecelEntity("binary_sensor","123","guard");c.tecelState("binary_sensor","123","guard","off","",java.time.Instant.now().toString());c.syncDisplay();require("off".equals(c.displayValue("binary_sensor","guard")),"new guard replaces cache");
+        require(firstGuardStamp.equals(c.displayState(key).optString("last_updated")),"empty frame keeps original guard clock");
+        long change=System.currentTimeMillis()-1000;
+        String offStamp=java.time.Instant.ofEpochMilli(change).toString(),unknownStamp=java.time.Instant.ofEpochMilli(change+500).toString();
+        c.tecelEntity("binary_sensor","123","guard");c.tecelState("binary_sensor","123","guard","off","",offStamp);c.syncDisplay();
+        require("off".equals(c.displayValue("binary_sensor","guard")),"new guard replaces cache");
+        // An explicitly invalidated field differs from omission: the tombstone
+        // must survive both missing frames and replay of the older value.
+        c.tecelState("binary_sensor","123","guard","unknown","",unknownStamp);c.syncDisplay();
+        require("unknown".equals(c.displayValue("binary_sensor","guard"))&&c.guardCommand()==-1,"dated unknown clears prior guard and never infers a toggle");
+        require(c.snapshot.values.get(key)!=null&&c.snapshot.values.get(key).optBoolean("invalidated"),"guard tombstone cached");
+        c.states.remove(key);c.syncDisplay();c.snapshot.scope="";
+        require("unknown".equals(c.displayValue("binary_sensor","guard"))&&unknownStamp.equals(c.displayState(key).optString("last_updated")),"tombstone survives omission and cache reload");
+        c.tecelState("binary_sensor","123","guard","off","",offStamp);c.syncDisplay();
+        require("unknown".equals(c.displayValue("binary_sensor","guard"))&&c.guardCommand()==-1,"older guard frame cannot revive tombstone");
+        c.tecelState("binary_sensor","123","guard","on","",java.time.Instant.ofEpochMilli(change+750).toString());c.syncDisplay();
+        require("on".equals(c.displayValue("binary_sensor","guard")),"genuinely later guard sample restores value");
+        c.devices.clear();c.entities.clear();c.states.clear();c.syncDisplay();
+        require(c.displayState(key)==null&&!c.snapshot.values.containsKey(key)&&c.guardCommand()==-1,"authoritative vehicle removal clears display and command target");
         require(CloudScreen.oldSpeed(c.obj("last_updated","2020-01-01T00:00:00Z"),System.currentTimeMillis()),"old speed is not fresh");
         require(VehicleProfiles.remove(p,id)&&original.equals(VehicleProfiles.active(p)),"restore fixture profile");require(!p.contains(customPref)&&!p.contains(precision),"calculated sensor and precision removed with profile");VehicleProfiles.clearProfileCaches(a,id);
     }
@@ -518,11 +547,18 @@ final class RakPresentationProbe {
                     // Exercise the real dashboard completion callback and buttons without starting a command worker.
                     String rpm=RakApiVehicle.id("rpm");
                     JSONObject saved=c.states.get(rpm);
-                    String baseline=saved.optString("last_changed");
-                    require(!baseline.isEmpty(),"command baseline");
+                    require(saved!=null&&!saved.optString("last_changed").isEmpty(),"command baseline");
+                    require(!RakApiVehicle.reportsAutostartPhase(c.rakAutostartFields)&&rpm.equals(c.confirmationEntity("autolaunch_on")),
+                        "legacy synthetic command fixture confirms through RPM, not typed remote phase");
                     a.dismissBanner();
                     try{
                         for(boolean manual:new boolean[]{false,true})for(boolean changes:new boolean[]{false,true}){
+                            // All synthetic instants are in the past, separated from the
+                            // independent real UI deadline (monotonic elapsedRealtime).
+                            long dispatch=System.currentTimeMillis()-2000;
+                            long before=dispatch-1000,early=dispatch-500,after=dispatch+1000;
+                            JSONObject idle=commandProbeRpm(0,before,null,null);
+                            String baseline=idle.getString("last_changed");c.states.put(rpm,idle);
                             RakCommandJob job=new RakCommandJob(c,"autolaunch_on",2,manual);
                             c.rakCommand=job;c.beginAction(job.key);c.pendingAction.rakManualSession=manual;c.render();
                             require(c.pendingAction!=null&&WidgetCommand.appCommand.get(),"command waiting lock");
@@ -530,17 +566,25 @@ final class RakPresentationProbe {
                             require(!c.usableCommand(2)&&!c.usableCommand(0),"both command groups locked");
                             LinearLayout buttons=c.primaryActionRow;
                             require(buttons.getChildCount()==2&&!buttons.getChildAt(0).isEnabled()&&!buttons.getChildAt(1).isEnabled(),"both actual buttons disabled");
-                            job.baseline=baseline;job.mayHaveExecuted=true;job.status=changes?"sent":"unknown";
+                            job.baseline=baseline;job.attemptedWall=dispatch;job.mayHaveExecuted=true;job.status=changes?"sent":"unknown";
                             c.rakCommandFinished(job,RakApiVehicle.result(new JSONObject().put("status",job.status)));c.render();
-                            require(c.pendingAction!=null&&WidgetCommand.appCommand.get()&&a.actionBanner==null,"sent is not success or failure");
+                            require(c.pendingAction!=null&&c.pendingAction.sentWall==dispatch&&WidgetCommand.appCommand.get()&&a.actionBanner==null,"transport outcome alone is not success or failure");
                             if(changes){
-                                String after=java.time.Instant.parse(baseline).plusMillis(1).toString();
-                                JSONObject stale=new JSONObject(saved.toString()).put("state","800");
-                                c.states.put(rpm,stale);c.checkAction();
+                                c.states.put(rpm,commandProbeRpm(800,before,null,null));c.checkAction();
                                 require(c.pendingAction!=null&&a.actionBanner==null,"stale target not confirmation");
-                                c.states.put(rpm,new JSONObject(stale.toString()).put("last_changed",after));c.checkAction();
-                                require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"target observation success");
-                                a.dismissBanner();c.states.put(rpm,saved);
+                                c.states.put(rpm,commandProbeRpm(800,early,null,null));c.checkAction();
+                                require(c.pendingAction!=null&&a.actionBanner==null,"newer than baseline but before dispatch is not confirmation");
+                                c.states.put(rpm,commandProbeRpm(800,after,early,null));c.checkAction();
+                                require(c.pendingAction!=null&&a.actionBanner==null,"post-dispatch receipt of old measurement is not confirmation");
+                                c.states.put(rpm,commandProbeRpm(800,after,null,early));c.checkAction();
+                                require(c.pendingAction!=null&&a.actionBanner==null,"post-dispatch receipt of old packet is not confirmation");
+                                c.states.put(rpm,commandProbeRpm(800,after,null,JSONObject.NULL));c.checkAction();
+                                require(c.pendingAction!=null&&a.actionBanner==null,"explicit unknown packet clock is not confirmation");
+                                // Legacy providers genuinely lack both clocks. A known-clock
+                                // provider must have both source and physical time after send.
+                                c.states.put(rpm,commandProbeRpm(800,after,manual?after-200:null,manual?after-100:null));c.checkAction();
+                                require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"target observation after dispatch succeeds");
+                                a.dismissBanner();
                             }else{
                                 c.expireAction(c.pendingAction.deadline-1);
                                 require(c.pendingAction!=null&&a.actionBanner==null,"no premature timeout warning");
@@ -549,7 +593,7 @@ final class RakPresentationProbe {
                                 Object finalBanner=a.actionBanner;c.actionTimeout.run();
                                 require(a.actionBanner==finalBanner,"no duplicate timeout warning");a.dismissBanner();
                             }
-                            c.render();
+                            c.states.put(rpm,saved);c.render();
                             require(c.completionGroup==0&&c.completionAt>0&&c.usableCommand(2),"completion animation and restored button");
                             require(!a.getSharedPreferences("command_feedback",0).contains("profile"),"no receipt after result");
                         }

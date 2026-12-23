@@ -168,18 +168,68 @@ final class RakOfflineVisualProbe {
             try{require(card.dispatchTouchEvent(event));}finally{event.recycle();}
         }
     }
+    private static boolean demoControlFocused(MainActivity a){
+        if(!a.resumed||!a.demo()||!"cloud".equals(a.page)||a.cloud==null||!a.cloud.attached
+                ||a.gate==null||a.gate.locked||!a.dialogs.isEmpty()||!a.getWindow().getDecorView().hasWindowFocus())return false;
+        android.widget.LinearLayout row=a.cloud.primaryActionRow;
+        if(row==null||!(row.getChildAt(0) instanceof HoldButton))return false;
+        HoldButton b=engine(a);
+        return b.isAttachedToWindow()&&b.isShown()&&b.hasWindowFocus()&&b.getWidth()>0&&b.getHeight()>0;
+    }
+    private static boolean demoDialogFocused(MainActivity a){
+        if(!a.resumed||a.dialogs.size()!=1)return false;
+        android.app.Dialog dialog=a.dialogs.iterator().next();
+        if(!dialog.isShowing()||dialog.getWindow()==null)return false;
+        View decor=dialog.getWindow().getDecorView();
+        return decor.isAttachedToWindow()&&decor.isShown()&&decor.hasWindowFocus()&&decor.getWidth()>0&&decor.getHeight()>0;
+    }
+    private void awaitDemoFocus(MainActivity a,String stage,boolean modal)throws Exception{
+        try{await(stage,()->modal?demoDialogFocused(a):demoControlFocused(a));}
+        catch(AssertionError timeout){
+            // No label, identifier or private data: distinguish a blocked window
+            // (including a surviving modal) from an unmeasured/detached control.
+            ui("demo-focus-diagnostics",()->{
+                int shown=0,focused=0;
+                for(android.app.Dialog d:a.dialogs)if(d.isShowing()){
+                    shown++;if(d.getWindow()!=null&&d.getWindow().getDecorView().hasWindowFocus())focused++;
+                }
+                android.widget.LinearLayout row=a.cloud==null?null:a.cloud.primaryActionRow;
+                View b=row==null?null:row.getChildAt(0);
+                String details="resumed="+a.resumed+", dashboard="+"cloud".equals(a.page)+", appFocus="+a.getWindow().getDecorView().hasWindowFocus()
+                        +", dialogs="+a.dialogs.size()+", showing="+shown+", focused="+focused+", banner="+(a.actionBanner!=null)
+                        +", locked="+(a.gate!=null&&a.gate.locked)+", attached="+(b!=null&&b.isAttachedToWindow())
+                        +", shownControl="+(b!=null&&b.isShown())+", controlFocus="+(b!=null&&b.hasWindowFocus())
+                        +", enabled="+(b!=null&&b.isEnabled())+", size="+(b==null?"none":b.getWidth()+"x"+b.getHeight());
+                android.util.Log.w("RakOfflineVisual","Synthetic demo focus "+stage+": "+details);
+                android.os.Bundle status=new android.os.Bundle();status.putString("demo_focus",details);instrumentation.sendStatus(1,status);
+            });
+            throw timeout;
+        }
+    }
     void demoActions(MainActivity a)throws Exception{
-        await("demo-initial-control-focus",()->engine(a).hasWindowFocus()&&engine(a).getWidth()>0&&engine(a).getHeight()>0);
+        awaitDemoFocus(a,"demo-initial-control-focus",false);
         visibleEngine(a);
-        ui("demo-tap-confirm-cancel",()->{
+        ui("demo-open-confirmation-for-cancel",()->{
             require(engine(a).isEnabled()&&"Автозапуск".contentEquals(engine(a).getText()));
-            require(engine(a).performClick());require(clickDialog(a,"Отмена"));
-            require(a.cloud.waitingKey().isEmpty()&&"Автозапуск".contentEquals(engine(a).getText()));
-            require(engine(a).performClick());require(clickDialog(a,"Подтвердить"));
+            require(engine(a).performClick());
+        });
+        awaitDemoFocus(a,"demo-cancel-dialog-focus",true);
+        ui("demo-tap-confirm-cancel",()->require(clickDialog(a,"Отмена")));
+        // Dismissal posts the listener and window focus restores asynchronously.
+        // A real user cannot open the next modal before the old window is gone.
+        // Keep both modal round trips separate, even when animations are disabled.
+        awaitDemoFocus(a,"demo-return-after-cancel",false);
+        ui("demo-open-confirmation-for-send",()->{
+            require(a.cloud.waitingKey().isEmpty()&&engine(a).isEnabled()&&"Автозапуск".contentEquals(engine(a).getText()));
+            require(engine(a).performClick());
+        });
+        awaitDemoFocus(a,"demo-confirm-dialog-focus",true);
+        ui("demo-tap-confirm-send",()->{
+            require(clickDialog(a,"Подтвердить"));
             require("autolaunch_on".equals(a.cloud.waitingKey())&&!engine(a).isEnabled());
         });
         await("demo-start-result",()->a.cloud.waitingKey().isEmpty()&&"Отменить запуск".contentEquals(engine(a).getText()));
-        await("demo-control-focus",()->engine(a).hasWindowFocus()&&engine(a).getWidth()>0&&engine(a).getHeight()>0);
+        awaitDemoFocus(a,"demo-control-focus",false);
         ui("demo-hold-cancel",()->{
             HoldButton b=engine(a);long down=SystemClock.uptimeMillis();float x=b.getWidth()/2f,y=b.getHeight()/2f;
             touch(b,down,android.view.MotionEvent.ACTION_DOWN,x,y);require(b.tracking);
