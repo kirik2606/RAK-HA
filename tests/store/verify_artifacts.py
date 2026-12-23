@@ -23,10 +23,12 @@ import zipfile
 
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 FULL = "ru.rak.ha"
-STORE = "ru.rak.ha.nosms"
+STORE = "ru.rak.ha.se"
 # Preserve legitimate StarLine manual OTP and the application-private harmless
 # Sms* shim class names. Forbid platform SMS APIs, actual permissions, intents,
-# content providers and APK installation mechanisms. These checks cover every
+# content providers and APK installation mechanisms. Outgoing ACTION_SENDTO,
+# smsto: and sms_body are allowed only as the manual system-compose contract.
+# The explicit tap/confirmation is separately tested by instrumentation. These checks cover every
 # DEX string pool, including libraries, not Android resource display strings.
 FORBIDDEN_STRINGS = (
     "Landroid/telephony/SmsManager;", "Landroid/telephony/SmsMessage;",
@@ -46,7 +48,7 @@ FORBIDDEN_STRINGS = (
     "Landroid/content/pm/PackageInstaller", "canRequestPackageInstalls",
     "android.settings.MANAGE_UNKNOWN_APP_SOURCES",
     "application/vnd.android.package-archive", "ru.rak.ha.updates",
-    "content://sms", "content://mms", "smsto:", "mmsto:", "sms:", "mms:",
+    "content://sms", "content://mms", "mmsto:", "mms:",
 )
 REQUIRED_PERMISSIONS = {
     "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
@@ -193,13 +195,19 @@ def artifact_dex(path, bundle=False):
             modules = sorted({n.split("/")[0] for n in names if n.endswith("/manifest/AndroidManifest.xml")})
             require(modules == ["base"], "Unexpected AAB modules: " + str(modules))
         hits = collections.defaultdict(set)
+        composer = set()
+        required_composer = (b"android.intent.action.SENDTO", b"smsto", b"sms_body")
         for n in dexes:
             for s in dex_strings(z.read(n)):
+                for marker in required_composer:
+                    if marker in s:
+                        composer.add(marker)
                 for value in needle:
                     if value in s:
                         hits[n].add(value.decode())
         require(not hits, "Forbidden runtime DEX markers in " + str(path) + ": " +
                 str({n: sorted(h) for n, h in hits.items()}))
+        require(composer == set(required_composer), "Expected explicit SMS compose handoff markers missing")
         # The store artifact should have no hidden SMS/install APK bytes in
         # assets or unknown native/dynamic executables.
         dynamic_code = [n for n in names if re.search(r"(?:^|/)assets/.*\.(?:apk|dex|jar|so)$", n, re.I)]
@@ -261,7 +269,7 @@ def main():
                  STORE, True, *params)
     require(a == b, "APK/AAB manifest permissions or provider authorities differ")
     badging = run(args.aapt, "dump", "badging", args.apk)
-    require("application-label:'RAK HA (No SMS)'" in badging, "Store launcher label is wrong")
+    require("application-label:'RAK HA SE'" in badging, "Store launcher label is wrong")
     if args.full_apk:
         full = manifest(run(args.apkanalyzer, "manifest", "print", args.full_apk),
                         FULL, False, *params)

@@ -13,7 +13,7 @@ final class ArchivedVehicleSettings {
   a.base("archived_vehicle_settings",VehicleProfiles.label(a.prefs,id),VehicleProfiles.summary(a.prefs,id)+" · неактивный");
   int from=a.root.getChildCount();
   a.settingsEntry("Название автомобиля",VehicleProfiles.label(a.prefs,id),R.drawable.ic_nav_car,()->VehicleProfiles.rename(a,id,()->show(a,id)));
-  if(VariantFeatures.SMS)a.settingsEntry("SMS-управление",VehicleProfiles.summary(a.prefs,id),R.drawable.ic_nav_sms,()->a.smsSettingsFor(id));
+  if((VariantFeatures.SMS||VariantFeatures.COMPOSER))a.settingsEntry("SMS-управление",VehicleProfiles.summary(a.prefs,id),R.drawable.ic_nav_sms,()->a.smsSettingsFor(id));
   a.settingsEntry("Управление командами","Подтверждения и удержание",R.drawable.ic_lock,()->commands(a,id));
   a.groupSettings(from);
   a.settingsEntry("Онлайн-подключение",VehicleProfiles.onlineConfigured(a.prefs,id)?OnlineSettings.label(VehicleProfiles.source(a.prefs,id))+" · сохранено":"Без онлайн-подключения",R.drawable.ic_signal,()->ProfileConnectionEdit.show(a,id));

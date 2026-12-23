@@ -89,8 +89,8 @@ final class OnlineSettings {
     result.setTextColor(ok?MainActivity.ACCENT:MainActivity.WARN);result.setText(message);ConnectionProgress.set(progress,false);check.setText("Проверить подключение");check.setEnabled(true);
   });});
   a.wrapCard(checkFrom,"Проверка связи",R.drawable.ic_signal);
-  if(a.haConfigured())a.settingsEntry("Отключить онлайн-подключение",VariantFeatures.SMS?"SMS и профиль сохранятся":"Профиль сохранится",R.drawable.ic_signal,()->new ProfileConnectionEdit(a,VehicleProfiles.active(a.prefs)).disable());
-  a.root.addView(a.text("Один активный источник на автомобиль. Для другой машины добавьте отдельный профиль. "+(VariantFeatures.SMS?"SMS настраивается отдельно. ":"")+"Прямые подключения экспериментальны; используйте только разрешённый доступ.",13,MainActivity.MUTED));
+  if(a.haConfigured())a.settingsEntry("Отключить онлайн-подключение",(VariantFeatures.SMS||VariantFeatures.COMPOSER)?"SMS и профиль сохранятся":"Профиль сохранится",R.drawable.ic_signal,()->new ProfileConnectionEdit(a,VehicleProfiles.active(a.prefs)).disable());
+  a.root.addView(a.text("Один активный источник на автомобиль. Для другой машины добавьте отдельный профиль. "+((VariantFeatures.SMS||VariantFeatures.COMPOSER)?"SMS настраивается отдельно. ":"")+"Прямые подключения экспериментальны; используйте только разрешённый доступ.",13,MainActivity.MUTED));
  }
  static void tecel(MainActivity a){tecel(a,VehicleProfiles.active(a.prefs));}
  static void tecel(MainActivity a,String target){if(!VehicleProfiles.editable(a.prefs,target)){VehicleProfiles.manage(a);return;}ProfileConnectionEdit edit=new ProfileConnectionEdit(a,target);a.connectionProfile=target;a.base("tecel_settings","Tecel",VehicleProfiles.label(a.prefs,target)+" · экспериментально");a.settingsBack(()->show(a));ConnectionHelp.attach(a,"tecel");a.beginConnectionForm("tecel",target,"tecel");

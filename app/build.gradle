@@ -11,10 +11,11 @@ android {
  if (storeEdition) {
   flavorDimensions += 'distribution'
   productFlavors {
-   noSms { dimension 'distribution'; applicationIdSuffix '.nosms'; testInstrumentationRunner 'ru.rak.ha.StoreIsolationProbe' }
+   noSms { dimension 'distribution'; applicationIdSuffix '.se'; testInstrumentationRunner 'ru.rak.ha.StoreIsolationProbe' }
   }
   sourceSets {
-   main.java.exclude 'ru/rak/ha/Sms*.java', 'ru/rak/ha/AppUpdates.java', 'ru/rak/ha/UpdatePolicy.java'
+   // Template formatting/profile storage are shared. Platform telephony, inbox and direct widget transport are not compiled.
+   main.java.exclude 'ru/rak/ha/UpdatePolicy.java'
    // Store test sources do not inherit instrumentation written for full-only capabilities.
    androidTest.java.setSrcDirs([])
   }

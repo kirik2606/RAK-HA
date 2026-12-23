@@ -5,6 +5,7 @@ import re
 root = Path(__file__).resolve().parents[1]
 app = root / "app"
 java = app / "src/main/java/ru/rak/ha"
+full_java = app / "src/full/java/ru/rak/ha"
 assets = app / "src/main/assets"
 for name in ("DISCLAIMER.md", "PRIVACY.md", "SECURITY.md"):
     assert (root / name).read_bytes() == (assets / name).read_bytes(), name
@@ -127,7 +128,7 @@ assert "filler.setMargins(margin,0,margin,0)" in cloud
 assert 'screenSubtitle.setMaxLines("cloud".equals(id)?2:1)' in main
 # Demo and SMS widgets: explicit routing, independent command IDs and authorization.
 demo = (java / "DemoSession.java").read_text()
-smswidget = (java / "SmsWidget.java").read_text()
+smswidget = (full_java / "SmsWidget.java").read_text()
 auth = (java / "WidgetActionActivity.java").read_text()
 assert "HOLD_MS=1000" in (java / "HoldButton.java").read_text()
 assert "DemoSession.online(key)" in cloud and "if(VehicleProfiles.drafting(p)||a.demo()||!ready" in cloud
@@ -170,7 +171,7 @@ for protected_method in ("showConfirmation", "showPin"):
 assert "void showChoice()" not in auth and "void showConfirmation()" in auth and "void showPin()" in auth
 assert 'configure(hold&&!c.confirmOnly,confirm,sendNow)' in main
 assert 'SmsProtocol.body(' in main and 'SmsProfile.MODEL' in main
-assert 'SmsProtocol.body(' in (java / "SmsWidgetTransport.java").read_text()
+assert 'SmsProtocol.body(' in (full_java / "SmsWidgetTransport.java").read_text()
 assert 'smsConfig.same(SmsWidget.config(this,smsId))' in auth
 assert "PinPolicy.valid" in gate and "PinPolicy.delayMs(count)" in gate and "PinPolicy.valid" in auth
 assert "BIOMETRIC_WEAK" not in gate+auth and "BIOMETRIC_STRONG" in gate and "BIOMETRIC_STRONG" in auth
@@ -207,7 +208,7 @@ assert 'if(s==null||!valid(s.optString("state","")))return "—"' in cloud
 assert 'if(group==0&&n>0)' in cloud and 'animateMetric(val,"all:"+id,muted)' in cloud
 assert '"Дополнительные данные GPS","Другие датчики"' in cloud and '"Служебные данные"' not in cloud
 # Update security and lifecycle: no archive parsing on the installer/UI path.
-updates = (java / "AppUpdates.java").read_text()
+updates = (full_java / "AppUpdates.java").read_text()
 policy = (java / "UpdatePolicy.java").read_text()
 assert "OPERATION_MS=150000L, UI_WAIT_MS=180000L" in policy
 assert "import android.os.SystemClock;" in updates
@@ -230,7 +231,7 @@ assert "getWorkInfoById" in updates and "query.cancel(false)" in updates
 sender_name = (java / "SmsSenderName.java").read_text()
 assert 'DEFAULT="Сигнализация"' in sender_name and 'SmsAddress.normalize(x).equals(SmsAddress.normalize(y))' in sender_name
 assert "READ_CONTACTS" not in manifest
-contact_picker=(java/"SmsContactPicker.java").read_text()
+contact_picker=(full_java/"SmsContactPicker.java").read_text()
 # MainActivity delegates the explicit picker intent to SmsContactPicker.
 assert "Intent pick=SmsContactPicker.intent()" in main and "startActivityForResult(pick,PICK_SMS_CONTACT)" in main
 assert "new Intent(Intent.ACTION_PICK).setDataAndType(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)" in contact_picker
@@ -334,7 +335,7 @@ assert "spaceButtons(a,card)" in dialog and "narrowActions" in dialog and "Desig
 # Secure storage: all credential consumers use one purpose-bound API; biometric proof is cryptographic.
 storage = (java / "SecureStorage.java").read_text()
 bio_key = (java / "BiometricKey.java").read_text()
-sms_transport = (java / "SmsWidgetTransport.java").read_text()
+sms_transport = (full_java / "SmsWidgetTransport.java").read_text()
 widget_transport = (java / "WidgetTransport.java").read_text()
 tecel_client = (java / "TecelClient.java").read_text()
 assert "setKeySize(256)" in storage and "setRandomizedEncryptionRequired(true)" in storage
@@ -664,7 +665,7 @@ assert not (app / "src/release/assets/rak_provider_config.json").exists(), "Do n
 assert 'secrets.STARLINE_APP_SECRET' not in workflow and 'secrets.STARLINE_APP_ID' not in workflow and 'generate_provider_config.py' in workflow
 
 # Both source pickers must use the same validated catalog, and the real UI probe must exercise all new providers.
-assert 'OnlineSettings.validSource(newSource)' in vehicles and 'SETUP_SOURCES=VariantFeatures.SMS?new String[]{"ha","tecel","pandora","starline","zont","sms"}:new String[]{"ha","tecel","pandora","starline","zont"}' in vehicles
+assert 'OnlineSettings.validSource(newSource)' in vehicles and 'SETUP_SOURCES=(VariantFeatures.SMS||VariantFeatures.COMPOSER)?new String[]{"ha","tecel","pandora","starline","zont","sms"}:new String[]{"ha","tecel","pandora","starline","zont"}' in vehicles
 assert 'SETUP_LABELS' in vehicles and 'Только SMS' in vehicles
 assert 'ed.putString("direct_provider",newSource)' in vehicles
 online_ui = (java/'OnlineSettings.java').read_text()

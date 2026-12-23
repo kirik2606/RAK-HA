@@ -7,12 +7,12 @@ echo "47d1a3e1e32f427bd3f31418a4f69ab15ab869e5b752d4603c3f1bf712ab6fdb  $RUNNER_
 adb install "$RUNNER_TEMP/full-public.apk"
 adb install "$RUNNER_TEMP/rak-store-predecessor-debug.apk"
 adb install app/build/outputs/apk/androidTest/noSms/debug/*.apk
-adb shell am instrument -w -e upgrade seed ru.rak.ha.nosms.test/ru.rak.ha.StoreIsolationProbe | tee "$out/predecessor.txt"
+adb shell am instrument -w -e upgrade seed ru.rak.ha.se.test/ru.rak.ha.StoreIsolationProbe | tee "$out/predecessor.txt"
 grep -q 'PASS: predecessor saved command confirmation preference' "$out/predecessor.txt"
 grep -q 'INSTRUMENTATION_CODE: -1' "$out/predecessor.txt"
 adb install -r app/build/outputs/apk/noSms/debug/*.apk
 adb shell pm path ru.rak.ha | grep -q '^package:'
-adb shell pm path ru.rak.ha.nosms | grep -q '^package:'
-adb shell am instrument -w ru.rak.ha.nosms.test/ru.rak.ha.StoreIsolationProbe | tee "$out/device.txt"
+adb shell pm path ru.rak.ha.se | grep -q '^package:'
+adb shell am instrument -w ru.rak.ha.se.test/ru.rak.ha.StoreIsolationProbe | tee "$out/device.txt"
 grep -q 'PASS: store manifest identity' "$out/device.txt"
 grep -q 'INSTRUMENTATION_CODE: -1' "$out/device.txt"
