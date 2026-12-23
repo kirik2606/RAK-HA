@@ -1,0 +1,430 @@
+name: RAK HA SE 5.4.22 native RuStore screenshots (isolated HA, no release)
+# A separate owner-authorized push after stable release. No product rebuild, signer or publishing.
+on:
+  push:
+    branches: ['staging/screens/rustore-se-5422-ha-v3']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rak-rustore-native-5422-ha
+  cancel-in-progress: false
+env:
+  SCREEN_SOURCE_SHA: '1ecedb227a47cae34ea07180084c13bf8af77953'
+  SCREEN_APK_SHA: 'c33f5b9ed41d94b502531b1297e44b8935285bb602b88c3c9311f6a1a200d629'
+  SCREEN_STAGE_SHA: 'df4ef306b6c03353ecb6bf724247a131cf9e546a'
+  SCREEN_STAGE_RUN: '51424672905'
+  SCREEN_ARTIFACT_ID: '17702176214'
+  SCREEN_ARCHIVE_SHA: '4f19d3d141ffbc5a04dcd36b804acfeac1dfd928c700fffd5b9dc64684976a00'
+  SCREEN_GATEWAY_SHA: '979adcd4bd32a0731dcc4b51bf61a19993c11366'
+  RAK_SCREENSHOT_LAB: '1'
+jobs:
+  capture:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/staging/screens/rustore-se-5422-ha-v3' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm screenshot-only child (no product changes)
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git log -1 --format=%P)" = "$SCREEN_SOURCE_SHA"
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/rustore-se-5422-ha-screens.yml'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SCREEN_SOURCE_SHA }}
+          path: product
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: kirik2606/RAK-HA-Integration
+          ref: ${{ env.SCREEN_GATEWAY_SHA }}
+          path: isolated-integration
+          persist-credentials: false
+      - name: Download exact signed SE APK (no rebuild)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C product rev-parse HEAD)" = "$SCREEN_SOURCE_SHA"
+          test "$(git -C isolated-integration rev-parse HEAD)" = "$SCREEN_GATEWAY_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SCREEN_STAGE_RUN" > "$RUNNER_TEMP/screen-stage.json"
+          jq -e --arg sha "$SCREEN_STAGE_SHA" '.status=="completed" and .conclusion=="success" and .run_attempt==1 and .head_sha==$sha and .path==".github/workflows/stage-exact-android-se-v5422.yml"' "$RUNNER_TEMP/screen-stage.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SCREEN_ARTIFACT_ID" > "$RUNNER_TEMP/screen-artifact.json"
+          jq -e --arg sha "$SCREEN_STAGE_SHA" --arg digest "sha256:$SCREEN_ARCHIVE_SHA" --argjson run "$SCREEN_STAGE_RUN" '.expired==false and .digest==$digest and .workflow_run.id==$run and .workflow_run.head_sha==$sha' "$RUNNER_TEMP/screen-artifact.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SCREEN_ARTIFACT_ID/zip" > "$RUNNER_TEMP/screen-stage.zip"
+          printf '%s  %s\n' "$SCREEN_ARCHIVE_SHA" "$RUNNER_TEMP/screen-stage.zip" | sha256sum --check
+          python3 - <<'PYTHON'
+          import hashlib, os, zipfile
+          from pathlib import Path
+          t=Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(t/"screen-stage.zip") as z:
+              data=z.read("RAK-HA-SE-5.4.22.apk")
+              assert hashlib.sha256(data).hexdigest()==os.environ["SCREEN_APK_SHA"]
+              assert "source="+os.environ["SCREEN_SOURCE_SHA"] in z.read("provenance.txt").decode()
+              (t/"screen-se.apk").write_bytes(data)
+          PYTHON
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13.5'
+      - name: Prepare disposable HA fixture and emulator (no live provider)
+        run: |
+          set -euo pipefail
+          python -m pip install -r isolated-integration/research/lab/requirements.txt cryptography==46.0.3
+          config_dir="$(mktemp -d)"
+          mkdir -p "$config_dir/custom_components"
+          printf 'frontend:\nhttp:\n  server_host: 127.0.0.1\nrecorder:\n  commit_interval: 1\nautomation: !include automations.yaml\n' > "$config_dir/configuration.yaml"
+          printf '[]\n' > "$config_dir/automations.yaml"
+          cp -R isolated-integration/custom_components/rak_ha "$config_dir/custom_components/"
+          cp -R isolated-integration/research/foundation/fixture "$config_dir/custom_components/prizrak"
+          # Change only a display label in the copied artificial fixture, never
+          # a live provider or the exact Gateway source. State IDs stay synthetic_a.
+          FIXTURE="$config_dir/custom_components/prizrak/__init__.py" python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+          p=Path(os.environ["FIXTURE"]);s=p.read_text()
+          old="name=value,"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'name=("Автомобиль" if value == "synthetic-a" else "Тестовый автомобиль 2"),'))
+          PYTHON
+          cp product/tests/android_synthetic_button.py "$config_dir/custom_components/prizrak/button.py"
+          cp product/tests/synthetic_press_log.py "$config_dir/custom_components/prizrak/synthetic_press_log.py"
+          touch "$config_dir/rak-synthetic-presses.log"
+          echo "SCREEN_HA_CONFIG=$config_dir" >> "$GITHUB_ENV"
+          echo "SCREEN_GATEWAY=$GITHUB_WORKSPACE/isolated-integration" >> "$GITHUB_ENV"
+          docker pull ghcr.io/home-assistant/home-assistant:2026.12.0
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          bash product/tests/prepare_android_emulator.sh 35 google_apis
+      - name: Prepare native screenshot driver
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/capture_ha_ui.py" <<'PYTHON'
+          #!/usr/bin/env python3
+          """Screenshot-only native SE UI driver. Run on a disposable Android/HA CI lab.
+          
+          No product edits, instrumentation signer, live accounts, network vehicle
+          providers, SMS or vehicle command taps. Screenshots after actual UI pairing.
+          Only synthetic dashboard pictures and hashes leave the lab.
+          """
+          import base64
+          from datetime import datetime, timezone
+          from hashlib import sha256
+          from pathlib import Path
+          import json, os, re, shlex, subprocess, sys, time
+          from urllib.parse import urlsplit
+          from ipaddress import ip_address
+          import xml.etree.ElementTree as ET
+          
+          PKG="ru.rak.ha.se"
+          SOURCE=os.environ["SCREEN_SOURCE_SHA"]
+          APK_SHA=os.environ["SCREEN_APK_SHA"]
+          HERE=Path(os.environ["RUNNER_TEMP"])
+          OUT=HERE/"rak-ha-rustore-native"
+          APK=HERE/"screen-se.apk"
+          WIDTH,HEIGHT=1080,1920
+          
+          def require(c,msg):
+              if not c:raise RuntimeError(msg)
+          
+          def adb(*args, binary=False, timeout=30):
+              p=subprocess.run(["adb",*map(str,args)],capture_output=True,timeout=timeout)
+              require(p.returncode==0,"ADB operation failed (details withheld)")
+              return p.stdout if binary else p.stdout.decode("utf-8","replace")
+          
+          def shell(*args):return adb("shell",*args)
+          
+          def ui():
+              for _ in range(5):
+                  try:
+                      adb("shell","uiautomator","dump","/data/local/tmp/rak-screen.xml",timeout=20)
+                      raw=adb("exec-out","cat","/data/local/tmp/rak-screen.xml",binary=True)
+                      return ET.fromstring(raw)
+                  except (RuntimeError,ET.ParseError,subprocess.TimeoutExpired):
+                      time.sleep(1)
+              raise RuntimeError("UI hierarchy unavailable")
+          
+          def nodes(tree):return [n for n in tree.iter("node") if n.get("package")==PKG]
+          def texts(tree):return [v for n in nodes(tree) for v in (n.get("text",""),n.get("content-desc","")) if v]
+          
+          def visible(n):
+              m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",n.get("bounds",""))
+              if not m:return None
+              l,t,r,b=map(int,m.groups())
+              if not(0<=l<r<=WIDTH and 0<=t<b<=HEIGHT) or r-l<4 or b-t<4:return None
+              return ((l+r)//2,(t+b)//2)
+          
+          def tap_node(n):
+              p=visible(n);require(p,"UI target not on screen")
+              shell("input","tap",*p);time.sleep(.45)
+          
+          def matching(tree, label):
+              choices=[n for n in nodes(tree) if visible(n) and
+                       (n.get("text")==label or n.get("content-desc")==label)]
+              return choices[0] if choices else None
+          
+          def tap(label, *, scroll=0, wait=15):
+              # Scroll only within this isolated UI; never click a generic coordinate.
+              end=time.monotonic()+wait
+              nscroll=0
+              while True:
+                  t=ui(); n=matching(t,label)
+                  if n is not None:tap_node(n);return
+                  if nscroll<scroll:
+                      shell("input","swipe",540,1550,540,370,350);nscroll+=1;time.sleep(.2)
+                  elif time.monotonic()>end:
+                      known=("Подключить мой автомобиль","Home Assistant · рекомендуется","Добро пожаловать",
+                             "Принимаю условия","Ввести QR вручную","Подключить по QR",
+                             "Название нового автомобиля","Готово","Позже","Проверить подключение","Настройки")
+                      print("Known control labels visible:",[k for k in known if matching(t,k) is not None],flush=True)
+                      raise RuntimeError("Required UI control absent: "+label)
+                  else:time.sleep(.75)
+          
+          def wait_for(predicate, label, timeout=60):
+              end=time.monotonic()+timeout
+              while time.monotonic()<end:
+                  t=ui()
+                  if predicate(t):return t
+                  time.sleep(1)
+              raise RuntimeError("Expected screen not observed: "+label)
+          
+          def scroll_top():
+              for _ in range(4):shell("input","swipe",540,360,540,1550,300)
+          
+          def field():
+              for n in nodes(ui()):
+                  if n.get("class")=="android.widget.EditText" and visible(n):return n
+              raise RuntimeError("QR manual input absent")
+          
+          def value_named(tree, predicate):
+              return next((x for x in texts(tree) if predicate(x)), None)
+          
+          def open_dashboard():
+              # The legal screen may open the built-in demo. Exit through its actual
+              # "connect my vehicle" button; never use demo screenshots.
+              t=wait_for(lambda x:any("Условия использования" in v or "Подключить мой автомобиль" in v
+                                       or v=="Home Assistant · рекомендуется" or "Добро пожаловать" in v for v in texts(x)),
+                         "legal or onboarding screen",60)
+              if any("Условия использования" in x for x in texts(t)):
+                  tap("Принимаю условия",scroll=42,wait=150)
+                  time.sleep(1)
+              t=wait_for(lambda x: any("Подключить мой автомобиль" in v or v=="Home Assistant · рекомендуется" or "Добро пожаловать" in v or "Ввести QR вручную" in v for v in texts(x)), "initial normal connection entry",45)
+              if matching(t,"Подключить мой автомобиль") is not None:tap("Подключить мой автомобиль")
+              if matching(ui(),"Home Assistant · рекомендуется") is None:
+                  scroll_top()
+              tap("Home Assistant · рекомендуется",scroll=6)
+              tap("Ввести QR вручную",scroll=8)
+              print("PASS: native SE opened normal manual HA setup",flush=True)
+          
+          def capture(name, *, require_state=None):
+              t=ui(); tv=texts(t);joined="\n".join(tv)
+              require(nodes(t),"SE not in foreground")
+              require("Демонстрационный режим" not in joined and "Данные виртуальные" not in joined,
+                      "Demo flag present; no screenshot allowed")
+              require(not any(x in joined.lower() for x in ("qr-приглашения","код подтверждения","https://","http://","synthetic-private","synthetic-a","synthetic-b","serial_no")),
+                      "Potentially sensitive/test setup text; no screenshot")
+              require(not re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b",joined),"Address in capture")
+              # No phone/registration numbers or coordinates in the seeded source;
+              # reject exact pairing codes even if shown on an unforeseen dialog.
+              require(not re.search(r"(?m)^\d{6}$",joined),"Unexpected six-digit code")
+              if require_state:require(require_state(t),"Expected connected data absent")
+              raw=adb("exec-out","screencap","-p",binary=True)
+              require(raw.startswith(b"\x89PNG\r\n\x1a\n"),"Native screenshot invalid")
+              (OUT/name).write_bytes(raw)
+              record_proof(False)
+              print("CAPTURE",name,sha256(raw).hexdigest(),flush=True)
+          
+          def record_proof(complete):
+              # Preserve only post-pairing, privacy-checked raw frames and corresponding
+              # evidence even when a later visual navigation fails. Never upload UI dump.
+              ledger=Path(os.environ["SCREEN_HA_CONFIG"])/"rak-synthetic-presses.log"
+              require(ledger.is_file() and ledger.stat().st_size==0,"Unexpected synthetic command")
+              proof={"source_sha":SOURCE,"apk_sha256":APK_SHA,"version_name":"5.4.22","version_code":162,
+                     "package":PKG,"android_api":shell("getprop","ro.build.version.sdk").strip(),
+                     "ha_version":"2026.12.0","gateway_revision":"979adcd4bd32a0731dcc4b51bf61a19993c11366",
+                     "capture":"native adb screencap after user-visible manual QR approval; real isolated Home Assistant, synthetic source; no demo flag",
+                     "no_real_accounts_or_cars":True,"commands_sent":0,"all_requested_frames_complete":complete,
+                     "raw_size":[WIDTH,HEIGHT],
+                     "media":{p.name:sha256(p.read_bytes()).hexdigest() for p in OUT.glob("*.png")}}
+              (OUT/"capture-proof.json").write_text(json.dumps(proof,indent=2,ensure_ascii=False)+"\n")
+          
+          def connected(t):
+              v="\n".join(texts(t)).lower()
+              return "локально" in v and "демонстрационный режим" not in v and not any(x in v for x in (
+                  "нет связи с авто","нет доступа к данным","подключение rak ha…","связь не проверена"))
+          def hero_visible(t):
+              return connected(t) and any("следующая карточка" in x.lower() for x in texts(t))
+          
+          def main():
+              require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RAK_SCREENSHOT_LAB")=="1","Disposable CI lab only")
+              require(sha256(APK.read_bytes()).hexdigest()==APK_SHA,"APK bytes differ")
+              OUT.mkdir(exist_ok=True)
+              # Force fixed phone geometry and Russian resource selection via system locale
+              # configured by the emulator action; verify real labels before navigating.
+              shell("wm","size",f"{WIDTH}x{HEIGHT}")
+              shell("wm","density","360")
+              # Some newer images ignore policy_control; raw images will be visually
+              # reviewed and cropped to the real app viewport, not redrawn.
+              shell("settings","put","global","policy_control","immersive.full="+PKG)
+              require("Success" in adb("install","--no-incremental",str(APK),timeout=120),"Exact SE install unsuccessful")
+              dump=shell("dumpsys","package",PKG)
+              require("versionCode=162" in dump and "versionName=5.4.22" in dump,"Wrong installed package/version")
+              location=shell("pm","path",PKG).strip()
+              require(location.startswith("package:") and "\n" not in location,"Unexpected split APK")
+              require(shell("sha256sum",location.removeprefix("package:")).split()[0]==APK_SHA,"Installed APK differs")
+              shell("wm","dismiss-keyguard")
+              shell("am","start","-W","-n",PKG+"/ru.rak.ha.MainActivity")
+              open_dashboard()
+              # Have the user-facing QR screen ready BEFORE issuing the one-time invitation.
+              # Real HA is a fresh, runner-local instance; its only source is the synthetic
+              # fixture. No live provider/HA account can be passed as an argument.
+              gateway=Path(os.environ["SCREEN_GATEWAY"]).resolve()
+              sys.path.insert(0,str(gateway/"research"/"foundation"))
+              from test_foundation import await_startup,create_owner,start,submit,loaded,selection,menu,OPTIONS,expect
+              await_startup()
+              admin=create_owner()["access_token"]
+              require(expect("GET","/api/config",200,token=admin)["version"]=="2026.12.0","Wrong HA")
+              require(start(admin,"prizrak")["type"]=="create_entry","Synthetic source failed")
+              loaded(admin,"prizrak")
+              # Overwrite only synthetic sensor states; never invoke a service/action.
+              states=expect("GET","/api/states",200,token=admin)
+              now=datetime.now(timezone.utc).isoformat()
+              wanted={
+                "speed":("0","km/h"),"rpm":("0","RPM"),"battery_voltage":("12.5","V"),
+                "temperature":("21","°C"),"outside_temperature":("-8","°C"),
+                "engine_temperature":("36","°C"),"fuel_level":("42","L"),
+                "odometer":("24850","km"),"gsm_level":("81",None),
+                "ignition":("off",None),"connection":("on",None),"guard":("on",None),
+                "central_lock":("on",None),"driver_door":("off",None),
+                "front_pass_door":("off",None),"rear_left_door":("off",None),
+                "rear_right_door":("off",None),"trunk":("off",None),"hood":("off",None),
+                "alarm":("off",None),"parking_brake":("on",None),"gps":("off",None),
+                "last_update":(now,None),"last_device_exchange_time":(now,None),
+                "latitude":("unavailable",None),"longitude":("unavailable",None),
+                "serial_no":("unavailable",None),"sim_vendor":("unavailable",None),"sim_balance":("unavailable",None),
+                "gnss_speed":("unavailable",None),"altitude":("unavailable",None),
+                "satellites":("unavailable",None),"azimuth":("unavailable",None),
+              }
+              changed=set()
+              for row in states:
+                  ident=row["entity_id"]
+                  # Exact synthetic-a fixture entity namespace, never touch anything else.
+                  m=re.fullmatch(r"(?:sensor|binary_sensor)\.synthetic_a_(.+)",ident)
+                  if not m or m[1] not in wanted:continue
+                  suffix=m[1]; value,unit=wanted[suffix]
+                  attrs={} if unit is None else {"unit_of_measurement":unit}
+                  expect("POST","/api/states/"+ident,200,token=admin,body={"state":value,"attributes":attrs})
+                  changed.add(suffix)
+              require({"battery_voltage","ignition","connection","last_update","latitude","longitude","serial_no"}<=changed,"Expected fixture state IDs missing")
+              flow=start(admin,"rak_ha");choices=selection(flow)
+              # The copied artificial button platform re-registers the registry
+              # device name as its canonical synthetic-a/b identifier. Both possible
+              # labels are exclusively from this disposable source, never user vehicles.
+              primary={"Автомобиль · Prizrak Monitoring","synthetic-a · Prizrak Monitoring"}
+              secondary={"Тестовый автомобиль 2 · Prizrak Monitoring","synthetic-b · Prizrak Monitoring"}
+              selected=[row for row in choices if row["label"] in primary]
+              require(len(choices)==2 and len(selected)==1 and
+                      len([row for row in choices if row["label"] in secondary])==1,"Wrong synthetic vehicle choice")
+              require(submit(admin,flow,{"vehicle":selected[0]["value"],"name":"Автомобиль","external_url":""})["type"]=="create_entry","Gateway binding failed")
+              entries=loaded(admin,"rak_ha");require(len(entries)==1,"Non-disposable HA entries")
+              entry=entries[0]["entry_id"]; form=menu(admin,entry,"pair")
+              qr=json.loads(next(f for f in form["data_schema"] if f["name"]=="qr")["selector"]["qr_code"]["data"])
+              origin=urlsplit(qr["local_url"]);host=ip_address(origin.hostname)
+              require(qr["pairing_version"]==2 and origin.scheme=="https" and host.version==4 and host.is_private and not host.is_loopback and not qr["external_url"],"Unexpected HA route")
+              raw=json.dumps(qr,separators=(",",":"),ensure_ascii=True)
+              require(len(raw)<8192 and re.fullmatch(r"[\x21-\x7e]+",raw),"QR not compact ASCII")
+              tap_node(field())
+              # Input on the emulated keyboard, no changing prefs or bypassing the
+              # Android UI. Never log the invitation or pairing code.
+              adb("shell","input text "+shlex.quote(raw),timeout=45)
+              text=field().get("text","")
+              require(text==raw,"Manual QR did not arrive intact; stop, don't bypass UI")
+              # Hardware-keyboard emulators sometimes never open an IME. Pressing
+              # Back unconditionally would then leave pairing and discard the draft.
+              ime=shell("dumpsys","input_method")
+              if re.search(r"(?m)\bmInputShown=true\b",ime):
+                  shell("input","keyevent","KEYCODE_BACK")
+              tap("Подключить по QR",scroll=6)
+              pending=wait_for(lambda x:value_named(x,lambda v:bool(re.fullmatch(r"\d{6}",v))) is not None,"native approval code",60)
+              code=value_named(pending,lambda v:bool(re.fullmatch(r"\d{6}",v)))
+              require(submit(admin,form,{"code":code},OPTIONS)["reason"]=="pairing_complete","HA pairing not approved")
+              phones=menu(admin,entry,"phones")
+              options=next(f for f in phones["data_schema"] if f["name"]=="client")["selector"]["select"]["options"]
+              require(len(options)==1,"Unexpected foreign client")
+              phone=submit(admin,phones,{"client":options[0]["value"]},OPTIONS)
+              permissions=["vehicle_read","vehicle_history","vehicle_events","command_guard_on","command_guard_off","command_start","command_stop"]
+              require(submit(admin,phone,{"permissions":permissions,"revoke":False,"confirm":True},OPTIONS)["reason"]=="phone_saved","HA permissions not saved")
+              # All available command targets are synthetic, but there are no command taps.
+              tap("Проверить подключение",scroll=4)
+              # Product 5.4.22 asks for the new vehicle name and optionally offers SMS
+              # after successful pairing. Finish the normal UI flow without SMS.
+              t=wait_for(lambda x: hero_visible(x) or matching(x,"Завершить подключение") is not None
+                         or matching(x,"Готово") is not None or matching(x,"Позже") is not None,
+                         "HA dashboard/profile completion",75)
+              if matching(t,"Завершить подключение") is not None:tap("Завершить подключение")
+              t=wait_for(lambda x:matching(x,"Готово") is not None or matching(x,"Позже") is not None or hero_visible(x),
+                         "vehicle name completion",45)
+              if matching(t,"Готово") is not None:tap("Готово")
+              t=wait_for(lambda x:matching(x,"Позже") is not None or hero_visible(x),
+                         "optional SMS prompt or dashboard",60)
+              if matching(t,"Позже") is not None:tap("Позже")
+              # If dashboard paints behind the dialog, explicitly dismiss only the
+              # supported "Дополнительное SMS-управление" opt-out when it appears.
+              time.sleep(2)
+              if matching(ui(),"Позже") is not None:tap("Позже")
+              wait_for(hero_visible,"authenticated local HA dashboard",75)
+              scroll_top();time.sleep(2)
+              capture("01-Автомобиль.png",require_state=hero_visible)
+              t=wait_for(lambda x:any("Автомобиль · следующая карточка" in s for s in texts(x)),"native metric switch",20)
+              n=next(n for n in nodes(t) if "Автомобиль · следующая карточка" in n.get("content-desc","") and visible(n))
+              tap_node(n)
+              wait_for(lambda x:connected(x) and any("Датчики · следующая карточка" in s for s in texts(x)),"native sensor pane",30)
+              capture("02-Датчики.png",require_state=lambda x:connected(x) and any("Датчики · следующая карточка" in s for s in texts(x)))
+              tap("Настройки",scroll=3)
+              wait_for(lambda x: any("Мои автомобили" in s for s in texts(x)),"connected profile settings",30)
+              scroll_top();capture("03-Настройки.png")
+              tap("Оформление",scroll=8);capture("04-Оформление.png")
+              # All prior source buttons/commands remain untouched; screenshots are
+              # real signed-app renders against HA, not a physical vehicle test.
+              require(len(list(OUT.glob("*.png")))>=3,"Too few native screenshots")
+              record_proof(True)
+              print("PASS: authentic SE connected-to-HA captures completed, synthetic only",flush=True)
+          
+          if __name__=="__main__":
+              main()
+          PYTHON
+      - name: Capture actual signed SE paired to real isolated HA (synthetic vehicles only)
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash product/tests/check_emulator_ready.sh 35
+            docker run -d --name rak-ha-foundation-lab --network host -v "$SCREEN_HA_CONFIG:/config" ghcr.io/home-assistant/home-assistant:2026.12.0
+            python -u "$RUNNER_TEMP/capture_ha_ui.py"
+            test ! -s "$SCREEN_HA_CONFIG/rak-synthetic-presses.log"
+      - name: Preserve actual privacy-checked native screenshots (including partial capture)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rak-se-5422-native-ha-screens-${{ github.sha }}
+          path: ${{ runner.temp }}/rak-ha-rustore-native/
+          if-no-files-found: warn
+          retention-days: 3
+      - name: Remove disposable container
+        if: always()
+        run: docker rm -f -v rak-ha-foundation-lab || true
