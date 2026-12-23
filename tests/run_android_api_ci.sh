@@ -27,9 +27,17 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
-# Validate the actual offline smoke path on the same full-suite emulator first.
-# No HA profile, no adb reverse and no network commands during the demo.
-bash tests/test_visual_smoke.sh
+# Exact bounded release candidate has a separate required visual-smoke job for
+# every API with the same same-run APKs, emulator image/settings and four
+# geometries. Only that explicit workflow opts out of redundant offline demos;
+# install precisely the same APKs and still run every API/HA/permission probe.
+if [[ "${RAK_OFFLINE_VISUAL_DEDICATED:-}" == 1 ]]; then
+  adb install --no-incremental "$RUNNER_TEMP/rak-build/debug/app-debug.apk"
+  adb install --no-incremental "$RUNNER_TEMP/rak-build/debug/app-debug-androidTest.apk"
+else
+  # Other workflows retain the offline smoke path on the same emulator.
+  bash tests/test_visual_smoke.sh
+fi
 if [[ "${RAK_SERVER_VERSION:-}" == 2.0.6rc1 || "${RAK_SERVER_VERSION:-}" == 2.0.6 ]]; then
   result="$(adb shell am instrument -w -e isolated 1 -e mode telemetry_audit ru.rak.ha.test/ru.rak.ha.RakApiProbe)"
   grep -q '^INSTRUMENTATION_RESULT: probe=PASS' <<< "$result"

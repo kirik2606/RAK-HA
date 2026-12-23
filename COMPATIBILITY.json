@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "policy": "Only explicitly owner-approved Integration versions are supported and tested per Android release. Confirm backward compatibility with the owner before implementation; do not extend the matrix by default. Previous releases are historical. Signed APK upgrade testing is independent.",
+  "policy": "Only owner-approved Integration versions belong to the supported compatibility registry. Where release_verification is present, it records the exact bounded release CI subset, not a claim that every supported historical pairing is rerun for each release. Historical audits are opt-in. Signed APK upgrade testing is independent.",
   "releases": {
     "5.0.0": {
       "version_code": 96,
@@ -2428,7 +2428,23 @@
         "version": "2.0.14",
         "revision": "979adcd4bd32a0731dcc4b51bf61a19993c11366"
       },
-      "backward_compatibility": "Per-field telemetry consistency, exact Gateway/Car pairs; current Full and SE source. Prior pairs verified by matrix. No live vehicle claims."
+      "release_verification": {
+        "gateway_versions": ["2.0.7", "2.0.13", "2.0.14"],
+        "android_api": ["29", "35", "36", "37.0"],
+        "max_gateway_versions": 3,
+        "historical_audit": "manual-only",
+        "gateway_car_pairs": {
+          "2.0.7": "2.0.5",
+          "2.0.8": "2.0.6",
+          "2.0.9": "2.0.6",
+          "2.0.10": "2.0.7",
+          "2.0.11": "2.0.8",
+          "2.0.12": "2.0.9",
+          "2.0.13": "2.0.13",
+          "2.0.14": "2.0.14"
+        }
+      },
+      "backward_compatibility": "Per-field telemetry consistency, exact Gateway/Car pairs; current Full and SE source. Release checks cover minimum-supported, previous and latest Gateway versions. Intermediate supported versions remain registered and are tested on explicit historical audit, not claimed freshly verified by ordinary release CI. No live vehicle claims."
     }
   }
 }

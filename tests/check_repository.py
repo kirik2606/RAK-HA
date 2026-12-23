@@ -449,6 +449,23 @@ for row in current["integration"]:
 expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
 actual_matrix = [(api, "2.0.5", revision) for api, revision in re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            revision: ([a-f0-9]{40})$", workflow)]
 candidate_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})\n            extra_candidate: true$", workflow)
+if "release_verification" in current:
+    from ci_release_scope import gateway_matrix
+    # The registry remains complete, but ordinary release jobs are bounded by
+    # the explicit current verification scope. Historical audits are separate.
+    current_lanes = gateway_matrix(current, "release")
+    historical_lanes = gateway_matrix(current, "historical")
+    assert candidate_matrix == [], "Do not duplicate the validated matrix in YAML"
+    assert len(current_lanes) == len(current["android_api"]) * len(current["release_verification"]["gateway_versions"]) <= 12
+    assert len(historical_lanes) == len(current["android_api"]) * len(current["integration"])
+    assert {(str(x["api"]), x["server"], x["revision"]) for x in historical_lanes} == expected_matrix
+    expected_matrix = {(api, server, revision) for api, server, revision in expected_matrix if server in current["release_verification"]["gateway_versions"]}
+    candidate_matrix = [(str(x["api"]), x["server"], x["revision"]) for x in current_lanes]
+    assert "include: ${{ fromJSON(needs.exact-candidate.outputs.gateway_matrix) }}" in workflow
+    assert "github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.audit_historical == true)" in workflow
+    assert "python3 -B tests/test_ci_release_scope.py" in workflow and 'test "$AUDIT_HISTORICAL" = true' in workflow
+    assert "RAK_OFFLINE_VISUAL_DEDICATED: '1'" in workflow
+    assert "test_visual_smoke.sh" in workflow and "verify_tecel_retained_android.sh" in workflow
 if is_telemetry_review:
     assert len(candidate_matrix) == len(expected_matrix) and set(candidate_matrix) == expected_matrix, "Telemetry review CI matrix differs from COMPATIBILITY.json"
     assert {row["version"] for row in current["integration"]} == {"2.0.5", "2.0.6rc1"}

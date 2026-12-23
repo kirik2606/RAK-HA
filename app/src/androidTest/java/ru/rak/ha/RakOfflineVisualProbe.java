@@ -67,7 +67,11 @@ final class RakOfflineVisualProbe {
     MainActivity launch(){
         return (MainActivity)instrumentation.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
-    void declineFreshLegal(){
+    private static boolean windowFocused(MainActivity a){
+        View decor=a.getWindow()==null?null:a.getWindow().peekDecorView();
+        return decor!=null&&decor.hasWindowFocus();
+    }
+    void declineFreshLegal()throws Exception{
         MainActivity declined=launch();
         instrumentation.waitForIdleSync();
         ui("decline-first-use",()->{
@@ -75,15 +79,20 @@ final class RakOfflineVisualProbe {
             require(click(declined.root,"Не принимаю — выйти"));
             require(declined.isFinishing()&&!LegalScreen.accepted(declined.prefs)&&!declined.demo());
         });
-        instrumentation.waitForIdleSync();
+        // Finishing posts lifecycle/window work; main-queue idle is not proof
+        // that Android has destroyed the old Activity and released its focus.
+        await("declined-activity-destroyed",()->declined.isDestroyed()&&!declined.resumed&&!windowFocused(declined),
+                ()->"finishing="+declined.isFinishing()+", destroyed="+declined.isDestroyed()+", resumed="+declined.resumed+", focus="+windowFocused(declined));
     }
-    void await(String stage,java.util.function.BooleanSupplier condition)throws Exception{
+    void await(String stage,java.util.function.BooleanSupplier condition)throws Exception{await(stage,condition,null);}
+    void await(String stage,java.util.function.BooleanSupplier condition,java.util.function.Supplier<String> diagnostics)throws Exception{
         long until=SystemClock.elapsedRealtime()+12000;
         while(SystemClock.elapsedRealtime()<until){
             AtomicBoolean pass=new AtomicBoolean();ui(stage,()->pass.set(condition.getAsBoolean()));if(pass.get())return;Thread.sleep(70);
         }
         // stage is a compile-time label of a local demo probe; no vehicle, IDs or UI text.
         android.os.Bundle status=new android.os.Bundle();status.putString("demo_timeout",stage);
+        if(diagnostics!=null){AtomicReference<String> details=new AtomicReference<>();ui("timeout-diagnostics",()->details.set(diagnostics.get()));status.putString("demo_focus",details.get());android.util.Log.w("RakOfflineVisual","Synthetic demo focus "+stage+": "+details.get());}
         instrumentation.sendStatus(1,status);android.util.Log.w("RakOfflineVisual","Synthetic wait timed out: "+stage);
         throw new AssertionError("Timed out: "+stage);
     }
@@ -133,6 +142,33 @@ final class RakOfflineVisualProbe {
         }
         throw new AssertionError("Primary control cannot be reached by scrolling");
     }
+    private static boolean demoDashboardFocused(MainActivity a,CloudScreen c){
+        return c!=null&&a.cloud==c&&a.resumed&&a.demo()&&!a.isFinishing()&&!a.isDestroyed()&&"cloud".equals(a.page)
+                &&c.attached&&c.ready&&a.gate!=null&&!a.gate.locked&&a.dialogs.isEmpty()&&windowFocused(a);
+    }
+    private static String dashboardFocusState(MainActivity a,CloudScreen c){
+        return "resumed="+a.resumed+", finishing="+a.isFinishing()+", destroyed="+a.isDestroyed()+", focus="+windowFocused(a)
+                +", dashboard="+"cloud".equals(a.page)+", demo="+a.demo()+", sameCloud="+(a.cloud==c)+", attached="+(c!=null&&c.attached)
+                +", ready="+(c!=null&&c.ready)+", locked="+(a.gate!=null&&a.gate.locked)+", dialogs="+a.dialogs.size()+", banner="+(a.actionBanner!=null);
+    }
+    private static boolean metricPaneFocused(MainActivity a,CloudScreen c){
+        if(!demoDashboardFocused(a,c)||!c.metricsPage||c.hero==null||c.hero.selected!=1||c.hero.settling||c.hero.progress!=0
+                ||c.heroMetrics==null||!c.heroMetrics.isShown()||!c.heroMetrics.isAttachedToWindow()||c.heroCards.size()!=6)return false;
+        for(View card:c.heroCards)if(!card.isAttachedToWindow()||!card.isShown()||!card.hasWindowFocus()||card.getWidth()<=0||card.getHeight()<=0)return false;
+        return true;
+    }
+    private static String metricPaneState(MainActivity a,CloudScreen c){
+        StringBuilder report=new StringBuilder(dashboardFocusState(a,c)).append(", metricPage=").append(c.metricsPage)
+                .append(", heroPage=").append(c.hero==null?-1:c.hero.selected).append(", settling=").append(c.hero!=null&&c.hero.settling)
+                .append(", progress=").append(c.hero==null?0:c.hero.progress).append(", paneShown=").append(c.heroMetrics!=null&&c.heroMetrics.isShown())
+                .append(", paneAttached=").append(c.heroMetrics!=null&&c.heroMetrics.isAttachedToWindow()).append(", cards=").append(c.heroCards.size());
+        for(int i=0;i<c.heroCards.size();i++){View v=c.heroCards.get(i);report.append(", card").append(i).append("=").append(v.getWidth()).append("x").append(v.getHeight())
+                .append("/attached:").append(v.isAttachedToWindow()).append("/shown:").append(v.isShown()).append("/focus:").append(v.hasWindowFocus());}
+        return report.toString();
+    }
+    private void awaitMetricPane(MainActivity a,CloudScreen c,String stage)throws Exception{
+        await(stage,()->metricPaneFocused(a,c),()->metricPaneState(a,c));
+    }
     void fifthMetricHistory(MainActivity a)throws Exception{
         final CloudScreen c=a.cloud;
         final String pref=c.slotPref(false,4);
@@ -142,23 +178,35 @@ final class RakOfflineVisualProbe {
         bindings[0]=CustomSensors.Binding.number("12");
         CustomSensors.Definition d=new CustomSensors.Definition(CustomSensors.newId(),"Route fixture","Fixture","V","A","gauge",2,false,bindings);
         try{
+            await("dashboard before fifth metric pane",()->demoDashboardFocused(a,c),()->dashboardFocusState(a,c));
             ui("fifth-hero-gsm",()->{c.closeHistory();c.p.edit().putString(pref,"gsm_level").commit();c.metricsPage=true;c.switchHero();c.render();});
-            await("fifth metric pane",()->c.heroCards.size()==6&&c.heroCards.get(4).isShown()&&c.heroCards.get(4).hasWindowFocus()&&c.heroCards.get(4).getWidth()>0&&c.heroCards.get(4).getHeight()>0);
+            awaitMetricPane(a,c,"fifth metric pane");
             ui("fifth hero short tap opens GSM history",()->{
                 String id=c.slotEntity("gsm_level").optString("entity_id");tapMetric(c.heroCards.get(4));
                 require(c.history!=null&&!c.history.journal&&c.history.ids.equals(java.util.Collections.singletonList(id)));
-                c.closeHistory();require(c.customSensors.save(d));c.p.edit().putString(pref,d.id).commit();c.render();
             });
-            await("custom fifth metric pane",()->c.heroCards.get(4).hasWindowFocus());
+            awaitDemoFocus(a,"GSM history dialog focus",true);
+            ui("close GSM history and set custom source",()->{c.closeHistory();require(c.customSensors.save(d));c.p.edit().putString(pref,d.id).commit();c.render();});
+            awaitMetricPane(a,c,"custom fifth metric pane");
             ui("fifth hero custom tap opens editor",()->{
                 require(c.slotEntity(d.id)!=null);tapMetric(c.heroCards.get(4));
-                require(c.history==null&&clickDialog(a,"Отмена"));
+                require(c.history==null);
             });
-            await("return from custom editor",()->c.heroCards.get(4).hasWindowFocus());
-            ui("accessible fifth hero click opens same editor",()->{require(c.heroCards.get(4).performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK,null)&&clickDialog(a,"Отмена"));});
-            await("return from accessible editor",()->c.heroCards.get(4).hasWindowFocus());
-            ui("long press chooses sensor, not history",()->{require(c.heroCards.get(4).performLongClick()&&c.history==null&&!a.dialogs.isEmpty());for(android.app.Dialog dialog:new java.util.ArrayList<>(a.dialogs))dialog.dismiss();});
-            ui("body journal remains separate",()->{c.metricsPage=false;c.switchHero();c.openSlotHistory(true,4);require(c.history!=null&&c.history.journal);c.closeHistory();});
+            awaitDemoFocus(a,"custom metric editor focus",true);
+            ui("cancel custom metric editor",()->require(clickDialog(a,"Отмена")));
+            awaitMetricPane(a,c,"return from custom editor");
+            ui("accessible fifth hero click opens same editor",()->{require(c.heroCards.get(4).performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK,null)&&c.history==null);});
+            awaitDemoFocus(a,"accessible custom editor focus",true);
+            ui("cancel accessible custom editor",()->require(clickDialog(a,"Отмена")));
+            awaitMetricPane(a,c,"return from accessible editor");
+            ui("long press chooses sensor, not history",()->{require(c.heroCards.get(4).performLongClick()&&c.history==null&&!a.dialogs.isEmpty());});
+            awaitDemoFocus(a,"metric picker focus",true);
+            ui("cancel metric picker",()->require(clickDialog(a,"Отмена")));
+            awaitMetricPane(a,c,"return from metric picker");
+            ui("body journal remains separate",()->{c.metricsPage=false;c.switchHero();c.openSlotHistory(true,4);require(c.history!=null&&c.history.journal);});
+            awaitDemoFocus(a,"body journal dialog focus",true);
+            ui("close body journal",c::closeHistory);
+            await("dashboard after body journal",()->demoDashboardFocused(a,c),()->dashboardFocusState(a,c));
         }finally{ui("restore metric route fixture",()->{c.closeHistory();for(android.app.Dialog dialog:new java.util.ArrayList<>(a.dialogs))dialog.dismiss();c.customSensors.remove(d.id);if(saved==null)c.p.edit().remove(pref).commit();else c.p.edit().putString(pref,saved).commit();c.metricsPage=wasMetrics;c.switchHero();c.render();});}
     }
     private static void tapMetric(View card){
@@ -506,10 +554,11 @@ final class RakOfflineVisualProbe {
             AtomicBoolean ready=new AtomicBoolean();
             long until=SystemClock.elapsedRealtime()+15000;
             while(SystemClock.elapsedRealtime()<until){
-                ui(()->ready.set(a.demo()&&a.resumed&&a.cloud.ready&&a.cloud.attached));
+                ui(()->ready.set(demoDashboardFocused(a,a.cloud)));
                 if(ready.get())break;
                 Thread.sleep(100);
             }
+            if(!ready.get())ui("dashboard-ready-diagnostics",()->android.util.Log.w("RakOfflineVisual","Synthetic dashboard readiness: "+dashboardFocusState(a,a.cloud)));
             require(ready.get());
             instrumentation.waitForIdleSync();
             ui("dashboard",()->{

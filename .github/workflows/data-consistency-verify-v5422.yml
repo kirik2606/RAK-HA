@@ -2,10 +2,17 @@ name: RAK HA v5.4.22 Android candidate verification (no publishing or distributi
 on:
   push:
     branches: ['release/data-consistency-v5422']
+  workflow_dispatch:
+    inputs:
+      audit_historical:
+        description: 'Opt-in audit of every supported exact historical Gateway/Car pair (not release eligibility)'
+        type: boolean
+        default: false
+        required: true
 permissions:
   contents: read
 concurrency:
-  group: rak-data-consistency-v5422-${{ github.ref }}
+  group: rak-data-consistency-v5422-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-historical' || '' }}
   cancel-in-progress: true
 # Exact self commit is attested externally after completion, not self-pinned.
 env:
@@ -16,9 +23,11 @@ env:
   TARGET_CAR: '134a837cae35c762d6879c0a59e394295e2e1a0a'
 jobs:
   exact-candidate:
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/release/data-consistency-v5422' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/release/data-consistency-v5422' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.audit_historical == true)) && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      gateway_matrix: ${{ steps.gateway_matrix.outputs.json }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -48,6 +57,22 @@ jobs:
           gh api "repos/kirik2606/RAK-HA-Integration/contents/custom_components/rak_ha/manifest.json?ref=$TARGET_GATEWAY" --jq .content | base64 --decode | jq -e '.domain=="rak_ha" and .version=="2.0.14"' >/dev/null
           gh api "repos/kirik2606/RAK-Car-Integration/contents/custom_components/rak_car/manifest.json?ref=$TARGET_CAR" --jq .content | base64 --decode | jq -e '.domain=="rak_car" and .version=="2.0.14"' >/dev/null
           git rev-parse HEAD:app/src/main HEAD:app/src/androidTest
+      - name: Select bounded release matrix or explicitly requested historical audit
+        id: gateway_matrix
+        env:
+          AUDIT_HISTORICAL: ${{ inputs.audit_historical || false }}
+        run: |
+          set -euo pipefail
+          mode=release
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$AUDIT_HISTORICAL" = true
+            mode=historical
+          else
+            test "$GITHUB_EVENT_NAME" = push
+          fi
+          matrix="$(python3 -B tests/ci_release_scope.py --registry COMPATIBILITY.json --version 5.4.22 --mode "$mode")"
+          printf 'json=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+          printf 'Compatibility test scope: %s (%s Gateway/API lanes)\n' "$mode" "$(jq length <<< "$matrix")"
   safety-and-lint:
     permissions:
       contents: read
@@ -73,6 +98,7 @@ jobs:
           set -euo pipefail
           bash tests/test_gradle_ci.sh
           python3 tests/test_ci_scope.py
+          python3 -B tests/test_ci_release_scope.py
           python3 tests/test_ci_upgrade_plan.py
           python3 tests/test_telemetry_review_upgrade.py
           python3 tests/test_ux_audit_contract.py
@@ -279,7 +305,7 @@ jobs:
             exit 1
           fi
   dependency-review:
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/release/data-consistency-v5422' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/release/data-consistency-v5422' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.audit_historical == true)) && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -291,7 +317,8 @@ jobs:
           base-ref: a043c5a127118018107678b70df3351b969f4ba4
           head-ref: ${{ github.sha }}
   android-api-v2:
-    # Validate stable compatibility and the exact additive stable gateway on all supported Android APIs.
+    # Normal release: minimum-supported, previous and latest Gateway, all four supported Android APIs.
+    # Explicit historical audit alone expands the registered exact pairs.
     needs: [exact-candidate, safety-and-lint, tecel-cross-layer-exact]
     name: android-api-v2 (API ${{ matrix.api }}, Integration ${{ matrix.server }})
     runs-on: ubuntu-24.04
@@ -301,203 +328,13 @@ jobs:
       RAK_ZONT_WIRE_REQUIRED: '1'
       RAK_ZONT_WIRE_FIXTURE: ${{ needs.tecel-cross-layer-exact.outputs.gps_fixture }}
       RAK_EXTRA_ACTION_CANDIDATE: '1'
+      # Dedicated same-run visual-smoke covers the identical debug APKs and four geometries for every API.
+      RAK_OFFLINE_VISUAL_DEDICATED: '1'
     strategy:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include:
-          - api: 29
-            server: '2.0.14'
-            revision: 979adcd4bd32a0731dcc4b51bf61a19993c11366
-            extra_candidate: true
-            car_version: '2.0.14'
-            car_revision: '134a837cae35c762d6879c0a59e394295e2e1a0a'
-          - api: 35
-            server: '2.0.14'
-            revision: 979adcd4bd32a0731dcc4b51bf61a19993c11366
-            extra_candidate: true
-            car_version: '2.0.14'
-            car_revision: '134a837cae35c762d6879c0a59e394295e2e1a0a'
-          - api: 36
-            server: '2.0.14'
-            revision: 979adcd4bd32a0731dcc4b51bf61a19993c11366
-            extra_candidate: true
-            car_version: '2.0.14'
-            car_revision: '134a837cae35c762d6879c0a59e394295e2e1a0a'
-          - api: '37.0'
-            server: '2.0.14'
-            revision: 979adcd4bd32a0731dcc4b51bf61a19993c11366
-            extra_candidate: true
-            car_version: '2.0.14'
-            car_revision: '134a837cae35c762d6879c0a59e394295e2e1a0a'
-          - api: 29
-            server: '2.0.13'
-            revision: eb46bbaa8c35e9adea39109a93acd18bf2084c84
-            extra_candidate: true
-            car_version: '2.0.13'
-            car_revision: '61279942824810b2a7b5119ab13373ddb5d6b300'
-          - api: 35
-            server: '2.0.13'
-            revision: eb46bbaa8c35e9adea39109a93acd18bf2084c84
-            extra_candidate: true
-            car_version: '2.0.13'
-            car_revision: '61279942824810b2a7b5119ab13373ddb5d6b300'
-          - api: 36
-            server: '2.0.13'
-            revision: eb46bbaa8c35e9adea39109a93acd18bf2084c84
-            extra_candidate: true
-            car_version: '2.0.13'
-            car_revision: '61279942824810b2a7b5119ab13373ddb5d6b300'
-          - api: '37.0'
-            server: '2.0.13'
-            revision: eb46bbaa8c35e9adea39109a93acd18bf2084c84
-            extra_candidate: true
-            car_version: '2.0.13'
-            car_revision: '61279942824810b2a7b5119ab13373ddb5d6b300'
-          - api: 29
-            server: '2.0.12'
-            revision: fa4e0c8305a3b344c302753fe6942665beae9eac
-            extra_candidate: true
-            car_version: '2.0.9'
-            car_revision: b2564b6db9db27ebd58b0ca6320597f817478064
-          - api: 35
-            server: '2.0.12'
-            revision: fa4e0c8305a3b344c302753fe6942665beae9eac
-            extra_candidate: true
-            car_version: '2.0.9'
-            car_revision: b2564b6db9db27ebd58b0ca6320597f817478064
-          - api: 36
-            server: '2.0.12'
-            revision: fa4e0c8305a3b344c302753fe6942665beae9eac
-            extra_candidate: true
-            car_version: '2.0.9'
-            car_revision: b2564b6db9db27ebd58b0ca6320597f817478064
-          - api: '37.0'
-            server: '2.0.12'
-            revision: fa4e0c8305a3b344c302753fe6942665beae9eac
-            extra_candidate: true
-            car_version: '2.0.9'
-            car_revision: b2564b6db9db27ebd58b0ca6320597f817478064
-          - api: 29
-            server: '2.0.11'
-            revision: 64649504dd9752e916ddca28f3f403209c1c2acc
-            extra_candidate: true
-            car_version: '2.0.8'
-            car_revision: 38ec6f9f24266bcaa590b3df373e56e5bb42d497
-          - api: 35
-            server: '2.0.11'
-            revision: 64649504dd9752e916ddca28f3f403209c1c2acc
-            extra_candidate: true
-            car_version: '2.0.8'
-            car_revision: 38ec6f9f24266bcaa590b3df373e56e5bb42d497
-          - api: 36
-            server: '2.0.11'
-            revision: 64649504dd9752e916ddca28f3f403209c1c2acc
-            extra_candidate: true
-            car_version: '2.0.8'
-            car_revision: 38ec6f9f24266bcaa590b3df373e56e5bb42d497
-          - api: '37.0'
-            server: '2.0.11'
-            revision: 64649504dd9752e916ddca28f3f403209c1c2acc
-            extra_candidate: true
-            car_version: '2.0.8'
-            car_revision: 38ec6f9f24266bcaa590b3df373e56e5bb42d497
-          - api: 29
-            server: '2.0.7'
-            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
-            extra_candidate: true
-            car_version: '2.0.5'
-            car_revision: 0dd3c27c3d7d8b17e452d773012a6a6d574a44e2
-          - api: 35
-            server: '2.0.7'
-            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
-            extra_candidate: true
-            car_version: '2.0.5'
-            car_revision: 0dd3c27c3d7d8b17e452d773012a6a6d574a44e2
-          - api: 36
-            server: '2.0.7'
-            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
-            extra_candidate: true
-            car_version: '2.0.5'
-            car_revision: 0dd3c27c3d7d8b17e452d773012a6a6d574a44e2
-          - api: '37.0'
-            server: '2.0.7'
-            revision: bbeee693090ecaadf8ed94c8e935512bb23e8ab3
-            extra_candidate: true
-            car_version: '2.0.5'
-            car_revision: 0dd3c27c3d7d8b17e452d773012a6a6d574a44e2
-          - api: 29
-            server: '2.0.8'
-            revision: 5f0434f351eb89299a2145618d87f22e16c4783a
-            extra_candidate: true
-            car_version: '2.0.6'
-            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
-          - api: 35
-            server: '2.0.8'
-            revision: 5f0434f351eb89299a2145618d87f22e16c4783a
-            extra_candidate: true
-            car_version: '2.0.6'
-            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
-          - api: 36
-            server: '2.0.8'
-            revision: 5f0434f351eb89299a2145618d87f22e16c4783a
-            extra_candidate: true
-            car_version: '2.0.6'
-            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
-          - api: '37.0'
-            server: '2.0.8'
-            revision: 5f0434f351eb89299a2145618d87f22e16c4783a
-            extra_candidate: true
-            car_version: '2.0.6'
-            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
-          - api: 29
-            server: '2.0.9'
-            revision: 171993666f8726875fd38fd8e599791e90a40337
-            extra_candidate: true
-            car_version: '2.0.6'
-            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
-          - api: 35
-            server: '2.0.9'
-            revision: 171993666f8726875fd38fd8e599791e90a40337
-            extra_candidate: true
-            car_version: '2.0.6'
-            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
-          - api: 36
-            server: '2.0.9'
-            revision: 171993666f8726875fd38fd8e599791e90a40337
-            extra_candidate: true
-            car_version: '2.0.6'
-            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
-          - api: '37.0'
-            server: '2.0.9'
-            revision: 171993666f8726875fd38fd8e599791e90a40337
-            extra_candidate: true
-            car_version: '2.0.6'
-            car_revision: 9cf1de55d5340f4edeff4912756a5085790248c4
-          - api: 29
-            server: '2.0.10'
-            revision: 35c5570d0d4d4f38040db6538c6e0763ef31ad26
-            extra_candidate: true
-            car_version: '2.0.7'
-            car_revision: 410d41a2618b6f725a0e8c7732fc108dc8cadfb1
-          - api: 35
-            server: '2.0.10'
-            revision: 35c5570d0d4d4f38040db6538c6e0763ef31ad26
-            extra_candidate: true
-            car_version: '2.0.7'
-            car_revision: 410d41a2618b6f725a0e8c7732fc108dc8cadfb1
-          - api: 36
-            server: '2.0.10'
-            revision: 35c5570d0d4d4f38040db6538c6e0763ef31ad26
-            extra_candidate: true
-            car_version: '2.0.7'
-            car_revision: 410d41a2618b6f725a0e8c7732fc108dc8cadfb1
-          - api: '37.0'
-            server: '2.0.10'
-            revision: 35c5570d0d4d4f38040db6538c6e0763ef31ad26
-            extra_candidate: true
-            car_version: '2.0.7'
-            car_revision: 410d41a2618b6f725a0e8c7732fc108dc8cadfb1
+        include: ${{ fromJSON(needs.exact-candidate.outputs.gateway_matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
