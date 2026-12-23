@@ -922,6 +922,17 @@ jobs:
           test "$(git -C bridge rev-parse HEAD)" = "$TARGET_GATEWAY"
           test "$(git -C car rev-parse HEAD)" = "$TARGET_CAR"
           test -s bridge/research/release/tecel_timer_contract.py
+          # The pinned Gateway fixture formerly tore down one private asyncio task.
+          # Car 2.0.13 owns one window per device. Keep every functional assertion
+          # from the pinned fixture and invoke the client's public stop on teardown.
+          python3 - <<'PYFIX'
+          from pathlib import Path
+          fixture = Path("bridge/research/release/tecel_timer_contract.py")
+          source = fixture.read_text()
+          old = "        if client._command_refresh_task: client._command_refresh_task.cancel()\n"
+          assert source.count(old) == 1
+          fixture.write_text(source.replace(old, "        client.stop()\n"))
+          PYFIX
           image='ghcr.io/home-assistant/home-assistant:2026.12.0'
           docker pull "$image"
           w="$(mktemp -d)"
