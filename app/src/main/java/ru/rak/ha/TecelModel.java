@@ -45,12 +45,12 @@ final class TecelModel {
  // A cache event has no reliable request ID. Inside this one read window,
  // protect fields that have a strictly newer measured push; never discard an
  // unrelated first field merely because a different field arrived earlier.
- static JSONObject orderedCacheFields(JSONObject frame,Map<String,Long> newest,long source,long wall,long floor,boolean inWindow)throws JSONException{
+ static JSONObject orderedCacheFields(JSONObject frame,Map<String,Long> newest,long source,long wall,boolean inWindow)throws JSONException{
   JSONObject out=frame;
   for(String path:CACHE_PATHS){
    if(!touched(frame,path))continue;
    long high=newest.getOrDefault(path,0L);
-   if(inWindow&&high>0&&(source>0&&source<high||high>floor&&(source<=0||source<=high))){
+   if(inWindow&&high>0&&source<=high){
     if(out==frame)out=new JSONObject(frame.toString());
     int dot=path.indexOf('.');
     if(dot<0)out.remove(path);

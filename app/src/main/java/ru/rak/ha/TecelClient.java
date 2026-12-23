@@ -298,7 +298,7 @@ class TecelClient {
   long now=postNow(),wall=postWall();
   long source=VehicleSafety.observedMillis(TecelModel.value(state,"last_device_exchange_time"));
   Post p=post;boolean replay=cacheReads.inWindow(device,now),modified=false;
-  state=TecelModel.orderedCacheFields(state,observedSource,source,wall,cacheReads.floor(device),replay);
+  state=TecelModel.orderedCacheFields(state,observedSource,source,wall,replay);
   for(String field:new String[]{"guard","autolaunch","autolaunch_remaining_time","ignition_switch","rpm"}){
    if(!state.has(field))continue;
    long high=postSources.getOrDefault(field,0L);

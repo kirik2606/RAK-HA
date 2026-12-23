@@ -16,7 +16,7 @@ final class TecelPostCommandProbe {
  }
  static final class Wire extends TecelClient {
   long now=100000,wall=1700000000000L;Runnable scheduled;long at;
-  final List<String> sent=new ArrayList<>();Consumer<JSONObject> reply;
+  final List<String> sent=new ArrayList<>();final List<Long> readAt=new ArrayList<>();Consumer<JSONObject> reply;
   Wire(Context c,TecelClient.Listener l,String d,boolean pinned)throws Exception{
    super(c,new AuthCache(),l,d,pinned?"fixture":null,pinned?"fixture":null,true,pinned?()->true:null);
    listed=handshake=watchConfirmed=true;watched=new JSONArray().put(Long.parseLong(d));
@@ -29,7 +29,7 @@ final class TecelPostCommandProbe {
    JSONArray ids=p.optJSONArray("device_ids");
    sent.add(cmd+":"+(ids!=null?ids.optLong(0):p.optLong("device_id")));reply=ok;
   }
-  boolean invokeCache(String d,long id,long at,Post p){sent.add("read:"+id);return true;}
+  boolean invokeCache(String d,long id,long at,Post p){sent.add("read:"+id);readAt.add(now);return true;}
   void subscribe(TecelPostCommandProbe.Listener l)throws Exception{l.watching=this;watchConfirmed=false;refresh();}
   void tick(long n){now=n;Runnable r=scheduled;if(r!=null&&at<=now){scheduled=null;r.run();}}
   void ack(boolean ok)throws Exception{reply.accept(new JSONObject().put("success",ok));}
@@ -52,15 +52,22 @@ final class TecelPostCommandProbe {
   a.tick(106000);check(a.sent.size()==2,"unexpected delayed startup read");
   check(a.cacheReads.complete("42",100000,false)&&!a.refreshSnapshot("42"),"failed startup not retried on swipe within cooldown");
   a.close();
+  // Voltage-only before ACK is useful but not a full snapshot; with no later push the read still happens.
+  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.field("42","accum_voltage","13.9",0);
+  check("13.9".equals(l.last.optString("accum_voltage"))&&a.readAt.isEmpty(),"partial push must be shown immediately");
+  a.tick(101000);a.ack(true);a.tick(107000);check(a.readAt.equals(Arrays.asList(101000L)),"pre-ACK voltage-only must trigger exactly one read without later push");
+  a.field("42","accum_voltage","11.0",Integer.MIN_VALUE);a.field("42","accum_voltage","10.9",-1);
+  check("13.9".equals(l.last.optString("accum_voltage")),"undated/dated older cache must not overwrite pre-ACK voltage");
+  a.field("42","guard","SafeGuardOff",0);check("SafeGuardOff".equals(l.last.optString("guard")),"cached unseen field fills card");a.close();
   l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.field("42","guard","SafeGuardOff",0);a.field("42","accum_voltage","13.9",0);a.ack(true);
-  check(a.sent.equals(Arrays.asList("WatchDevice:42")),"pre-ACK telemetry suppresses read");a.close();
+  check(a.sent.equals(Arrays.asList("WatchDevice:42","read:42")),"ordinary partial fields have no complete marker");a.close();
   l=new Listener();l.eligible=false;a=new Wire(c,l,"42",false);a.subscribe(l);a.ack(true);a.tick(106000);
   check(a.sent.size()==1&&!a.initialSnapshot("42",true),"denied/busy never causes delayed traffic");a.close();
   l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.ack(false);check(a.sent.size()==1,"rejected Watch must not read");a.close();
   l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);l.current="43";a.ack(true);check(a.sent.size()==1,"retired target cannot issue read for another vehicle");a.close();
   l=new Listener();l.current="43";a=new Wire(c,l,"43",false);a.subscribe(l);a.ack(true);check(a.sent.equals(Arrays.asList("WatchDevice:43","read:43")),"new selected car has its own cooldown");a.close();
   l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.ack(true);a.tick(101000);a.command("42","guard_on");a.ack(true);a.tick(106000);a.tick(110000);a.tick(116000);a.tick(120000);a.tick(126000);
-  check(a.sent.equals(Arrays.asList("WatchDevice:42","read:42","GuardOn:42","read:42","read:42")),"cold read respects command floor at +10/+20, single actuator");a.close();
+  check(a.sent.equals(Arrays.asList("WatchDevice:42","read:42","GuardOn:42","read:42","read:42"))&&a.readAt.equals(Arrays.asList(100000L,110000L,120000L)),"cold +0, single command +1, reads +10/+20 = +9/+19 after dispatch");a.close();
  }
  static void run(Context c)throws Exception{
   android.content.SharedPreferences prefs=SecureStorage.prefs(c);

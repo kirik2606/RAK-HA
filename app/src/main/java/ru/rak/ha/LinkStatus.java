@@ -30,7 +30,8 @@ final class LinkStatus {
   boolean takeCacheRead(boolean eligible){
    if(acknowledgedAt<0||consumed)return false;
    consumed=true;
-   return eligible&&!telemetrySeen;
+   // EventObject is a patch; even multiple useful fields do not certify a complete snapshot.
+   return eligible;
   }
  }
  static String label(int color){return color==ONLINE?"На связи":color==CONNECTING?"Подключение":"Нет подтверждённой связи";}

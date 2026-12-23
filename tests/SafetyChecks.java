@@ -110,7 +110,7 @@ public final class SafetyChecks {
   LinkStatus.InitialObservation link=new LinkStatus.InitialObservation();link.observe("Connected");link.acknowledge(1000);
   expect(!link.pending(1001)&&link.takeCacheRead(true),"link-only packet is not the selected car telemetry");
   LinkStatus.InitialObservation full=new LinkStatus.InitialObservation();full.telemetry();full.acknowledge(1000);
-  expect(!full.pending(1000)&&!full.takeCacheRead(true),"usable first push suppresses startup read");
+  expect(!full.pending(1000)&&full.takeCacheRead(true)&&!full.takeCacheRead(true),"an ordinary push updates UI but cannot establish full cache coverage");
   LinkStatus.InitialObservation busy=new LinkStatus.InitialObservation();busy.acknowledge(1000);
   expect(!busy.takeCacheRead(false)&&!busy.takeCacheRead(true),"no delayed retry after rate-limited/retired/busy subscription");
   LinkStatus.InitialObservation resumed=new LinkStatus.InitialObservation();resumed.acknowledge(2000);

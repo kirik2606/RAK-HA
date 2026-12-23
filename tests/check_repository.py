@@ -769,6 +769,8 @@ assert 'client.initialSnapshot(device,eligible)' in cloud and 'initialTecelRetry
 assert 'initialObservation.acknowledge(postNow());listener.subscriptionConfirmed()' in tecel
 assert 'initialObservation.takeCacheRead(eligible&&listener.postReadCurrent(device))' in tecel
 assert 'directStartupPending()' in cloud and 'TecelModel.vehicleTelemetry(state)' in tecel
+initial_policy = (java / 'LinkStatus.java').read_text().split('boolean takeCacheRead(boolean eligible)',1)[1].split('\n  }',1)[0]
+assert 'return eligible;' in initial_policy and 'return eligible&&' not in initial_policy
 assert 'listener.subscriptionConfirmed()' in tecel and 'watchRequest<0&&commands.isEmpty()&&!historyBusy()' in tecel
 
 assert 'HUB=BASE+"/prod/das/Control"' in tecel
