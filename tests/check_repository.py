@@ -859,6 +859,7 @@ assert 'external.manualRefresh()' in cloud
 
 # RC13: command reads are bounded and never repeat vehicle control.
 assert "rakLive!=null)startBurst()" in cloud
+assert "pendingAction.sentWall=System.currentTimeMillis();pendingAction.request=tecel.command(device,key)" in cloud
 assert "source.refreshAfterCommand(device)" in cloud and "pendingAction==awaiting" not in cloud
 if is_autostart_stable:
     assert "startCommandReads();" in external_live and "AutostartState.acceptPostCommandRead" in external_live

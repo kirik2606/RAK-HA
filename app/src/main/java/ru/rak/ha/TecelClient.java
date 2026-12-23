@@ -289,14 +289,12 @@ final class TecelClient {
   },error->{if(watchRequest==request){watchRequest=-1;fail("Tecel отклонил подписку на автомобиль",false);}});
  }
 
- private long initialWatchElapsed=-1,timerRewatchWall;
- long timerReplayFloor(long elapsed){return ordinaryManualStream(elapsed)?-1:timerRewatchWall;}
-
- boolean ordinaryManualStream(long elapsed){return watchConfirmed&&initialWatchElapsed>=0&&elapsed-initialWatchElapsed>=10000&&splitTelemetryAllowed(elapsed);}
- private final TecelRetainedStart.WatchReplay retainedWatchReplay=new TecelRetainedStart.WatchReplay();
- boolean splitTelemetryAllowed(long elapsed){
-  return retainedWatchReplay.splitAllowed(elapsed,watchRequest>=0||commandRefreshBusy);
+ private long initialWatchElapsed=-1;
+ long timerReplayFloor(String device,long elapsed){return ordinaryManualStream(device,elapsed)?-1:cacheReads.floor(device);}
+ boolean ordinaryManualStream(String device,long elapsed){
+  return watchConfirmed&&initialWatchElapsed>=0&&elapsed-initialWatchElapsed>=10000&&splitTelemetryAllowed(device,elapsed);
  }
+ boolean splitTelemetryAllowed(String device,long elapsed){return watchRequest<0&&!cacheReads.inWindow(device,elapsed);}
  final TecelCacheReads cacheReads=new TecelCacheReads();
  boolean commandRefreshBusy;long commandRefreshAt;String cacheDevice="";
  // The optional read addresses one device, never re-subscribes or wakes the car.
@@ -307,8 +305,8 @@ final class TecelClient {
   if(commandRefreshBusy||commandRefreshAt>0&&now-commandRefreshAt<TecelCacheReads.WINDOW_MS)return cacheDevice.equals(device);
   if(!startupRefreshEligible(device))return false;
   long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
-  commandRefreshBusy=true;commandRefreshAt=now;cacheDevice=device;cacheReads.request(device,now);
-  timerRewatchWall=System.currentTimeMillis();retainedWatchReplay.renewal(now);listener.cacheRequested(device);
+  commandRefreshBusy=true;commandRefreshAt=now;cacheDevice=device;cacheReads.request(device,now,System.currentTimeMillis());
+  listener.cacheRequested(device);
   try{
    JsonObject payload=new JsonObject();payload.addProperty("device_id",id);
    // Use SignalR's no-result overload: this method's ACK body is not a state frame.

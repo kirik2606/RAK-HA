@@ -585,11 +585,11 @@ final class CloudScreen {
     if(device.equals(selected)){
      TecelRetainedStart proof=retainedStartState(device);long previous=proof.pendingAttempt();
      TecelManualStart manual=manualInterlocks(false);
-     String was=manual.saved();manual.direct(session,patch,wall,tecel.ordinaryManualStream(now));saveManualInterlocks(false,manual,was);
+     String was=manual.saved();manual.direct(session,patch,wall,tecel.ordinaryManualStream(device,now));saveManualInterlocks(false,manual,was);
      String key=retainedStartKey(device);long human=retainedStartAttempts().getLong("manual:"+key,0);
      boolean humanPending=human>0&&human==previous;
-     if(humanPending&&manual.newCycle(patch,wall,human,tecel.ordinaryManualStream(now)))clearHumanReceipt(device,proof,human);
-     proof.observe(session,patch,wall,now,tecel.splitTelemetryAllowed(now));
+     if(humanPending&&manual.newCycle(patch,wall,human,tecel.ordinaryManualStream(device,now)))clearHumanReceipt(device,proof,human);
+     proof.observe(session,patch,wall,now,tecel.splitTelemetryAllowed(device,now));
      if(previous>0&&proof.pendingAttempt()==0){
       if(!humanPending)retainedStartAttempts().edit().remove(key).apply();
       else proof.syncAttempt(retainedStartAttempts().getLong(key,0)); // cached-proof rearm cannot bypass a manual receipt
@@ -683,8 +683,8 @@ final class CloudScreen {
   if(!patch.has("autolaunch")&&!patch.has("autolaunch_remaining_time"))return;
   long exchange=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));
   AutostartState.TecelObservation o=tecelAutostart.computeIfAbsent(device,k->new AutostartState.TecelObservation());
-  if(patch.has("autolaunch"))o.observe(TecelModel.raw(patch,"autolaunch"),elapsed,exchange,wall,tecel==null?-1:tecel.timerReplayFloor(elapsed));
-  if(patch.has("autolaunch_remaining_time")&&(!patch.has("last_device_exchange_time")||exchange>0))o.observeTimer(TecelModel.raw(patch,"autolaunch_remaining_time"),elapsed,exchange,wall,patch.has("autolaunch"),tecel!=null&&tecel.ordinaryManualStream(elapsed),tecel==null?-1:tecel.timerReplayFloor(elapsed));
+  if(patch.has("autolaunch"))o.observe(TecelModel.raw(patch,"autolaunch"),elapsed,exchange,wall,tecel==null?-1:tecel.timerReplayFloor(device,elapsed));
+  if(patch.has("autolaunch_remaining_time")&&(!patch.has("last_device_exchange_time")||exchange>0))o.observeTimer(TecelModel.raw(patch,"autolaunch_remaining_time"),elapsed,exchange,wall,patch.has("autolaunch"),tecel!=null&&tecel.ordinaryManualStream(device,elapsed),tecel==null?-1:tecel.timerReplayFloor(device,elapsed));
  }
  AutostartState tecelAutostartState(Boolean ignition,Boolean running,boolean connected,long elapsed){
   AutostartState.TecelObservation observation=tecelAutostart.get(selected);
@@ -837,7 +837,7 @@ final class CloudScreen {
       }
      }
      beginAction(key);pendingAction.humanStartAttempt=humanAttempt;
-    }if(tecel==null)throw new IllegalStateException();pendingAction.directManualSession=independent;pendingAction.request=tecel.command(device,key);}
+    }if(tecel==null)throw new IllegalStateException();pendingAction.directManualSession=independent;pendingAction.sentWall=System.currentTimeMillis();pendingAction.request=tecel.command(device,key);}
     else{
      if(expected<0||rakLive==null||rakCommand!=null)return;
      if(nativeIntent!=null&&!nativeIntent.current(rakNativeAutostart,System.currentTimeMillis())){
