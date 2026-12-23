@@ -18,6 +18,8 @@ import pathlib
 import re
 import struct
 import subprocess
+import shutil
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -48,8 +50,86 @@ FORBIDDEN_STRINGS = (
     "Landroid/content/pm/PackageInstaller", "canRequestPackageInstalls",
     "android.settings.MANAGE_UNKNOWN_APP_SOURCES",
     "application/vnd.android.package-archive", "ru.rak.ha.updates",
-    "content://sms", "content://mms", "mmsto:", "mms:",
+    "content://sms", "content://mms",
 )
+# ZXing core 3.5.3 (public Maven JAR SHA256
+# 8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82)
+# contains exactly these four URI prefixes in two pure Java result parsers.
+# They are not Android transport APIs. Permit only one inspected
+# const-string -> String.startsWith site per exact marker ID and owner.
+ZXING_PREFIX_OWNER = {
+    "mms:": "Lcom/google/zxing/client/result/SMSMMSResultParser;",
+    "MMS:": "Lcom/google/zxing/client/result/SMSMMSResultParser;",
+    "mmsto:": "Lcom/google/zxing/client/result/SMSTOMMSTOResultParser;",
+    "MMSTO:": "Lcom/google/zxing/client/result/SMSTOMMSTOResultParser;",
+}
+ZXING_PARSE_SIG = "(Lcom/google/zxing/Result;)Lcom/google/zxing/client/result/SMSParsedResult;"
+
+def inspect_zxing_prefix_sites(lines, expected):
+    """Streaming SDK dexdump -a -d inspection; never expose DEX text in logs."""
+    owner = name = signature = None
+    pending = None
+    seen = collections.Counter()
+    for line in lines:
+        if pending is not None:
+            reg = pending
+            expression = (r"\|[0-9a-fA-F]+: invoke-virtual \{v[0-9]+, " + re.escape(reg) +
+                          r"\}, Ljava/lang/String;\.startsWith:\(Ljava/lang/String;\)Z // method@[0-9a-fA-F]+\s*$")
+            require(re.search(expression,line) is not None, "ZXing URI prefix is not immediately used by String.startsWith")
+            pending = None
+        class_line = re.fullmatch(r"\s*Class descriptor\s*:\s*'([^']+)'\s*",line)
+        member = re.fullmatch(r"\s*(name|type)\s*:\s*'([^']+)'\s*",line)
+        if class_line:
+            owner = class_line.group(1)
+            name = signature = None
+        if member:
+            if member.group(1) == "name":
+                name = member.group(2)
+                signature = None
+            else:
+                signature = member.group(2)
+        references = [int(x,16) for x in re.findall(r"\bstring@([0-9a-fA-F]+)\b",line)]
+        ids = [idx for idx in references if idx in expected]
+        has_marker = any(val in line for val in ZXING_PREFIX_OWNER)
+        if not ids and not has_marker:
+            continue
+        require(len(ids)==1, "Unattributed or ambiguous MMS-prefix DEX usage")
+        idx = ids[0]
+        marker = expected[idx]
+        require(owner==ZXING_PREFIX_OWNER[marker] and name=="parse" and signature==ZXING_PARSE_SIG,
+                "MMS-prefix owner/method is not the reviewed ZXing parser")
+        instruction = re.search(r'\|[0-9a-fA-F]+: const-string(?:/jumbo)? (v[0-9]+), "([^"]+)" // string@([0-9a-fA-F]+)\s*$',line)
+        require(instruction is not None and instruction.group(2)==marker and int(instruction.group(3),16)==idx,
+                "Unrecognised ZXing URI-prefix use")
+        pending=instruction.group(1)
+        seen[idx]+=1
+    require(pending is None and seen==collections.Counter({i:1 for i in expected}),
+            "Missing or additional URI-prefix references in SDK dexdump")
+
+def verify_zxing_prefixes(blob, strings, dexdump):
+    expected = {}
+    for idx, raw in enumerate(strings):
+        if b"mms:" in raw.lower() or b"mmsto:" in raw.lower():
+            require(raw in {s.encode("ascii") for s in ZXING_PREFIX_OWNER}, "Unexpected MMS URI prefix string")
+            expected[idx] = raw.decode("ascii")
+    if not expected:
+        return
+    require(dexdump is not None and shutil.which(str(dexdump)) is not None,
+            "Pinned SDK dexdump unavailable for MMS-prefix attribution")
+    # -a includes annotations in addition to the complete disassembly.
+    # Stream from a temporary output file, not stdout, to avoid disclosing
+    # product strings. Require an actual successful SDK command exit.
+    with tempfile.TemporaryDirectory(prefix="rak-se-dexcheck-") as directory:
+        path=pathlib.Path(directory)
+        dex=path/"classes.dex"
+        dex.write_bytes(blob)
+        dump=path/"dex.txt"
+        with dump.open("wb") as out:
+            proc=subprocess.run([str(dexdump),"-a","-d",str(dex)],stdout=out,stderr=subprocess.DEVNULL,check=False)
+        require(proc.returncode==0,"SDK dexdump error during URI-prefix attribution")
+        with dump.open(encoding="utf-8",errors="replace") as lines:
+            inspect_zxing_prefix_sites(lines,expected)
+
 REQUIRED_PERMISSIONS = {
     "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.ACCESS_LOCAL_NETWORK", "android.permission.CAMERA",
@@ -180,7 +260,7 @@ def dex_strings(data):
         yield data[start:end]  # DEX modified UTF-8; all forbidden markers are ASCII.
 
 
-def artifact_dex(path, bundle=False):
+def artifact_dex(path, bundle=False, dexdump=None):
     needle = tuple(x.encode("ascii") for x in FORBIDDEN_STRINGS)
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
@@ -198,7 +278,10 @@ def artifact_dex(path, bundle=False):
         composer = set()
         required_composer = (b"android.intent.action.SENDTO", b"smsto", b"sms_body")
         for n in dexes:
-            for s in dex_strings(z.read(n)):
+            blob=z.read(n)
+            strings=list(dex_strings(blob))
+            verify_zxing_prefixes(blob, strings, dexdump)
+            for s in strings:
                 for marker in required_composer:
                     if marker in s:
                         composer.add(marker)
@@ -246,6 +329,7 @@ def main():
     p.add_argument("--bundletool", type=pathlib.Path, required=True)
     p.add_argument("--apkanalyzer", default="apkanalyzer")
     p.add_argument("--aapt", default="aapt")
+    p.add_argument("--dexdump", help="Defaults to dexdump alongside --aapt (same SDK build-tools)")
     p.add_argument("--apksigner", default="apksigner")
     p.add_argument("--jarsigner", default="jarsigner")
     p.add_argument("--keytool", default="keytool")
@@ -256,6 +340,8 @@ def main():
     p.add_argument("--certificate-sha256")
     p.add_argument("--unsigned", action="store_true")
     args = p.parse_args()
+    aapt_path = shutil.which(args.aapt)
+    dexdump = args.dexdump or (str(pathlib.Path(aapt_path).with_name("dexdump")) if aapt_path else None)
     expected = args.certificate_sha256.lower().replace(":", "") if args.certificate_sha256 else None
     require(not expected or re.fullmatch(r"[a-f0-9]{64}", expected), "Invalid certificate pin")
     require(not (args.unsigned and expected), "Cannot pin a certificate with --unsigned")
@@ -277,7 +363,7 @@ def main():
         if not args.unsigned:
             print("Full APK certificate SHA-256:", apk_signer(args.full_apk, args.apksigner, None))
     for path, is_bundle in ((args.apk, False), (args.aab, True)):
-        print(f"{path.name}: {artifact_dex(path, is_bundle)} clean DEX files")
+        print(f"{path.name}: {artifact_dex(path, is_bundle, dexdump)} clean DEX files")
         print(f"SHA256 {hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}")
     print("Store permits:", ", ".join(sorted(a[0])))
     if args.unsigned:

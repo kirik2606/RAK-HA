@@ -28,6 +28,7 @@ jobs:
           git merge-base --is-ancestor a043c5a127118018107678b70df3351b969f4ba4 HEAD
           test "$(git rev-parse v5.4.21^{commit})" = a043c5a127118018107678b70df3351b969f4ba4
           python3 tests/check_repository.py
+          python3 -B tests/store/test_verify_artifacts.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
           javac -d "$RUNNER_TEMP" app/src/main/java/ru/rak/ha/TecelCacheReads.java tests/TecelCacheReadChecks.java
           java -cp "$RUNNER_TEMP" ru.rak.ha.TecelCacheReadChecks

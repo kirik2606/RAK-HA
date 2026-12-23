@@ -10,9 +10,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.*;
-import android.provider.Telephony;
 import android.security.keystore.*;
-import android.telephony.SmsManager;
 import android.text.InputType;
 import android.view.*;
 import android.widget.*;
@@ -180,7 +178,7 @@ public class MainActivity extends Activity {
  @Override protected void onPause(){resumed=false;if(tecelSetup!=null)tecelSetup.cancel(false);clearSmsNotices();if(vehicleMapDialog!=null)vehicleMapDialog.dismiss();clearSystemBack();if(navigation!=null)navigation.settle();MotionUi.reset(contentHost);widgetTimer.removeCallbacks(widgetTimeout);dismissBanner();cancelHolds(getWindow().getDecorView());super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
  @Override protected void onDestroy(){clearSmsNotices();clearSystemBack();if(gate!=null)gate.cancelBiometric();widgetTimer.removeCallbacks(widgetTimeout);super.onDestroy();if(cloud!=null)cloud.close();if(receiver!=null)unregisterReceiver(receiver);}
  void cancelHolds(View v){if(v instanceof HoldButton)((HoldButton)v).cancelHold();if(v instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)v;for(int i=0;i<group.getChildCount();i++)cancelHolds(group.getChildAt(i));}}
- void observe(){if(VariantFeatures.SMS){if(!demo()&&!observing&&granted(Manifest.permission.READ_SMS))try{getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI,true,observer);observing=true;smsArrival.scan(true);}catch(SecurityException ignored){}}}
+ void observe(){if(VariantFeatures.SMS){if(!demo()&&!observing&&SmsPlatform.canRead(this))try{SmsPlatform.observe(this,observer);observing=true;smsArrival.scan(true);}catch(SecurityException ignored){}}}
  boolean granted(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
  int dp(float x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
  LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
@@ -373,7 +371,7 @@ public class MainActivity extends Activity {
  void pickSmsContact(){if(VariantFeatures.SMS){
   if(smsContactPicking||demo()||gate==null||gate.locked||!resumed||!"sms_settings".equals(page)||!LegalScreen.accepted(prefs))return;
   Intent pick=SmsContactPicker.intent();smsPickProfile=smsSettingsProfile;smsPickEpoch=VehicleProfiles.token(prefs);smsPickError="";
-  try{smsContactPicking=true;startActivityForResult(pick,PICK_SMS_CONTACT);}catch(Exception e){try{startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),PICK_SMS_CONTACT);}catch(Exception ignored){smsContactPicking=false;notice("На устройстве недоступен выбор контакта. Введите номер вручную.");}}
+  try{smsContactPicking=true;startActivityForResult(pick,PICK_SMS_CONTACT);}catch(Exception e){try{startActivityForResult(SmsPlatform.contactFallback(),PICK_SMS_CONTACT);}catch(Exception ignored){smsContactPicking=false;notice("На устройстве недоступен выбор контакта. Введите номер вручную.");}}
  }}
  void applyPickedSmsContact(){if(VariantFeatures.SMS){
   if(gate==null||gate.locked||!"sms_settings".equals(page)||smsPhoneField==null)return;
@@ -422,7 +420,7 @@ public class MainActivity extends Activity {
   modelButton.setOnClickListener(v->new UiDialog(this).setTitle("Производитель и модель").setItems(SmsProtocol.LABELS,(d,k)->{if(!VehicleProfiles.current(prefs,settingsProfile))return;model[0]=SmsProtocol.IDS[k];connectionForm.set("model",model[0]);modelButton.setText(SmsProtocol.name(model[0]));pin.setText("");passwordMode.setChecked(true);updateSmsForm.run();if(SmsProtocol.commands(model[0]).length==0)notice("SMS-управление для этой модели не подтверждено.");}).setNegativeButton("Отмена",null).show());updateSmsForm.run();
   wrapCard(from,"SIM и GSM-код",R.drawable.ic_nav_sms);from=root.getChildCount();
   root.addView(text("При двух SIM выберите SIM для SMS по умолчанию в настройках Android. SMS оплачиваются по тарифу оператора.",13,MUTED));wrapCard(from,"Отправка SMS",R.drawable.ic_nav_sms);
-   if(VariantFeatures.SMS){from=root.getChildCount();smsPermissionStatus=text("",14,MUTED);root.addView(smsPermissionStatus);root.addView(text("1. Нажмите «Разрешить отправку SMS» и подтвердите запрос Android.\n2. Если запрос не появляется: Настройки Android → Приложения → RAK HA → Разрешения → SMS → Разрешить.\n3. Если разрешение недоступно, проверьте ограничения установки и настройки безопасности вашего устройства. Названия пунктов могут различаться.",13,MUTED));Button allowSms=button("Разрешить отправку SMS",true);root.addView(allowSms);allowSms.setOnClickListener(v->{if(granted(Manifest.permission.SEND_SMS)){updateSmsPermissionStatus();return;}requestPermissions(new String[]{Manifest.permission.SEND_SMS},13);});Button systemSms=button("Открыть настройки приложения",false);root.addView(systemSms);systemSms.setOnClickListener(v->openSmsAppSettings());updateSmsPermissionStatus();wrapCard(from,"Разрешение SMS",R.drawable.ic_nav_sms);}
+   if(VariantFeatures.SMS){from=root.getChildCount();smsPermissionStatus=text("",14,MUTED);root.addView(smsPermissionStatus);root.addView(text("1. Нажмите «Разрешить отправку SMS» и подтвердите запрос Android.\n2. Если запрос не появляется: Настройки Android → Приложения → RAK HA → Разрешения → SMS → Разрешить.\n3. Если разрешение недоступно, проверьте ограничения установки и настройки безопасности вашего устройства. Названия пунктов могут различаться.",13,MUTED));Button allowSms=button("Разрешить отправку SMS",true);root.addView(allowSms);allowSms.setOnClickListener(v->{if(SmsPlatform.canSend(this)){updateSmsPermissionStatus();return;}SmsPlatform.requestSend(this,13);});Button systemSms=button("Открыть настройки приложения",false);root.addView(systemSms);systemSms.setOnClickListener(v->openSmsAppSettings());updateSmsPermissionStatus();wrapCard(from,"Разрешение SMS",R.drawable.ic_nav_sms);}
   Button save=button("Сохранить настройки",true);save.setOnClickListener(v->{
    String n=SmsPhoneInput.canonical(phone.getText().toString()),p=pin.getText().toString();
    if(n.isEmpty()&&!savedNumber.isEmpty()&&phone.getText().toString().equals(SmsPhoneInput.saved(savedNumber)))n=SmsSenderName.phone(savedNumber);
@@ -474,7 +472,7 @@ public class MainActivity extends Activity {
   });b.announceForAccessibility(title+(detail.isEmpty()?"":". "+detail));bannerTimer.postDelayed(hideBanner,sms||success?3000:5000);}
  void notice(String s){banner(s,"",false);}
  TextView smsPermissionStatus;
- void updateSmsPermissionStatus(){if(VariantFeatures.SMS){if("sms_settings".equals(page)&&smsPermissionStatus!=null){boolean ok=granted(Manifest.permission.SEND_SMS);smsPermissionStatus.setText(ok?"Отправка SMS разрешена":"Отправка SMS не разрешена");smsPermissionStatus.setTextColor(ok?ACCENT:WARN);}}}
+ void updateSmsPermissionStatus(){if(VariantFeatures.SMS){if("sms_settings".equals(page)&&smsPermissionStatus!=null){boolean ok=SmsPlatform.canSend(this);smsPermissionStatus.setText(ok?"Отправка SMS разрешена":"Отправка SMS не разрешена");smsPermissionStatus.setTextColor(ok?ACCENT:WARN);}}}
  void openSmsAppSettings(){if(VariantFeatures.SMS){try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}catch(Exception e){notice("Откройте настройки Android → Приложения → RAK HA → Разрешения");}}}
  private void openSmsComposer(String cmd){if(VariantFeatures.COMPOSER){
   if(!resumed||gate==null||gate.locked||!LegalScreen.accepted(prefs)||VehicleProfiles.drafting(prefs)||!"controls".equals(page))return;
@@ -487,17 +485,17 @@ public class MainActivity extends Activity {
    StoreSmsComposer.open(this,number,body);
   }catch(Exception e){notice(SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired?SecureStorage.error(e):"Не удалось подготовить SMS. Проверьте номер и код доступа.");}
  }}
- void requestSend(String cmd,String label){if(VariantFeatures.SMS){if(gate!=null&&gate.locked||!resumed)return;if(demo()){send(cmd,label);return;}if(!granted(Manifest.permission.SEND_SMS)){pendingCode=cmd;pendingLabel=label;requestPermissions(new String[]{Manifest.permission.SEND_SMS},11);}else send(cmd,label);}}
+ void requestSend(String cmd,String label){if(VariantFeatures.SMS){if(gate!=null&&gate.locked||!resumed)return;if(demo()){send(cmd,label);return;}if(!SmsPlatform.canSend(this)){pendingCode=cmd;pendingLabel=label;SmsPlatform.requestSend(this,11);}else send(cmd,label);}}
  void send(String cmd,String label){if(VariantFeatures.SMS){if(VehicleProfiles.drafting(prefs)||!LegalScreen.accepted(prefs)||gate!=null&&gate.locked)return;if(demo()){String raw=DemoSession.sms(cmd);DemoSession.load(cloud);if(VariantFeatures.SMS&&"inbox".equals(page))loadInbox();smsNotice(raw);return;}try{String n=prefs.getString("number",""),p=pin();if(!SmsProfile.configured(prefs))throw new IllegalStateException();String body=SmsProtocol.body(SmsProfile.model(prefs),SmsProfile.password(prefs),prefs.getBoolean("legacy",false),p,cmd);
  Intent i=new Intent(SENT).setPackage(getPackageName()).putExtra("vehicle_profile",VehicleProfiles.token(prefs));PendingIntent pi=PendingIntent.getBroadcast(this,(int)(System.nanoTime()&0x7fffffff),i,PendingIntent.FLAG_ONE_SHOT|PendingIntent.FLAG_IMMUTABLE);
- SmsManager.getDefault().sendTextMessage(n,null,body,pi,null);
+ SmsPlatform.send(n,body,pi);
  }catch(Exception e){notice(SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired?SecureStorage.error(e):"Ошибка. Проверьте GSM-код, разрешение SMS и SIM.");}}}
  void showInbox(){if(VariantFeatures.SMS){
   if(!smsConfigured()){settings();return;}base("inbox","Входящие",demo()?"Деморежим · имитация SMS":VehicleProfiles.label(prefs,VehicleProfiles.active(prefs))+" · SMS сигнализации");
   if(!demo()){screenTitle.setFocusable(true);screenTitle.setCompoundDrawablesWithIntrinsicBounds(0,0,R.drawable.ic_chevron_down,0);screenTitle.setContentDescription("Входящие · выбрать автомобиль");screenTitle.setOnClickListener(v->VehicleProfiles.choose(this));}
   if(demo()){Button example=button("Имитировать входящее SMS",false);root.addView(example);example.setOnClickListener(v->{String raw="Команда 835 выполнена.";DemoSession.inbox.add(0,raw);if(DemoSession.inbox.size()>100)DemoSession.inbox.remove(100);loadInbox();smsNotice(raw);});inbox=vertical();root.addView(inbox);loadInbox();return;}
   inboxReadAction=button("",false);root.addView(inboxReadAction);
-  inboxReadAction.setOnClickListener(v->{if(!granted(Manifest.permission.READ_SMS))requestPermissions(new String[]{Manifest.permission.READ_SMS},12);else{loadInbox();MotionUi.state(v);}});
+  inboxReadAction.setOnClickListener(v->{if(!SmsPlatform.canRead(this))SmsPlatform.requestRead(this,12);else{loadInbox();MotionUi.state(v);}});
   inboxPermissionSettings=button("Открыть настройки приложения",false);root.addView(inboxPermissionSettings);
   inboxPermissionSettings.setOnClickListener(v->openSmsAppSettings());
   inbox=vertical();root.addView(inbox);loadInbox();
@@ -512,12 +510,12 @@ public class MainActivity extends Activity {
  int smsIcon(String type){switch(type){case "guard":return R.drawable.ic_lock;case "engine":return R.drawable.ic_engine;case "heat":return R.drawable.ic_heat;case "trunk":return R.drawable.ic_trunk;case "search":return R.drawable.ic_search;case "alarm":return R.drawable.ic_alarm;case "block":return R.drawable.ic_shield_lock;case "service":return R.drawable.ic_tool;case "balance":return R.drawable.ic_wallet;default:return R.drawable.ic_nav_sms;}}
  void loadInbox(){if(VariantFeatures.SMS){
   if(inbox==null)return;inbox.removeAllViews();if(demo()){if(DemoSession.inbox.isEmpty())inbox.addView(text("Сообщений пока нет.",15,MUTED));for(String raw:DemoSession.inbox){TextView message=text("Демо · "+SmsSenderName.DEFAULT+"\n"+SmsDisplay.format(raw),15,TEXT);message.setPadding(dp(12),dp(10),dp(12),dp(10));message.setBackground(panel(PANEL,DesignTokens.CARD));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);inbox.addView(message,lp);}return;}String configured=prefs.getString("number",""),n=normalize(configured);String[] aliases=SmsAddress.aliases(configured);
-  boolean allowed=granted(Manifest.permission.READ_SMS);updateInboxReadControls(allowed);
+  boolean allowed=SmsPlatform.canRead(this);updateInboxReadControls(allowed);
   if(aliases.length==0){inbox.addView(text("Укажите номер сигнализации в настройках автомобиля.",15,MUTED));return;}
   if(!allowed){inbox.addView(text("Нет разрешения на чтение SMS.",15,MUTED));return;}
   int count=0;String lastDay="";SimpleDateFormat key=new SimpleDateFormat("yyyy-MM-dd",Locale.ROOT),date=new SimpleDateFormat("d MMMM yyyy",new Locale("ru")),clock=new SimpleDateFormat("HH:mm",Locale.getDefault());
   Calendar cal=Calendar.getInstance();String today=key.format(cal.getTime());cal.add(Calendar.DAY_OF_YEAR,-1);String yesterday=key.format(cal.getTime());
-  try(Cursor c=getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,new String[]{"address","body","date"},SmsAddress.selection(aliases.length),aliases,"date DESC")){
+  try(Cursor c=SmsPlatform.inbox(this,aliases)){
    if(c!=null)while(c.moveToNext()&&count<100){
     if(!n.equals(normalize(c.getString(0))))continue;
     Date stamp=new Date(c.getLong(2));String day=key.format(stamp);

@@ -85,7 +85,9 @@ assert "grant.foreground.getAsBoolean()" in (java / "WidgetExternal.java").read_
 assert "SecureStorage.Kind.EXTERNAL" in (java / "ExternalSettings.java").read_text()
 assert "confirmTecel(a,()->tecel(a))" in online
 assert "https://tecel.ru/terms.html" in online and "https://tecel.ru/privacy.html" in online
-assert 'SmsAddress.selection(aliases.length),aliases,"date DESC"' in (java / "MainActivity.java").read_text()
+full_platform=(full_java / "SmsPlatform.java").read_text()
+assert 'SmsAddress.selection(aliases.length),aliases,"date DESC"' in full_platform
+assert 'SmsPlatform.inbox(this,aliases)' in (java / "MainActivity.java").read_text()
 assert "VehicleSafety.observe" in (java / "CloudScreen.java").read_text()
 assert "VehicleSafety.observe" in (java / "WidgetTecel.java").read_text()
 assert "VehicleSafety.guard(value)" in (java / "TecelModel.java").read_text()
@@ -235,7 +237,7 @@ contact_picker=(full_java/"SmsContactPicker.java").read_text()
 # MainActivity delegates the explicit picker intent to SmsContactPicker.
 assert "Intent pick=SmsContactPicker.intent()" in main and "startActivityForResult(pick,PICK_SMS_CONTACT)" in main
 assert "new Intent(Intent.ACTION_PICK).setDataAndType(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)" in contact_picker
-assert "new Intent(Intent.ACTION_GET_CONTENT).setType(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)" in main
+assert "new Intent(Intent.ACTION_GET_CONTENT).setType(ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)" in full_platform and "SmsPlatform.contactFallback()" in main
 assert '!"content".equals(uri.getScheme())' in contact_picker and "PackageManager.PERMISSION_GRANTED" in contact_picker
 assert "if(number.isEmpty()||c.moveToNext())" in contact_picker and "SmsPhoneInput.contact(" in contact_picker
 assert "ContactsContract.AUTHORITY.equals(uri.getAuthority())" in contact_picker and "checkUriPermission" in contact_picker
