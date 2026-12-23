@@ -208,7 +208,10 @@ final class DirectCloudChecks {
   require(DirectCloudModel.measuredAt(timed,"pandora","speed",1100000)==1000000&&DirectCloudModel.measuredAt(timed,"pandora","connection",1100000)==1100000);
   JSONObject history=new JSONObject("{\"ok\":true,\"ztc_state\":{\"voltage\":[[1000,12.1],[-60,12.6]]}}");
   require(DirectCloudModel.zontVoltage(history,1100000).getDouble("value")==12.6&&DirectCloudModel.zontVoltage(history,1100000).getLong("at")==1060000);
-  require(DirectCloudModel.zontVoltage(history,1800000)==null&&DirectCloudModel.zontVoltage(history,1000000)==null);
+  require(DirectCloudModel.zontVoltage(history,1800000)==null); // both dated samples have expired
+  JSONObject currentVoltage=DirectCloudModel.zontVoltage(history,1000000);
+  require(currentVoltage!=null&&currentVoltage.getDouble("value")==12.1&&currentVoltage.getLong("at")==1000000); // future row cannot erase valid earlier
+  require(DirectCloudModel.zontVoltage(new JSONObject("{\"ok\":true,\"ztc_state\":{\"voltage\":[[1060,12.6]]}}"),1000000)==null);
   require(DirectCloudModel.zontVoltage(new JSONObject("{\"ok\":true,\"ztc_state\":{\"voltage\":[[-60,12.6]]}}"),1100000)==null);
   JSONObject obd=DirectCloudModel.starlineObd(new JSONObject("{\"data\":{\"device_id\":12,\"obd\":{\"fuel_litres\":23,\"fuel_percent\":45,\"mileage\":12345,\"ts\":1000}}}"),"12",1100000);
   require(obd.getDouble("fuel_level")==23&&obd.getDouble("fuel_percent")==45&&obd.getLong("starline_obd_at")==1000000);
@@ -277,14 +280,21 @@ final class DirectCloudChecks {
   String zont=DirectCloudModel.ZONT,pandora=DirectCloudModel.PANDORA,starline=DirectCloudModel.STARLINE;
   if(!"on".equals(WidgetExternal.observation(zontQueued,zont,2)))throw new AssertionError("ZONT session mode is distinct from physical engine");
   auto.put("state","disabled");
-  DirectCloudModel.Vehicle zontIdle=DirectCloudModel.zont(zontRaw,online);
-  zontRaw.getJSONObject("io").put("engine-state",true);
+  // The actual ZONT IO read attaches local receipt clocks independently. A raw
+  // normalization without these clocks is display-only, not command evidence.
+  DirectCloudModel.Vehicle zontIdle=DirectCloudModel.reconcileZont(null,zontRaw,online,900);
   auto.put("state","enabled");
-  DirectCloudModel.Vehicle zontRunning=DirectCloudModel.zont(zontRaw,online);
+  zontQueued=DirectCloudModel.reconcileZont(zontIdle,zontRaw,online,1500);
+  zontRaw.getJSONObject("io").put("engine-state",true);
+  DirectCloudModel.Vehicle zontUndated=DirectCloudModel.zont(zontRaw,online);
+  DirectCloudModel.Vehicle zontBeforeDispatch=DirectCloudModel.reconcileZont(zontIdle,zontRaw,online,999);
+  DirectCloudModel.Vehicle zontRunning=DirectCloudModel.reconcileZont(zontQueued,zontRaw,online,1800);
   require(!WidgetExternal.observedTransition(zontIdle,zontQueued,zont,2,1000,2000));
+  require(!WidgetExternal.observedTransition(zontIdle,zontUndated,zont,2,1000,2000));
+  require(!WidgetExternal.observedTransition(zontIdle,zontBeforeDispatch,zont,2,1000,2000));
   require(WidgetExternal.observedTransition(zontIdle,zontRunning,zont,2,1000,2000));
   require(!WidgetExternal.observedTransition(zontIdle,zontRunning,zont,2,1000,1000));
-  require(!WidgetExternal.observedTransition(zontIdle,DirectCloudModel.zont(zontRaw,new JSONObject().put("online",false)),zont,2,1000,2000));
+  require(!WidgetExternal.observedTransition(zontIdle,DirectCloudModel.reconcileZont(zontRunning,zontRaw,new JSONObject().put("online",false),1900),zont,2,1000,2000));
   // These two normalized fields carry different facts under StarLine.
   JSONObject rawStar=new JSONObject().put("device_id",12).put("status",1)
       .put("functions",new org.json.JSONArray().put("state")).put("car_state",new JSONObject().put("r_start",true));

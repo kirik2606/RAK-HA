@@ -151,32 +151,67 @@ final class RakFoldLayoutProbe {
             recordBitmap(screenshot+"-idle");
             helper.ui("fold-idle-geometry",()->geometry(a,"idle",center,expandedText));
             if(auditOnly)return;
+            final long[] timerObservation={0};
             for(String state:new String[]{"timer","stale"}){
-                helper.ui(()->snapshot(a,state));
+                helper.ui(()->{
+                    snapshot(a,state);
+                    long observed=a.cloud.haVehicleView(System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime()).at;
+                    if("timer".equals(state)){require(observed>0,"timer snapshot has an original observation");timerObservation[0]=observed;}
+                    else require(observed==timerObservation[0],"older field clocks must not renew or roll back the header observation");
+                });
                 instrumentation.waitForIdleSync();
                 recordBitmap(screenshot+"-"+state);
                 helper.ui("fold-"+state+"-geometry",()->geometry(a,state,center,expandedText));
             }
-            helper.ui("fold-inline-refresh-apply",()->{
+            // Manual feedback intentionally expires after four seconds. Do not
+            // wait for a busy emulator to become globally idle between applying
+            // the result and asserting the transient UI: that can take longer
+            // than its lifetime. Keep actual text, accessibility and native
+            // TextView measurement in the same main-thread transaction.
+            helper.ui("fold-inline-refresh-accessible",()->{
                 CloudScreen cloud=a.cloud;
-                require(cloud.rakLive==null,"no vehicle connection in geometry test");
+                require(cloud.rakLive==null&&cloud.haManualFeedbackEligible(),"no transport and valid synthetic feedback scope");
+                TextView subtitle=cloud.status;
+                int width=subtitle.getWidth();require(width>0,"settled native subtitle width");
+                long fieldAt=cloud.haVehicleView(System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime()).at;
+                require(fieldAt==timerObservation[0]&&fieldAt>0,"use original vehicle observation, not receipt time");
                 long ticket=cloud.haManualFeedback.begin(cloud.haVehicleScope());
                 require(ticket>0,"mocked HA presentation scope");
                 cloud.manualRefresh=true;cloud.rakProviderManual=true;
+                cloud.rakProviderRefreshAdmitted(ticket,HaVehicleRefresh.Status.ACCEPTED);
+                long started=android.os.SystemClock.elapsedRealtime();
                 cloud.rakProviderRefreshFinished(ticket,HaVehicleRefresh.Outcome.ACCEPTED_NO_DATA);
                 cloud.render();
-            });
-            instrumentation.waitForIdleSync();
-            helper.ui("fold-inline-refresh-accessible",()->{
-                TextView subtitle=a.cloud.status;
                 String shown=subtitle.getText().toString();
-                require(shown.contains("Новых данных нет")&&shown.matches(".*\\d{2}:\\d{2}$"),"inline lab status includes the real field time");
+                java.text.SimpleDateFormat day=new java.text.SimpleDateFormat("yyyyMMdd",java.util.Locale.ROOT);
+                boolean today=day.format(new java.util.Date(fieldAt)).equals(day.format(new java.util.Date()));
+                String expectedTime=new java.text.SimpleDateFormat(today?"HH:mm":"dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(fieldAt));
+                android.util.Log.i("RakFoldLayout","FOLD_INLINE_REFRESH since_result="+(android.os.SystemClock.elapsedRealtime()-started)
+                    +" visible="+shown.contains("Новых данных нет")+" clock_matches="+shown.endsWith(expectedTime));
+                require(shown.contains("Новых данных нет")&&shown.endsWith(" · "+expectedTime),"inline lab status includes the exact real field time");
                 require(shown.contentEquals(subtitle.getContentDescription())&&a.actionBanner==null,"accessible inline text, no modal or banner");
+                // Force the actual native TextView to measure its current text
+                // at the width already committed by the real Fold layout. Its
+                // real maxLines/ellipsize/compound paddings remain untouched.
+                subtitle.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
                 android.text.Layout layout=subtitle.getLayout();
-                require(layout!=null&&layout.getLineCount()<=2&&layout.getEllipsisCount(layout.getLineCount()-1)==0,"inline text is not clipped or ellipsized");
+                require(layout!=null&&layout.getLineCount()>0&&layout.getLineCount()<=2,"inline text stays within two native lines");
+                require(layout.getLineEnd(layout.getLineCount()-1)>=shown.length(),"native layout includes the entire inline label");
+                for(int line=0;line<layout.getLineCount();line++)require(layout.getEllipsisCount(line)==0,"inline text is not ellipsized");
+                require(layout.getHeight()+subtitle.getCompoundPaddingTop()+subtitle.getCompoundPaddingBottom()<=subtitle.getMeasuredHeight()+1,"inline text is not clipped");
                 require(a.navigation!=null,"navigation remains present");
-                a.cloud.clearHaManualFeedback();
+                cloud.clearHaManualFeedback();cloud.render();
             });
+            // Separately verify exact expiry on the production feedback state
+            // machine with deterministic elapsed times, without extending it.
+            HaVehicleRefresh.ManualFeedback expiry=new HaVehicleRefresh.ManualFeedback();
+            long token=expiry.begin("synthetic-fold-expiry");
+            expiry.admitted(token,"synthetic-fold-expiry",HaVehicleRefresh.Status.ACCEPTED);
+            require(expiry.show(token,"synthetic-fold-expiry",expiry.timeout(token,"synthetic-fold-expiry"),1000),"synthetic feedback admitted");
+            expiry.end();
+            require("Новых данных нет".equals(expiry.label("synthetic-fold-expiry",1000+HaVehicleRefresh.ManualFeedback.SHOW_MS-1))
+                &&expiry.label("synthetic-fold-expiry",1000+HaVehicleRefresh.ManualFeedback.SHOW_MS).isEmpty(),"exact feedback lifetime without extending UI");
             helper.ui(()->{
                 require(p.edit().putBoolean(DemoSession.FLAG,true).remove("online_source").commit(),"restore demo");
                 DemoSession.load(a.cloud);a.cloud.render();

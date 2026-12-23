@@ -49,7 +49,7 @@ probe(){
     done
   fi
   adb logcat -d -s RakFoldLayout:I >> "$log"
-  grep -E 'FOLD_(LAYOUT|SHORT_ONBOARDING|SHORT_ACTIONS)' "$log" || true
+  grep -E 'FOLD_(LAYOUT|SHORT_ONBOARDING|SHORT_ACTIONS|INLINE_REFRESH)| W RakFoldLayout:' "$log" || true
   grep -Fq 'FOLD_LAYOUT ' "$log"
   if [[ "$kind" == before ]]; then
     ! grep -Fq 'probe=PASS' "$log"

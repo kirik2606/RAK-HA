@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Small, offline provenance gate regressions. Run python3 tests/store/test_verify_artifacts.py."""
 import io
+from pathlib import Path
 import unittest
 import xml.etree.ElementTree as ET
 from verify_artifacts import (
@@ -58,6 +59,34 @@ class ProvenanceTests(unittest.TestCase):
             parts[0].set(ANDROID+key,prev)
         ET.SubElement(parts[0][0],"action",{ANDROID+"name":"android.provider.Telephony.SMS_RECEIVED"})
         with self.assertRaises(SystemExit): composer_widget_manifest(parts)
+
+    def test_shared_runtime_tests_have_physical_source_set_isolation(self):
+        root=Path(__file__).resolve().parents[2]/"app"
+        gradle=(root/"build.gradle").read_text()
+        store=gradle.split(" if (storeEdition) {",1)[1].split(" } else {",1)[0]
+        full=gradle.split(" } else {",1)[1]
+        self.assertIn("androidTest.java.setSrcDirs([])",store)
+        self.assertNotIn("src/androidTest/java",store)
+        self.assertIn("androidTestNoSms.java.setSrcDirs(['src/androidTestNoSms/java','src/androidTestShared/java'])",store)
+        self.assertIn("sourceSets.androidTest.java.srcDir 'src/androidTestShared/java'",full)
+        shared=root/"src/androidTestShared/java/ru/rak/ha"
+        expected={"SyntheticProviderRouteChecks","ExternalFieldMergeChecks","ExternalCommandClockChecks","MalformedFieldChecks",
+                  "WidgetAccessChecks","TecelFieldOrderChecks","StarlineFieldMergeTest","ZontGpsChecks","WidgetFieldViewChecks",
+                  "HaWidgetPollWindowChecks","WidgetReadDeadlineChecks"}
+        self.assertEqual(expected,{p.stem for p in shared.glob("*.java")})
+        ordinary=root/"src/androidTest/java/ru/rak/ha"
+        self.assertTrue((ordinary/"RakApiProbe.java").is_file() and (ordinary/"RakUpgradeProbe.java").is_file())
+        self.assertFalse(any((ordinary/(name+".java")).exists() for name in expected))
+        runner=root/"src/androidTestNoSms/java/ru/rak/ha/StoreIsolationProbe.java"
+        self.assertTrue(runner.is_file())
+        # Every shared check is either called from both variant runners or from
+        # another shared check. Prevent accidental loss of test coverage on move.
+        full_suite="\n".join(p.read_text() for p in ordinary.glob("*.java"))
+        store_suite=runner.read_text()
+        for name in expected:
+            nested="\n".join(p.read_text() for p in shared.glob("*.java") if p.stem!=name)
+            self.assertIn(name+".run(",full_suite+nested)
+            self.assertIn(name+".run(",store_suite+nested)
 
     def test_platform_sms_permissions_not_exempted(self):
         self.assertIn("android.permission.READ_SMS",FORBIDDEN_STRINGS)

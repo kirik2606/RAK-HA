@@ -16,15 +16,13 @@ android {
   sourceSets {
    // Template formatting/profile storage are shared. Platform telephony, inbox and direct widget transport are not compiled.
    main.java.exclude 'ru/rak/ha/UpdatePolicy.java'
-   // Store test sources do not inherit instrumentation written for full-only capabilities.
-   androidTest.java.setSrcDirs(['src/androidTest/java'])
-   // Only shared, offline telemetry fixtures. No Full-only telephony/updater
-   // probe or component is compiled into the SE test APK.
-   ['SyntheticProviderRouteChecks','ExternalFieldMergeChecks','ExternalCommandClockChecks','MalformedFieldChecks',
-    'WidgetAccessChecks','TecelFieldOrderChecks','StarlineFieldMergeTest','ZontGpsChecks','WidgetFieldViewChecks','HaWidgetPollWindowChecks','WidgetReadDeadlineChecks'
-   ].each { androidTest.java.include "ru/rak/ha/${it}.java" }
+   // AGP's Android test source merge cannot reliably filter Full-only files
+   // by include pattern after the variants are created. Isolate directories.
+   androidTest.java.setSrcDirs([])
+   androidTestNoSms.java.setSrcDirs(['src/androidTestNoSms/java','src/androidTestShared/java'])
   }
  } else {
+  sourceSets.androidTest.java.srcDir 'src/androidTestShared/java'
   sourceSets.main.java.srcDir 'src/full/java'
   sourceSets.main.res.srcDir 'src/full/res'
   // The unflavored app keeps its historical output paths. Full-only components never enter SE's manifest inputs.

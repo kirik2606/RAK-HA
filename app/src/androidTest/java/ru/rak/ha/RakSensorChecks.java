@@ -13,7 +13,7 @@ final class RakSensorChecks {
     }
     static void server(android.content.Context c,String expectedServer)throws Exception{
         try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
-            require("2.0.9".equals(expectedServer)||"2.0.10".equals(expectedServer)||"2.0.11".equals(expectedServer)||"2.0.12".equals(expectedServer)||"2.0.13".equals(expectedServer)||"2.0.8".equals(expectedServer)||"2.0.7".equals(expectedServer)||"2.0.6".equals(expectedServer)||"2.0.6rc1".equals(expectedServer)||"2.0.5".equals(expectedServer)||"2.0.4".equals(expectedServer)||"2.0.4rc5".equals(expectedServer)||"2.0.4rc6".equals(expectedServer)||"2.0.4rc7".equals(expectedServer));
+            require("2.0.9".equals(expectedServer)||"2.0.10".equals(expectedServer)||"2.0.11".equals(expectedServer)||"2.0.12".equals(expectedServer)||"2.0.13".equals(expectedServer)||"2.0.14".equals(expectedServer)||"2.0.8".equals(expectedServer)||"2.0.7".equals(expectedServer)||"2.0.6".equals(expectedServer)||"2.0.6rc1".equals(expectedServer)||"2.0.5".equals(expectedServer)||"2.0.4".equals(expectedServer)||"2.0.4rc5".equals(expectedServer)||"2.0.4rc6".equals(expectedServer)||"2.0.4rc7".equals(expectedServer));
             boolean extended=RakSensorCatalog.enabled(s.capabilities());
             require(extended);
             JSONObject payload=extended?s.stateExtended():s.state();
