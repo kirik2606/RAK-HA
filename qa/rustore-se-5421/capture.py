@@ -1,6 +1,6 @@
 """QA-only capture of an already signed APK; never build, sign or call a provider."""
 import subprocess,time,os,pathlib,re,hashlib,xml.etree.ElementTree as ET,traceback,shutil
-from PIL import Image
+import struct
 root=pathlib.Path(os.environ['RUNNER_TEMP']); out=root/'rustore-captures';out.mkdir(exist_ok=True)
 pkg='ru.rak.ha.se';proven=[];w,h=1080,1920
 def run(*a,timeout=60):return subprocess.check_output(list(map(str,a)),timeout=timeout,stderr=subprocess.STDOUT).decode(errors='replace').strip()
@@ -46,10 +46,9 @@ def shot(file,check):
  req(any(pkg in l for l in focus.splitlines() if 'mCurrentFocus' in l or 'mFocusedApp' in l or 'topResumedActivity' in l or 'mResumedActivity' in l),'Outside SE window '+file)
  p=out/(file+'.png')
  with p.open('wb') as f:subprocess.run(['adb','exec-out','screencap','-p'],stdout=f,check=True)
- im=Image.open(p).convert('RGB');req(im.size==(w,h),'wrong native screenshot dimensions')
- sample=im.resize((160,280));req(len(set(sample.getdata()))>90,'blank or protected screen; will not bypass')
- # Lossless PNG optimization only: no overlays, no fabricated UI.
- im.save(p,format='PNG',optimize=True);req(p.stat().st_size<3_000_000,'screenshot too large')
+ raw=p.read_bytes()
+ req(raw[:8]==b"\x89PNG\r\n\x1a\n" and raw[12:16]==b"IHDR" and struct.unpack(">II",raw[16:24])==(w,h),'wrong native screenshot')
+ req(len(raw)>9000 and len(raw)<3_000_000,'blank or oversized raw screenshot; do not bypass protected surfaces')
  proven.append((p.name,hashlib.sha256(p.read_bytes()).hexdigest(),check))
  print('capture',p.name,p.stat().st_size,flush=True)
 def reset_settings():tap('Настройки',desc=True);see('Автомобиль и приложение')

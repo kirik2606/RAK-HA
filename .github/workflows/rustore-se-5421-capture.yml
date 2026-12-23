@@ -14,13 +14,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Fetch previously verified production SE from its short-lived artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 9d623b8415175dad7053a889229917b91e93e714
+          git merge-base --is-ancestor 9d623b8415175dad7053a889229917b91e93e714 HEAD
+          diff -u <(printf "%s\n" .github/workflows/rustore-se-5421-capture.yml qa/rustore-se-5421/capture.py) <(git diff --name-only 9d623b8415175dad7053a889229917b91e93e714 HEAD)
           test "$(gh api repos/kirik2606/RAK-HA/actions/runs/51357673695 --jq '.conclusion')" = success
           gh api repos/kirik2606/RAK-HA/actions/artifacts/17673392608/zip > "$RUNNER_TEMP/se-capture-source.zip"
           echo "a2c170405e7a4d6c8abc44dd40c6a5ae43f88f38c8b4531074d399977be5d20b  $RUNNER_TEMP/se-capture-source.zip" | sha256sum --check
@@ -29,7 +30,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          python3 -c 'from PIL import Image'
+          python3 -m py_compile qa/rustore-se-5421/capture.py
       - name: Offline real emulator capture; no vehicle accounts or actions
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
