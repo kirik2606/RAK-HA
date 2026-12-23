@@ -296,27 +296,26 @@ final class TecelClient {
  }
  boolean splitTelemetryAllowed(String device,long elapsed){return watchRequest<0&&!cacheReads.inWindow(device,elapsed);}
  final TecelCacheReads cacheReads=new TecelCacheReads();
- boolean commandRefreshBusy;long commandRefreshAt;String cacheDevice="";
  // The optional read addresses one device, never re-subscribes or wakes the car.
  // Its completion (whatever its payload) is not evidence; real fields arrive separately.
  void refreshAfterCommand(String device){refreshSnapshot(device);}
  boolean refreshSnapshot(String device){
   long now=SystemClock.elapsedRealtime();
-  if(commandRefreshBusy||commandRefreshAt>0&&now-commandRefreshAt<TecelCacheReads.WINDOW_MS)return cacheDevice.equals(device);
+  if(cacheReads.inWindow(device,now))return cacheReads.joinable(device,now);
   if(!startupRefreshEligible(device))return false;
   long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
-  commandRefreshBusy=true;commandRefreshAt=now;cacheDevice=device;cacheReads.request(device,now,System.currentTimeMillis());
+  cacheReads.request(device,now,System.currentTimeMillis());
   listener.cacheRequested(device);
   try{
    JsonObject payload=new JsonObject();payload.addProperty("device_id",id);
    // Use SignalR's no-result overload: this method's ACK body is not a state frame.
    HubConnection h=hub;
    h.invoke("RequestCachedState",payload).subscribe(
-    ()->ui.post(()->{if(!closed&&commandRefreshAt==now)commandRefreshBusy=false;}),
-    err->ui.post(()->{if(!closed&&commandRefreshAt==now){commandRefreshBusy=false;listener.cacheUnavailable(device);}}));
-   ui.postDelayed(()->{if(!closed&&commandRefreshAt==now&&commandRefreshBusy){commandRefreshBusy=false;listener.cacheUnavailable(device);}},TecelCacheReads.WINDOW_MS);
+    ()->ui.post(()->{if(!closed)cacheReads.complete(device,now,true);}),
+    err->ui.post(()->{if(!closed&&cacheReads.complete(device,now,false))listener.cacheUnavailable(device);}));
+   ui.postDelayed(()->{if(!closed&&cacheReads.complete(device,now,false))listener.cacheUnavailable(device);},TecelCacheReads.WINDOW_MS);
    return true;
-  }catch(RuntimeException failed){commandRefreshBusy=false;return false;}
+  }catch(RuntimeException failed){cacheReads.complete(device,now,false);return false;}
  }
  boolean startupRefreshEligible(String device){
   HubConnection connection=hub;long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
