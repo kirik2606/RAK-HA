@@ -1,0 +1,117 @@
+name: Complete Fold API 35 verification with reliable evidence transfer for RAK HA 5.4.19 (read-only)
+on:
+  push:
+    branches: ['verification/fold35-transport-5.4.19']
+permissions:
+  contents: read
+  actions: read
+env:
+  SOURCE_SHA: '1681de6bf06dbfdd37178a8b5992b4c61e57bb6a'
+  ORIGINAL_RUN: '51279179966'
+  ORIGINAL_FAILED_JOB: '158403715981'
+  DEBUG_ARTIFACT: '17639668862'
+  DEBUG_DIGEST: 'sha256:c07dcf8e81e3204579129c9c85a23608e03f7bdcbcc4de903535dda35e89416e'
+jobs:
+  native-fold:
+    if: github.repository == 'kirik2606/RAK-HA' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '1681de6bf06dbfdd37178a8b5992b4c61e57bb6a'
+          persist-credentials: false
+      - name: Verify the original source, failed lane and identical input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/verified-tecel-cache-v5419" --jq .object.sha)" = "$SOURCE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" | jq -e --arg p "$SOURCE_SHA" '[.parents[].sha]==[$p] and [.files[]|{filename,status}]==[{filename:".github/workflows/verify-fold35-transport-v5419.yml",status:"added"}]' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$ORIGINAL_FAILED_JOB" | jq -e --arg p "$SOURCE_SHA" --argjson r "$ORIGINAL_RUN" '.name=="native-fold (35)" and .run_id==$r and .run_attempt==1 and .head_sha==$p and .conclusion=="failure"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$DEBUG_ARTIFACT" | jq -e --arg p "$SOURCE_SHA" --arg d "$DEBUG_DIGEST" --argjson r "$ORIGINAL_RUN" '.name==("rak-debug-fixture-"+($r|tostring)) and .digest==$d and .expired==false and .workflow_run.id==$r and .workflow_run.head_sha==$p and .workflow_run.head_branch=="release/verified-tecel-cache-v5419"' >/dev/null
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: '17639668862'
+          github-token: ${{ github.token }}
+          run-id: '51279179966'
+          merge-multiple: true
+          path: ${{ runner.temp }}/rak-build/debug
+      - name: Verify the exact same-run debug APKs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          cd "$RUNNER_TEMP/rak-build/debug"
+          sha256sum --check SHA256SUMS
+          test "$(cat source-sha)" = "$SOURCE_SHA"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare pinned SDK tools and system image
+        run: bash tests/prepare_android_emulator.sh "${{ matrix.api }}" "${{ matrix.api == 29 && 'default' || 'google_apis' }}"
+      - name: Prepare read-only ADB recovery on the disposable emulator
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rak-fold-adb"
+          cat >"$RUNNER_TEMP/rak-fold-adb/adb" <<'FOLD_ADB'
+          #!/usr/bin/env bash
+          # Disposable emulator only. Never replay a command, input gesture or instrumentation.
+          set -u
+          real="${ANDROID_HOME:?}/platform-tools/adb"
+          healthy(){ [[ "$(timeout 5 "$real" get-state 2>/dev/null | tr -d '\r')" == device ]]; }
+          online(){
+            healthy && return 0
+            echo 'Fold evidence: waiting for the same emulator transport' >&2
+            timeout 8 "$real" reconnect offline >&2 || :
+            timeout 35 "$real" wait-for-device >/dev/null 2>&1 || return 1
+            healthy
+          }
+          online || { echo 'Fold evidence: device did not return; test not certified' >&2; exit 1; }
+          case "$*" in
+            'exec-out run-as ru.rak.ha cat files/'*| 'shell am get-config'|'logcat -d -s RakFoldLayout:I'|'shell run-as ru.rak.ha test -s files/'*) ;;
+            *) exec "$real" "$@" ;;
+          esac
+          out="$(mktemp)";err="$(mktemp)"
+          trap 'rm -f "$out" "$err"' EXIT
+          for n in 1 2 3; do
+            "$real" "$@" >"$out" 2>"$err"; code=$?
+            if [[ "$code" == 0 ]] && ! grep -axEq '(adb: |error: )?device offline\r?' "$out"; then cat "$out";cat "$err" >&2;exit 0;fi
+            if ! grep -Eiq 'device offline|transport.*(closed|reset)|no devices/emulators found' "$err" && healthy; then cat "$err" >&2;exit "${code:-1}";fi
+            echo "Fold evidence: read interrupted (pass $n), not replaying instrumentation" >&2
+            timeout 8 "$real" reconnect offline >&2 || :
+            online || exit 1
+          done
+          cat "$err" >&2;exit 1
+          FOLD_ADB
+          chmod 755 "$RUNNER_TEMP/rak-fold-adb/adb"
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 29 && 'default' || 'google_apis' }}
+          arch: x86_64
+          disable-animations: true
+          cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+          heap-size: 512M
+          disk-size: 8G
+          profile: pixel_2
+          emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            bash tests/check_emulator_ready.sh "${{ matrix.api }}"
+            PATH="$RUNNER_TEMP/rak-fold-adb:$PATH" RAK_AUDIT_DEBUG_DIR="$RUNNER_TEMP/rak-build/debug" RAK_SKIP_EXISTING_OFFLINE_SMOKE=1 bash -x tests/test_fold_layout_ci.sh after "${{ matrix.api }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: synthetic-fold-recheck-35-${{ github.run_id }}-${{ env.SOURCE_SHA }}-attempt-1
+          path: ${{ runner.temp }}/fold-evidence/
+          if-no-files-found: warn
+          retention-days: 5
