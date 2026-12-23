@@ -1,0 +1,81 @@
+name: Store No SMS – build and verify (no publishing or distribution credentials)
+on:
+  push:
+    branches: ['feature/store-nosms-5421']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: store-nosms-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/feature/store-nosms-5421'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with: {gradle-version: '9.3.1', cache-disabled: true}
+      - name: Validate base and full-source regression
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor a043c5a127118018107678b70df3351b969f4ba4 HEAD
+          test "$(git rev-parse v5.4.21^{commit})" = a043c5a127118018107678b70df3351b969f4ba4
+          python3 tests/check_repository.py
+      - name: Use runner-provisioned Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
+      - name: Build full and No SMS variants without production provider credentials or signing
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rak-store-evidence"
+          gradle --console plain :app:assembleRelease :app:lintRelease
+          cp app/build/outputs/apk/release/*unsigned.apk "$RUNNER_TEMP/rak-store-evidence/full.apk"
+          gradle --console plain -PrakStoreEdition=true :app:assembleNoSmsRelease :app:bundleNoSmsRelease :app:lintNoSmsRelease :app:assembleNoSmsDebug :app:assembleNoSmsDebugAndroidTest
+          cp app/build/outputs/apk/noSms/release/*unsigned.apk "$RUNNER_TEMP/rak-store-evidence/nosms.apk"
+          cp app/build/outputs/bundle/noSmsRelease/*.aab "$RUNNER_TEMP/rak-store-evidence/nosms.aab"
+      - name: Build disposable code-160 predecessor from exact source for upgrade testing only
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/rak-store-predecessor" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/rak-store-predecessor"
+          test "$(grep -o 'versionCode 161' app/build.gradle | wc -l)" = 1
+          sed -i 's/versionCode 161/versionCode 160/' app/build.gradle
+          gradle --console plain -PrakStoreEdition=true :app:assembleNoSmsDebug
+          cp app/build/outputs/apk/noSms/debug/*.apk "$RUNNER_TEMP/rak-store-predecessor-debug.apk"
+      - name: Inspect exact release APK and AAB
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rak-store-evidence"
+          curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$RUNNER_TEMP/bundletool.jar"
+          printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$RUNNER_TEMP/bundletool.jar" | sha256sum -c
+          python3 "$GITHUB_WORKSPACE/tests/store/verify_artifacts.py" --unsigned --apk nosms.apk --aab nosms.aab --full-apk full.apk --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" --bundletool "$RUNNER_TEMP/bundletool.jar" | tee artifacts.txt
+      - name: Enable KVM for disposable emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install alongside public full APK, verify No SMS UI without real accounts
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -noaudio -gpu swiftshader_indirect -no-boot-anim
+          script: bash tests/store/device_smoke.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unsigned-store-verification-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/rak-store-evidence/nosms.apk
+            ${{ runner.temp }}/rak-store-evidence/nosms.aab
+            ${{ runner.temp }}/rak-store-evidence/artifacts.txt
+            ${{ runner.temp }}/rak-store-evidence/device.txt
+          retention-days: 7
+          if-no-files-found: error

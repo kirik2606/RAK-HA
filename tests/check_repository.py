@@ -664,7 +664,7 @@ assert not (app / "src/release/assets/rak_provider_config.json").exists(), "Do n
 assert 'secrets.STARLINE_APP_SECRET' not in workflow and 'secrets.STARLINE_APP_ID' not in workflow and 'generate_provider_config.py' in workflow
 
 # Both source pickers must use the same validated catalog, and the real UI probe must exercise all new providers.
-assert 'OnlineSettings.validSource(newSource)' in vehicles and 'SETUP_SOURCES={"ha","tecel","pandora","starline","zont","sms"}' in vehicles
+assert 'OnlineSettings.validSource(newSource)' in vehicles and 'SETUP_SOURCES=VariantFeatures.SMS?new String[]{"ha","tecel","pandora","starline","zont","sms"}:new String[]{"ha","tecel","pandora","starline","zont"}' in vehicles
 assert 'SETUP_LABELS' in vehicles and 'Только SMS' in vehicles
 assert 'ed.putString("direct_provider",newSource)' in vehicles
 online_ui = (java/'OnlineSettings.java').read_text()

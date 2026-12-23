@@ -1,10 +1,27 @@
 plugins { id 'com.android.application' }
+// Store builds opt into an isolated product variant. The existing release pipeline
+// keeps its original task names, output paths, package and signing inputs.
+def storeEdition = providers.gradleProperty('rakStoreEdition').orElse('false').get().toBoolean()
 def upgradeTest = project.hasProperty('rakUpgradeTest')
 android {
  testBuildType upgradeTest ? 'release' : 'debug'
  namespace 'ru.rak.ha'
  compileSdk 37
  defaultConfig { applicationId 'ru.rak.ha'; minSdk 29; targetSdk 37; versionCode 161; versionName '5.4.21'; testInstrumentationRunner (upgradeTest ? 'ru.rak.ha.RakUpgradeProbe' : 'ru.rak.ha.RakApiProbe') }
+ if (storeEdition) {
+  flavorDimensions += 'distribution'
+  productFlavors {
+   noSms { dimension 'distribution'; applicationIdSuffix '.nosms'; testInstrumentationRunner 'ru.rak.ha.StoreIsolationProbe' }
+  }
+  sourceSets {
+   main.java.exclude 'ru/rak/ha/Sms*.java', 'ru/rak/ha/AppUpdates.java', 'ru/rak/ha/UpdatePolicy.java'
+   // Store test sources do not inherit instrumentation written for full-only capabilities.
+   androidTest.java.setSrcDirs([])
+  }
+ } else {
+  sourceSets.main.java.srcDir 'src/full/java'
+  sourceSets.main.res.srcDir 'src/full/res'
+ }
  buildTypes { release { minifyEnabled false } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
