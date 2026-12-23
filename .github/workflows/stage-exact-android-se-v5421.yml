@@ -1,0 +1,369 @@
+# OFFLINE TEMPLATE ONLY. NOT AN APPROVAL OR AN ACTIVE WORKFLOW.
+# Pin values from an independently checked final green source run.
+# Replace __...__ placeholders, review this exact diff and obtain any required
+# repository/environment approval before even creating the designated ref.
+# Do not use the already-published full release tag, candidate or signing jobs.
+name: Stage exact production-signed RAK HA SE (short-lived Actions artifact, no store publication)
+on:
+  push:
+    branches: ['staging/RAK-HA-SE-5.4.21-exact-signed-r2']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rak-ha-se-5.4.21-exact-private-staging
+  cancel-in-progress: false
+env:
+  BASELINE_FULL_SHA: 'a043c5a127118018107678b70df3351b969f4ba4'
+  SOURCE_SHA: 'da9a8a3e7631ee4f8760f29c013eb73ae8ce9386'
+  SOURCE_TREE: 'f8b501cd5545ab21163c1482fecab96c6a6dbdc2'
+  SOURCE_PARENT: '1a1d1e3f4ba7977814c2d455aa6500f8cd203b27'
+  SOURCE_BRANCH: 'feature/store-nosms-5421'
+  SOURCE_RUN: '51352606941'
+  SOURCE_ATTEMPT: '1'
+  SOURCE_WORKFLOW_ID: '465495789'
+  SOURCE_WORKFLOW_PATH: '.github/workflows/no-sms-verify.yml'
+  SOURCE_SUITE: '138750688397'
+  SOURCE_JOB: '158651848818'
+  SOURCE_JOBS_DIGEST: 'b91eeb7c27cf6e3c177beb93f64ea5fbf232c71611bc127e53188f65a53be546'
+  SOURCE_DIFF_DIGEST: 'c7e403b57104d07a50816317e87cc14faf310a6fcf32b03dbac95f3e58607df6'
+  STAGING_BRANCH: 'staging/RAK-HA-SE-5.4.21-exact-signed-r2'
+  STAGING_WORKFLOW: '.github/workflows/stage-exact-android-se-v5421.yml'
+  EXPECTED_SIGNER: '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef'
+  BUNDLETOOL_SHA: 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29'
+  FULL_APK_SHA: '47d1a3e1e32f427bd3f31418a4f69ab15ab869e5b752d4603c3f1bf712ab6fdb'
+jobs:
+  exact-stage:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/staging/RAK-HA-SE-5.4.21-exact-signed-r2' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # If production signing is restricted to a protected environment, that
+    # SAME environment and its native approval rules MUST apply here. Do not
+    # substitute another environment or copy its secrets; stop until the owner
+    # approves eligibility. The current reviewed full staging uses no explicit
+    # environment in its YAML; actual repository policy remains authoritative.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm exact reviewed ancestry, workflow-only staging ref and full source test evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_SHA"
+          test "$(git rev-parse "$SOURCE_SHA^")" = "$SOURCE_PARENT"
+          test "$(git rev-parse "$SOURCE_SHA^{tree}")" = "$SOURCE_TREE"
+          test "$(git rev-parse v5.4.21^{commit})" = "$BASELINE_FULL_SHA"
+          git merge-base --is-ancestor "$BASELINE_FULL_SHA" "$SOURCE_SHA"
+          test "$(git diff --name-status --no-renames "$BASELINE_FULL_SHA" "$SOURCE_SHA" | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = "$SOURCE_DIFF_DIGEST"
+          diff -u <(printf 'A\t%s\n' "$STAGING_WORKFLOW") <(git diff --name-status --no-renames "$SOURCE_SHA" "$GITHUB_SHA")
+          # This script is trusted, reviewed staging-workflow code, not code
+          # from the candidate workflow/artifact. Reused before signing.
+          cat > "$RUNNER_TEMP/verify-exact-se-stage.py" <<'PY'
+          import hashlib, json, os, re, subprocess
+          E = os.environ
+          def require(value, message):
+              if not value:
+                  raise SystemExit(message)
+          def api(path):
+              return json.loads(subprocess.check_output(
+                  ['gh','api','repos/kirik2606/RAK-HA'+('/'+path if path else '')], text=True))
+          def digest(doc):
+              return hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(',',':'), ensure_ascii=True).encode()).hexdigest()
+          for k in ('SOURCE_SHA','SOURCE_TREE','SOURCE_PARENT'):
+              require(re.fullmatch(r'[0-9a-f]{40}', E[k]), f'unpopulated {k}')
+          for k in ('SOURCE_DIFF_DIGEST','SOURCE_JOBS_DIGEST'):
+              require(re.fullmatch(r'[0-9a-f]{64}', E[k]), f'unpopulated {k}')
+          for k in ('SOURCE_RUN','SOURCE_ATTEMPT','SOURCE_WORKFLOW_ID','SOURCE_SUITE','SOURCE_JOB'):
+              require(re.fullmatch(r'[1-9][0-9]*', E[k]), f'unpopulated {k}')
+          repository = api('')
+          require(repository['full_name']=='kirik2606/RAK-HA', 'repository mismatch')
+          for ref, sha in ((E['SOURCE_BRANCH'],E['SOURCE_SHA']),(E['STAGING_BRANCH'],E['GITHUB_SHA'])):
+              require(api('git/ref/heads/'+ref)['object']['sha']==sha, 'moved branch')
+          commit = api('git/commits/'+E['SOURCE_SHA'])
+          require(commit['tree']['sha']==E['SOURCE_TREE'] and
+                  [p['sha'] for p in commit['parents']]==[E['SOURCE_PARENT']], 'source lineage mismatch')
+          staging = api('git/commits/'+E['GITHUB_SHA'])
+          require([p['sha'] for p in staging['parents']]==[E['SOURCE_SHA']], 'staging is not direct child')
+          diff = api('compare/'+E['SOURCE_SHA']+'...'+E['GITHUB_SHA'])
+          require(diff['ahead_by']==1 and diff['behind_by']==0 and
+                  [(f['filename'],f['status']) for f in diff['files']]==[(E['STAGING_WORKFLOW'],'added')],
+                  'staging diff exceeds workflow-only scope')
+          r = 'actions/runs/'+E['SOURCE_RUN']
+          summary = api(r)
+          attempt = api(r+'/attempts/'+E['SOURCE_ATTEMPT'])
+          for row in (summary,attempt):
+              require(row['status']=='completed' and row['conclusion']=='success'
+                      and row['id']==int(E['SOURCE_RUN']) and row['run_attempt']==int(E['SOURCE_ATTEMPT'])
+                      and row['workflow_id']==int(E['SOURCE_WORKFLOW_ID']) and row['check_suite_id']==int(E['SOURCE_SUITE'])
+                      and row['head_sha']==E['SOURCE_SHA'] and row['head_branch']==E['SOURCE_BRANCH']
+                      and row['path']==E['SOURCE_WORKFLOW_PATH'] and row['event']=='push'
+                      and row['actor']['login']=='kirik2606' and row['triggering_actor']['login']=='kirik2606'
+                      and row['head_repository']['full_name']=='kirik2606/RAK-HA', 'wrong source CI identity')
+          expected_steps = {
+              'Validate base and full-source regression',
+              'Use runner-provisioned Android SDK',
+              'Build full and RAK HA SE variants without production provider credentials or signing',
+              'Build disposable code-160 predecessor from exact source for upgrade testing only',
+              'Inspect exact release APK and AAB',
+              'Install alongside public full APK, verify RAK HA SE UI without real accounts',
+          }
+          # The reviewed source workflow presently has exactly one verify job.
+          # If the final green workflow expands, explicitly review and revise
+          # the expected list/steps instead of accepting any successful job.
+          keys = ('id','name','head_sha','run_id','run_attempt','status','conclusion','steps')
+          projections=[]
+          for endpoint in (r+'/jobs?per_page=100', r+'/attempts/'+E['SOURCE_ATTEMPT']+'/jobs?per_page=100'):
+              data=api(endpoint)
+              require(data['total_count']==1 and len(data['jobs'])==1,'CI job set changed')
+              job=data['jobs'][0]
+              require(job['id']==int(E['SOURCE_JOB']) and job['name']=='verify'
+                      and job['head_sha']==E['SOURCE_SHA'] and job['run_id']==int(E['SOURCE_RUN'])
+                      and job['run_attempt']==int(E['SOURCE_ATTEMPT']) and job['conclusion']=='success'
+                      and job['status']=='completed','required job failed/changed')
+              good = {s['name'] for s in job['steps'] if s['status']=='completed' and s['conclusion']=='success'}
+              require(expected_steps<=good,'required source step not successful')
+              projections.append(digest({k:job[k] for k in keys}))
+          require(all(x==E['SOURCE_JOBS_DIGEST'] for x in projections),'independently reviewed CI evidence changed')
+          release=api('releases/latest')
+          require(release['tag_name']=='v5.4.21' and not release['draft'] and not release['prerelease']
+                  and release['target_commitish']==E['BASELINE_FULL_SHA']
+                  and api('git/ref/tags/v5.4.21')['object']['sha']==E['BASELINE_FULL_SHA']
+                  and any(x['name']=='RAK-HA-v5.4.21.apk' and x['state']=='uploaded'
+                          and x['digest']=='sha256:'+E['FULL_APK_SHA'] for x in release['assets']),
+                  'Full stable release changed')
+          print('exact-source-evidence-sha256='+projections[0])
+          PY
+          python3 "$RUNNER_TEMP/verify-exact-se-stage.py"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          path: product
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - name: Prepare reviewed SDK and verifier inputs
+        run: |
+          set -euo pipefail
+          test "$(git -C product rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C product rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git -C product status --porcelain --untracked-files=all)"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
+          curl --retry 3 --fail --location --silent --show-error https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$RUNNER_TEMP/bundletool.jar"
+          printf '%s  %s\n' "$BUNDLETOOL_SHA" "$RUNNER_TEMP/bundletool.jar" | sha256sum --check
+          curl --retry 3 --fail --location --silent --show-error https://github.com/kirik2606/RAK-HA/releases/download/v5.4.21/RAK-HA-v5.4.21.apk -o "$RUNNER_TEMP/full-public.apk"
+          printf '%s  %s\n' "$FULL_APK_SHA" "$RUNNER_TEMP/full-public.apk" | sha256sum --check
+      - name: Generate the distribution configuration (never use the fixture APK)
+        working-directory: product
+        env:
+          ZONT_CLIENT_EMAIL: ${{ secrets.ZONT_CLIENT_EMAIL }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          # The preexisting reviewed generator handles this provider setting.
+          # Never display, cat, upload separately or log the generated resource.
+          python3 tests/generate_provider_config.py app/src/release/assets/rak_provider_config.json
+      - name: Build unsigned exact store distribution
+        working-directory: product
+        run: |
+          set -euo pipefail
+          trap 'rm -f app/src/release/assets/rak_provider_config.json' EXIT
+          gradle --no-daemon --console plain -PrakStoreEdition=true :app:assembleNoSmsRelease :app:bundleNoSmsRelease
+          gradle --stop
+          mkdir -p "$RUNNER_TEMP/se-unsigned" "$RUNNER_TEMP/se-final"
+          cp app/build/outputs/apk/noSms/release/*unsigned.apk "$RUNNER_TEMP/se-unsigned/RAK-HA-SE-5.4.21-unsigned.apk"
+          cp app/build/outputs/bundle/noSmsRelease/*.aab "$RUNNER_TEMP/se-unsigned/RAK-HA-SE-5.4.21-unsigned.aab"
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md "$RUNNER_TEMP/se-final/RAK-HA-SE-5.4.21-licenses.md"
+          cp app/build/reports/rak/sbom.json "$RUNNER_TEMP/se-final/RAK-HA-SE-5.4.21-sbom.json"
+          python3 - <<'PYVERIFY'
+          import os,pathlib,zipfile
+          t=pathlib.Path(os.environ['RUNNER_TEMP'])/'se-unsigned'
+          reference=pathlib.Path('app/src/release/assets/rak_provider_config.json').read_bytes()
+          for ext,member in [('apk','assets/rak_provider_config.json'),('aab','base/assets/rak_provider_config.json')]:
+              with zipfile.ZipFile(t/('RAK-HA-SE-5.4.21-unsigned.'+ext)) as archive:
+                  if not reference or archive.read(member)!=reference:
+                      raise SystemExit('Distribution provider configuration missing or different')
+          PYVERIFY
+          # The generator's output travels only inside final release payloads.
+          (cd "$RUNNER_TEMP/se-unsigned"; sha256sum *.apk *.aab > INPUT-SHA256SUMS)
+      - name: Inspect exact unsigned APK and AAB before key exposure
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          python3 product/tests/store/verify_artifacts.py --unsigned \
+            --apk "$RUNNER_TEMP/se-unsigned/RAK-HA-SE-5.4.21-unsigned.apk" \
+            --aab "$RUNNER_TEMP/se-unsigned/RAK-HA-SE-5.4.21-unsigned.aab" \
+            --full-apk "$RUNNER_TEMP/full-public.apk" --bundletool "$RUNNER_TEMP/bundletool.jar" \
+            --aapt "$sdk/aapt" --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          (cd "$RUNNER_TEMP/se-unsigned"; sha256sum --check INPUT-SHA256SUMS)
+      - name: Recheck mutable evidence immediately before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/verify-exact-se-stage.py"
+          test "$(git -C product rev-parse HEAD)" = "$SOURCE_SHA"
+          (cd "$RUNNER_TEMP/se-unsigned"; sha256sum --check INPUT-SHA256SUMS)
+      - name: Sign inspected store APK and AAB on trusted runner only
+        env:
+          SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          # No product/third-party scripts, build, network fetching or artifact
+          # action runs while the existing release signing material is exposed.
+          ks="$(mktemp "$RUNNER_TEMP/se-stage.XXXXXXXX.p12")"
+          aligned="$RUNNER_TEMP/se-aligned.apk"
+          trap 'rm -f "$ks" "$aligned"; unset SIGNING_PW SIGNING_SECRET' EXIT
+          test -n "$SIGNING_SECRET" && [[ "$SIGNING_SECRET" == *:* ]]
+          export SIGNING_PW="${SIGNING_SECRET%%:*}"
+          printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
+          unset SIGNING_SECRET
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          in="$RUNNER_TEMP/se-unsigned"
+          out="$RUNNER_TEMP/se-final"
+          "$sdk/zipalign" -f -p 4 "$in/RAK-HA-SE-5.4.21-unsigned.apk" "$aligned"
+          "$sdk/apksigner" sign --v4-signing-enabled false --ks "$ks" --ks-type PKCS12 \
+            --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW \
+            --out "$out/RAK-HA-SE-5.4.21.apk" "$aligned"
+          "$JAVA_HOME/bin/jarsigner" -keystore "$ks" -storetype PKCS12 \
+            -storepass:env SIGNING_PW -keypass:env SIGNING_PW \
+            -signedjar "$out/RAK-HA-SE-5.4.21.aab" "$in/RAK-HA-SE-5.4.21-unsigned.aab" prizrak
+          unset SIGNING_PW
+          rm -f "$ks" "$aligned"
+      - name: Independently verify signed bytes and unchanged standard release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/verify-exact-se-stage.py"
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          out="$RUNNER_TEMP/se-final"
+          python3 product/tests/store/verify_artifacts.py \
+            --apk "$out/RAK-HA-SE-5.4.21.apk" \
+            --aab "$out/RAK-HA-SE-5.4.21.aab" --certificate-sha256 "$EXPECTED_SIGNER" \
+            --full-apk "$RUNNER_TEMP/full-public.apk" --bundletool "$RUNNER_TEMP/bundletool.jar" \
+            --aapt "$sdk/aapt" --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" \
+            --apksigner "$sdk/apksigner" --jarsigner "$JAVA_HOME/bin/jarsigner" --keytool "$JAVA_HOME/bin/keytool" \
+            | tee "$out/verification.txt"
+          # Confirm that final signed archives contain the same DEX, resources
+          # and distribution provider configuration as their inspected unsigned
+          # inputs. Android/JAR signing adds or replaces signing metadata only.
+          python3 - <<'PY'
+          import hashlib, os, pathlib, zipfile
+          t = pathlib.Path(os.environ['RUNNER_TEMP'])
+          for ext in ('apk','aab'):
+              def payload(path):
+                  with zipfile.ZipFile(path) as z:
+                      if z.testzip() is not None:
+                          raise SystemExit('CRC check failed')
+                      # Do not log or export raw provider configuration.
+                      return {i.filename:hashlib.sha256(z.read(i)).digest() for i in z.infolist()
+                              if not i.is_dir() and not (i.filename.upper().startswith('META-INF/')
+                                    and (i.filename.upper()=='META-INF/MANIFEST.MF' or
+                                         i.filename.upper().endswith(('.SF','.RSA','.DSA','.EC'))))}
+              before=t/'se-unsigned'/('RAK-HA-SE-5.4.21-unsigned.'+ext)
+              after=t/'se-final'/('RAK-HA-SE-5.4.21.'+ext)
+              if payload(before)!=payload(after):
+                  raise SystemExit('signed archive payload differs')
+          PY
+          (cd "$out"; printf '%s\n' "source=$SOURCE_SHA" "tree=$SOURCE_TREE" "ci=$SOURCE_RUN/$SOURCE_ATTEMPT" \
+               "evidence=$SOURCE_JOBS_DIGEST" "signer=$EXPECTED_SIGNER" > provenance.txt
+           sha256sum RAK-HA-SE-5.4.21.apk RAK-HA-SE-5.4.21.aab RAK-HA-SE-5.4.21-licenses.md RAK-HA-SE-5.4.21-sbom.json verification.txt provenance.txt > SHA256SUMS
+           sha256sum --check SHA256SUMS)
+      - name: Prepare disposable signed-package UI probe (after signer cleanup)
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          cat > "$RUNNER_TEMP/rak-se-signed-install.py" <<'PYTHON'
+          import hashlib,os,pathlib,re,subprocess,time,xml.etree.ElementTree as ET
+          t=pathlib.Path(os.environ['RUNNER_TEMP'])
+          apk=t/'se-final/RAK-HA-SE-5.4.21.apk'
+          pkg='ru.rak.ha.se'
+          def run(*cmd): return subprocess.check_output(list(map(str,cmd)),text=True,stderr=subprocess.STDOUT).strip()
+          def adb(*cmd): return run('adb',*cmd)
+          def req(ok,msg):
+              if not ok: raise SystemExit(msg)
+          def open_se(): adb('shell','am','start','-W','-n',pkg+'/ru.rak.ha.MainActivity')
+          def read_ui():
+              adb('shell','uiautomator','dump','/data/local/tmp/rak-se-ui.xml')
+              return ET.fromstring(adb('exec-out','cat','/data/local/tmp/rak-se-ui.xml'))
+          def visible_label(layout,label):
+              return next((n for n in layout.iter('node') if n.get('package')==pkg and n.get('text')==label),None)
+          def wait_ui(consent):
+              for _ in range(10):
+                  ui=read_ui(); have=visible_label(ui,'Принимаю условия')
+                  own=[n for n in ui.iter('node') if n.get('package')==pkg and n.get('text')]
+                  if own and ((have is not None)==consent) and (consent or len(own)>=3):
+                      return have
+                  time.sleep(1)
+              raise SystemExit('actual UI/consent state did not match')
+          def package_identity():
+              dump=adb('shell','dumpsys','package',pkg)
+              uid=re.search(r'^\s*(?:userId|appId)=(\d+)',dump,re.M); first=re.search(r'^\s*firstInstallTime=(.+)$',dump,re.M)
+              req(uid and first and re.search(r'versionCode=161\b',dump),'package identity missing');return uid.group(1),first.group(1)
+          req('Success' in adb('install',t/'full-public.apk'),'full install');req('Success' in adb('install',apk),'SE install')
+          for item in ('ru.rak.ha',pkg): req('package:' in adb('shell','pm','path',item),'both packages installed')
+          open_se();button=wait_ui(True);bounds=list(map(int,re.findall(r'\d+',button.get('bounds',''))))
+          req(len(bounds)==4 and button.get('enabled')=='true','synthetic first launch consent control');adb('shell','input','tap',str((bounds[0]+bounds[2])//2),str((bounds[1]+bounds[3])//2));wait_ui(False)
+          before=package_identity();adb('shell','am','force-stop',pkg);req('Success' in adb('install','-r',apk),'same-signer exact binary reinstallation')
+          open_se();wait_ui(False);req(package_identity()==before,'UID and first installation must stay unchanged')
+          req('package:' in adb('shell','pm','path','ru.rak.ha'),'full disappeared')
+          print('PASS: public Full and production SE coexist; same production SE APK reinstalled in place with persisted legal setting; no update to another published SE is claimed.')
+          PYTHON
+      - name: Install exact production SE beside Full and preserve a setting on same-code reinstall
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -noaudio -gpu swiftshader_indirect -no-boot-anim
+          script: python3 "$RUNNER_TEMP/rak-se-signed-install.py" > "$RUNNER_TEMP/se-final/signed-install.txt"
+      - name: Verify the exact files before delivery
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/se-final"
+          grep -q '^PASS: public Full and production SE coexist' signed-install.txt
+          sha256sum signed-install.txt >> SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: stage
+        with:
+          name: RAK-HA-SE-5.4.21-signed-staging-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/se-final/RAK-HA-SE-5.4.21.apk
+            ${{ runner.temp }}/se-final/RAK-HA-SE-5.4.21.aab
+            ${{ runner.temp }}/se-final/RAK-HA-SE-5.4.21-licenses.md
+            ${{ runner.temp }}/se-final/RAK-HA-SE-5.4.21-sbom.json
+            ${{ runner.temp }}/se-final/signed-install.txt
+            ${{ runner.temp }}/se-final/provenance.txt
+            ${{ runner.temp }}/se-final/verification.txt
+            ${{ runner.temp }}/se-final/SHA256SUMS
+          retention-days: 1
+          if-no-files-found: error
+      - name: Record one-day staging artifact (repository visibility)
+        env:
+          ARTIFACT_ID: ${{ steps.stage.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.stage.outputs.artifact-digest }}
+        run: |
+          printf 'Signed SE staging artifact %s, archive SHA-256 %s; no release or tag created.\n' "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove all transient distribution inputs
+        if: always()
+        run: |
+          rm -f product/app/src/release/assets/rak_provider_config.json "$RUNNER_TEMP/se-aligned.apk"
+          rm -rf "$RUNNER_TEMP/se-unsigned" "$RUNNER_TEMP/se-final"
