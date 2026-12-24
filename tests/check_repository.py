@@ -14,6 +14,38 @@ assert (root / "LICENSE").read_text().strip() in notices
 assert (root / "THIRD_PARTY_NOTICES.md").read_text().split("MIT License", 1)[1].strip() in notices
 gradle = (app / "build.gradle").read_text()
 version = re.search(r"versionName '([^']+)'", gradle).group(1)
+actual_version = version
+updater_only = actual_version == "5.4.26"
+if updater_only:
+    # Validate the new scoped candidate independently. All existing provider
+    # source/registry contracts below remain those of the unchanged 5.4.25
+    # baseline; its historical workflow is inspected, NOT rerun or claimed
+    # as newly executed release evidence.
+    import json
+    releases = json.loads((root / "COMPATIBILITY.json").read_text())["releases"]
+    prior, patch = releases["5.4.25"], releases[actual_version]
+    assert int(re.search(r"versionCode (\d+)", gradle).group(1)) == patch["version_code"] == 166
+    assert patch["previous_apk"] == "5.4.25" and patch["previous_apk_revision"] == "645c347b2cc1d00ff6a2133b9dc662422b43dcfc"
+    assert all(patch[k] == prior[k] for k in ("integration", "rak_car", "android_api", "stable_integration", "release_verification"))
+    assert patch["focused_verification"]["scope"] == "full-updater-lifecycle-only"
+    assert patch["focused_verification"]["signed_upgrade_runs_per_variant"] == 1
+    assert patch["focused_verification"]["full_previous_apk"] == "5.4.25"
+    assert patch["focused_verification"]["se_previous_apk"] == "5.4.22"
+    full_scope = (root / ".github/workflows/updater-lifecycle-verify-v5426.yml").read_text()
+    store_scope = (root / ".github/workflows/store-updater-lifecycle-verify-v5426.yml").read_text()
+    for scoped, job in ((full_scope, "full"), (store_scope, "store")):
+        assert re.findall(r"(?m)^  ([a-z][a-z-]+):$", scoped.split("jobs:\n", 1)[1]) == [job]
+        assert "branches: ['release/updater-lifecycle-v5426']" in scoped
+        assert "git diff --exit-code HEAD^ HEAD -- app/src/main app/src/noSms app/src/androidTestNoSms" in scoped
+        assert "gh release create" not in scoped and "contents: write" not in scoped
+        assert "matrix:" not in scoped and "android-emulator-runner" not in scoped
+    assert "tests/agent_qa/verify_updater.py" in full_scope
+    assert "rak-release-unsigned-" in full_scope and "versionCode='166' versionName='5.4.26'" in full_scope
+    assert "RAK-HA-SE-5.4.26-unsigned-check-" in store_scope and "--version-code 166" in store_scope
+    assert "assembleRelease " not in store_scope
+    assert 'if("5.4.26".equals(candidateVersion()))updaterLifecycle(c)' in (app / "src/androidTest/java/ru/rak/ha/RakUpgradeProbe.java").read_text()
+    version = "5.4.25"
+
 legacy_workflow = (root / ".github/workflows/build.yml").read_text()
 is_telemetry_review = version == "5.4.5-rc.1"
 review_workflow = (root / ".github/workflows/telemetry-review.yml").read_text() if is_telemetry_review else ""
@@ -233,6 +265,12 @@ assert "verified(" not in updates[updates.index(" static void launchInstaller(")
 assert "verified(" not in updates[updates.index(" static void show("):]
 assert "getPackageArchiveInfo" not in updates[updates.index(" static void show("):]
 assert "getWorkInfoById" in updates and "query.cancel(false)" in updates
+if updater_only:
+    assert 'getBoolean("auto_open_installer",false)' in updates and "a.hasWindowFocus()" in updates
+    assert "settle(a,id," in updates and "settle(getApplicationContext(),getId().toString()" in updates
+    assert "onViewAttachedToWindow(View v){update.start();}" in updates
+    assert "notifyProgress(c,id,phase,bytes,total)" in updates and "clearProgress(c,id)" in updates
+
 # Explicit single-contact selection; display name is not an identity or permission.
 sender_name = (java / "SmsSenderName.java").read_text()
 assert 'DEFAULT="Сигнализация"' in sender_name and 'SmsAddress.normalize(x).equals(SmsAddress.normalize(y))' in sender_name
@@ -291,8 +329,11 @@ assert 'progress("Скачивание "+v+"…",0,declared,0)' in updates
 assert 'last==0||now-last>=80||n==declared' in updates
 assert 'progress("Проверка цифровой подписи…",n,declared,rate)' in updates
 assert 'progress("APK скачан и проверен",n,declared,rate)' in updates
-assert 'SystemClock.elapsedRealtime()-readyDisplayAt>=900' in updates
-assert 'SystemClock.elapsedRealtime()-dailyReadyAt<900' in updates
+if updater_only:
+    assert 'readyDisplayAt' not in updates and 'dailyReadyAt' not in updates
+else:
+    assert 'SystemClock.elapsedRealtime()-readyDisplayAt>=900' in updates
+    assert 'SystemClock.elapsedRealtime()-dailyReadyAt<900' in updates
 assert "handler.postDelayed(this,100)" in updates
 # Startup retains the branded first cycle, uses real initial resolution and local geometry.
 startup = (java / "StartupCover.java").read_text()
@@ -440,7 +481,7 @@ compatibility = json.loads((root / "COMPATIBILITY.json").read_text())
 assert compatibility["schema_version"] == 1
 is_candidate = "-rc." in version
 current = compatibility["releases"][version]
-assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
+assert current["version_code"] == (165 if updater_only else int(re.search(r"versionCode (\d+)", gradle).group(1)))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
     assert current["stable_integration"]["version"] == ("2.0.17" if is_tecel_idle_wake_stable else "2.0.16" if is_autostart_availability_stable else "2.0.15" if is_audit_fixes_stable else "2.0.14" if is_field_consistency_stable else "2.0.13" if is_tecel_timer_stable else "2.0.12" if is_manual_tecel_stable else "2.0.11" if is_retained_tecel_stable else "2.0.10" if is_ui_ux_stable or is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")

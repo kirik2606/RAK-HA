@@ -155,6 +155,71 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(apk.isFile()&&(AppUpdates.signed(AppUpdates.archiveInfo(c,apk))!=disposableSigner()),"new archive parser enforces production signer");
         require(!AppUpdates.verified(c,apk,candidateVersion()),"same version rejected");
         apk.delete();new File(c.getExternalFilesDir(null),"rak-candidate.apk").delete();
+        if("5.4.26".equals(candidateVersion()))updaterLifecycle(c);
+    }
+    /** The same signed-upgrade emulator: real system shade/focus + real UI/prefs;
+        WorkManager job is deliberately delayed, completion is synthetic, no APK launch. */
+    private void updaterLifecycle(Context c)throws Exception {
+        SharedPreferences settings=SecureStorage.prefs(c),updates=AppUpdates.prefs(c);
+        boolean wasDemo=settings.getBoolean(DemoSession.FLAG,false);
+        require(!AppUpdates.auto(c)&&!AppUpdates.download(c),"updater fixture has no automatic network traffic");
+        require(!AppUpdates.autoOpen(c),"installer auto-open defaults off");
+        require(settings.edit().putBoolean(DemoSession.FLAG,true).commit(),"offline updater UI fixture");
+        androidx.work.OneTimeWorkRequest delayed=new androidx.work.OneTimeWorkRequest.Builder(AppUpdates.class)
+            .setInitialDelay(1,java.util.concurrent.TimeUnit.HOURS).build();
+        androidx.work.WorkManager wm=androidx.work.WorkManager.getInstance(c);
+        String id=delayed.getId().toString(),future="99.99.99";
+        File placeholder=AppUpdates.versionFile(c,future);
+        MainActivity activity=null;
+        try {
+            wm.enqueue(delayed).getResult().get(10,java.util.concurrent.TimeUnit.SECONDS);
+            activity=(MainActivity)startActivitySync(new android.content.Intent(c,MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            final MainActivity screen=activity;
+            runOnMainSync(()->{
+                updates.edit().putString("manual_work_id",id).putLong("manual_started",System.currentTimeMillis()).putString("status","Синтетическое скачивание").apply();
+                AppUpdates.show(screen);
+            });
+            awaitUi(()->AppUpdates.canShow(screen)&&!updateButton(screen,"Проверить обновления").isEnabled(),"foreground and busy");
+            shell("cmd statusbar expand-notifications");
+            awaitUi(()->!screen.hasWindowFocus()&&!AppUpdates.canShow(screen),"notification shade takes input focus");
+            // A placeholder only demonstrates presentation of an already-produced result.
+            // Do not call verification or installation for this file.
+            File dir=placeholder.getParentFile();require(dir.isDirectory()||dir.mkdirs(),"fixture private update directory");
+            try(FileOutputStream file=new FileOutputStream(placeholder)){file.write(bytes("synthetic presentation fixture, not an APK"));}
+            runOnMainSync(()->{
+                updates.edit().putString("ready_version",future).apply();
+                require(AppUpdates.settle(c,id,"ready","Синтетическое завершение",future),"settle while shade open");
+            });
+            shell("cmd statusbar collapse");
+            awaitUi(()->AppUpdates.canShow(screen)&&updateButton(screen,"Проверить обновления").isEnabled()
+                &&updateButton(screen,"Установить обновление").getVisibility()==android.view.View.VISIBLE
+                &&updateButton(screen,"Установить обновление").isEnabled(),"dismiss shade: READY, active buttons and no installer");
+            require(updates.getString("manual_work_id","").isEmpty()&&!updates.getBoolean("install_prompted_"+future,false),"terminal work cleared and no unsolicited prompt");
+            runOnMainSync(()->{screen.settings();AppUpdates.show(screen);});
+            awaitUi(()->updateButton(screen,"Проверить обновления").isEnabled()&&updateButton(screen,"Установить обновление").isEnabled(),"reopen update page");
+        }finally {
+            try{shell("cmd statusbar collapse");}catch(Exception ignored){}
+            if(activity!=null){final MainActivity screen=activity;runOnMainSync(screen::finish);}
+            wm.cancelWorkById(delayed.getId());
+            updates.edit().remove("manual_work_id").remove("manual_started").remove("manual_result_id").remove("manual_result_version").remove("ready_version").remove("status").apply();
+            placeholder.delete();settings.edit().putBoolean(DemoSession.FLAG,wasDemo).commit();
+        }
+    }
+    private void awaitUi(java.util.function.BooleanSupplier check,String label)throws Exception{
+        for(int i=0;i<60;i++){boolean[] ok={false};runOnMainSync(()->{try{ok[0]=check.getAsBoolean();}catch(NullPointerException pending){}});
+            if(ok[0])return;Thread.sleep(100);}
+        throw new AssertionError(label);
+    }
+    private static android.widget.Button updateButton(MainActivity a,String text){return updateButton(a.root,text);}
+    private static android.widget.Button updateButton(android.view.View v,String text){
+        if(v instanceof android.widget.Button&&text.contentEquals(((android.widget.Button)v).getText()))return (android.widget.Button)v;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)v;for(int i=0;i<group.getChildCount();i++){android.widget.Button found=updateButton(group.getChildAt(i),text);if(found!=null)return found;}}
+        return null;
+    }
+    private void shell(String command)throws Exception{
+        try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(command))){
+            byte[] buf=new byte[512];while(in.read(buf)!=-1){}
+        }
     }
     /** Isolated emulator: no connections, no command dispatch, real encrypted envelopes and signing keys. */
     private void exerciseProfiles(Context c,RakApiIdentity.Profile first)throws Exception{
