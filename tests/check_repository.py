@@ -729,9 +729,10 @@ assert 'SecureStorage.writeProfile' in main and 'static synchronized void writeP
 profile_widget=(java/'ProfileWidgetRead.java').read_text()
 assert 'SecureStorage.readProfileText' in profile_widget and 'VehicleProfiles.swap' not in profile_widget
 # The unified authorization guard is mandatory for every direct Tecel command.
-tecel_command_guard=tecel_client.split("boolean confirmedCommandAvailable(String device,String key){",1)[1].split("int manualSessionCommand(",1)[0]
-for required_guard in ("!explicitReadOnly", "!closed", "listed", "handshake", "watchConfirmed", "watchRequest<0", "commands.isEmpty()", "hubConnected()", "restriction(context).isEmpty()", "watchedDevice(id)", "!controlDenied.contains(id)", "TecelModel.manualCapability", "explicitCommandGrant.getAsBoolean()", "device.equals(selectedOnly)"):
+tecel_command_guard=tecel_client.split("String commandBlockReason(String device,String key){",1)[1].split("boolean confirmedCommandAvailable(",1)[0]
+for required_guard in ("explicitReadOnly", "closed", "!listed", "!handshake", "!watchConfirmed", "watchRequest>=0", "!commands.isEmpty()", "!hubConnected()", "restriction(context)", "!limit.isEmpty()", "!watchedDevice(id)", "controlDenied.contains(id)", "streamStartRights.denied(id)", "TecelModel.manualCapability", "explicitCommandGrant.getAsBoolean()", "device.equals(selectedOnly)"):
     assert required_guard in tecel_command_guard, required_guard
+assert "return commandBlockReason(device,key).isEmpty();" in tecel_client.split("boolean confirmedCommandAvailable(String device,String key){",1)[1].split("int manualSessionCommand(",1)[0]
 assert "return c!=null&&c.getConnectionState()==HubConnectionState.CONNECTED;" in tecel_client.split("boolean hubConnected()",1)[1].split("void postLater",1)[0]
 tecel_command_body=tecel_client.split("int command(String device,String key)throws Exception{",1)[1]
 assert tecel_command_body.index("if(!confirmedCommandAvailable(device,key))") < tecel_command_body.index("invokeAsync(target,")

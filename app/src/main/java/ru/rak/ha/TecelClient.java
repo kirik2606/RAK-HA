@@ -449,10 +449,20 @@ class TecelClient {
   return TecelModel.uniqueWatchedDevice(watched,id)
       &&(TecelModel.affirmativeStart(manualCapabilities.get(id))||serverDecidedStartDevices.contains(id));
  }
- boolean confirmedCommandAvailable(String device,String key){
-  HubConnection connection=hub;long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return false;}
-  return !explicitReadOnly&&(!explicitCredentials||explicitCommandGrant!=null&&explicitCommandGrant.getAsBoolean()&&device.equals(selectedOnly))&&!closed&&listed&&handshake&&watchConfirmed&&watchRequest<0&&commands.isEmpty()&&hubConnected()&&restriction(context).isEmpty()&&id>0&&watchedDevice(id)&&!controlDenied.contains(id)&&(!"autolaunch_on".equals(key)||!streamStartRights.denied(id))&&(ExtraVehicleActions.known(key)?supportsExtra(device,key):TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key)));
+ String commandBlockReason(String device,String key){
+  long id;try{id=Long.parseLong(device);}catch(RuntimeException invalid){return "Автомобиль не выбран";}
+  if(explicitReadOnly||explicitCredentials&&(explicitCommandGrant==null||!explicitCommandGrant.getAsBoolean()||!device.equals(selectedOnly)))return "Нет разрешения на управление";
+  if(closed||!listed||!handshake||!watchConfirmed||watchRequest>=0||!hubConnected())return "Подключение к Tecel не завершено";
+  if(!commands.isEmpty())return "Выполняется предыдущая команда";
+  String limit=restriction(context);if(!limit.isEmpty())return limit;
+  if(id<=0||!watchedDevice(id))return "Автомобиль не подтверждён Tecel";
+  if(controlDenied.contains(id))return "Tecel запретил управление";
+  if("autolaunch_on".equals(key)&&streamStartRights.denied(id))return "Tecel отозвал право на автозапуск";
+  if(!(ExtraVehicleActions.known(key)?supportsExtra(device,key):TecelModel.manualCapability(manualCapabilities.get(id),manualTarget(key))))
+   return "Команда не разрешена Tecel";
+  return "";
  }
+ boolean confirmedCommandAvailable(String device,String key){return commandBlockReason(device,key).isEmpty();}
  int manualSessionCommand(String device,String key)throws Exception{
   if(!manualSessionAvailable(device,key))throw new IllegalStateException("Manual command unavailable");
   return command(device,key);

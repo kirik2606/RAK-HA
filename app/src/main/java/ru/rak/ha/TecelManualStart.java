@@ -11,28 +11,56 @@ final class TecelManualStart {
      "hood","speed","program_neutral","remote_start_reason","remote_start_session","remote_start"};
  private final long[] seen=new long[HA.length];
  private int blocks,generation=-1;
- private boolean corrupt;
  private Object choice=new Object();
- private long cycleAttempt,cycle,physicalCycle,completedPhase;
+ private long cycleAttempt,cycle,physicalCycle,completedPhase,haIgnitionAt,directRpmOffAt,directIgnitionOffAt;
+ private boolean haIgnitionOff;
  TecelManualStart(String saved){
   if(saved==null||saved.isEmpty())return;
   try{
    String[] fields=saved.split(",",-1);
-   if(fields.length!=seen.length+1&&fields.length!=seen.length+5)throw new IllegalArgumentException();
+   if(fields.length!=seen.length+1&&fields.length!=seen.length+5&&fields.length!=seen.length+7&&fields.length!=seen.length+9)throw new IllegalArgumentException();
    blocks=Integer.parseInt(fields[0]);if(blocks<0||blocks>=(1<<seen.length))throw new IllegalArgumentException();
    for(int i=0;i<seen.length;i++){seen[i]=Long.parseLong(fields[i+1]);if(seen[i]<0)throw new IllegalArgumentException();}
-   if(fields.length==seen.length+5){
+   if(fields.length>=seen.length+5){
     cycleAttempt=Long.parseLong(fields[seen.length+1]);cycle=Long.parseLong(fields[seen.length+2]);
     physicalCycle=Long.parseLong(fields[seen.length+3]);completedPhase=Long.parseLong(fields[seen.length+4]);
     if(cycleAttempt<0||cycle<0||physicalCycle<0||completedPhase<0
       ||cycle>0&&(cycleAttempt<=0||cycle<=cycleAttempt)
       ||physicalCycle>0&&(cycleAttempt<=0||physicalCycle<=cycleAttempt)
       ||completedPhase>0&&(cycle<=0||completedPhase<=cycle))throw new IllegalArgumentException();
+    if(fields.length>=seen.length+7){
+     haIgnitionAt=Long.parseLong(fields[seen.length+5]);int off=Integer.parseInt(fields[seen.length+6]);
+     if(haIgnitionAt<0||off<0||off>1||off==1&&haIgnitionAt==0)throw new IllegalArgumentException();
+     haIgnitionOff=off==1;
+     if(fields.length==seen.length+9){
+      directRpmOffAt=Long.parseLong(fields[seen.length+7]);directIgnitionOffAt=Long.parseLong(fields[seen.length+8]);
+      if(directRpmOffAt<0||directIgnitionOffAt<0)throw new IllegalArgumentException();
+     }
+    }
    }
-  }catch(RuntimeException invalid){corrupt=true;}
+  }catch(RuntimeException invalid){
+   // An unreadable local record is not an explicit provider denial. Keep no
+   // partial proof or veto from it; the authenticated catalog and new facts
+   // still gate the user's explicit intent.
+   blocks=0;java.util.Arrays.fill(seen,0);clearCycle();
+   haIgnitionAt=directRpmOffAt=directIgnitionOffAt=0;haIgnitionOff=false;
+  }
  }
- String saved(){StringBuilder s=new StringBuilder().append(blocks);for(long at:seen)s.append(',').append(at);s.append(',').append(cycleAttempt).append(',').append(cycle).append(',').append(physicalCycle).append(',').append(completedPhase);return corrupt?"invalid":s.toString();}
- boolean blocked(){return corrupt||blocks!=0;}
+ String saved(){StringBuilder s=new StringBuilder().append(blocks);for(long at:seen)s.append(',').append(at);s.append(',').append(cycleAttempt).append(',').append(cycle).append(',').append(physicalCycle).append(',').append(completedPhase).append(',').append(haIgnitionAt).append(',').append(haIgnitionOff?1:0).append(',').append(directRpmOffAt).append(',').append(directIgnitionOffAt);return s.toString();}
+ boolean blocked(){return blocks!=0;}
+ String blockReason(){
+  String[] reasons={"Автозапуск уже выполняется", "Двигатель работает", "Двигатель работает",
+   "Двигатель работает", "Сигнализация сообщила о неготовности", "Открыт капот",
+   "Автомобиль движется", "Программная нейтраль не подготовлена", "Сигнализация сообщила о неготовности",
+   "Автозапуск уже выполняется", "Автозапуск уже выполняется"};
+  for(int i=0;i<reasons.length;i++)if((blocks&(1<<i))!=0)return reasons[i];
+  return "";
+ }
+ private boolean clearFact(int i){return (blocks&(1<<i))==0&&seen[i]>0;}
+ private void reconcilePhysicalOff(long rpmOff,long ignitionOff,long wall){
+  if((blocks&(1<<1))!=0&&clearFact(2)&&ignitionOff>seen[1]&&rpmOff>seen[1])
+   observeFact(1,0,Math.min(ignitionOff,rpmOff),false,false,wall);
+ }
  void session(int next){if(next==generation)return;generation=next;newWatch();}
  void newWatch(){choice=new Object();}
  Object choice(int session,boolean authorized,boolean pending){session(session);return authorized&&!pending&&!blocked()?choice:null;}
@@ -115,6 +143,37 @@ final class TecelManualStart {
   boolean has=frame.has("last_device_exchange_time");
   long at=VehicleSafety.observedMillis(TecelModel.value(frame,"last_device_exchange_time"));boolean invalid=has&&(at<=0||at>wall);
   for(int i=0;i<RAW.length;i++)if(frame.has(RAW[i]))observeFact(i,rawFact(i,TecelModel.raw(frame,RAW[i])),at,ordinaryStream,invalid,wall);
+  // New affirmative provider readiness supersedes an older diagnostic reason for
+  // not being ready. Omitted reason is not independently refreshed. An explicit
+  // same-packet reason/neutral denial and unrelated safety facts still win.
+  if(!invalid&&at>0&&clearFact(4)&&seen[4]==at&&frame.has("autolaunch_ready")&&rawFact(4,TecelModel.raw(frame,"autolaunch_ready"))==0){
+   if(!frame.has("autolaunch_not_ready_code")&&at>seen[8])observeFact(8,0,at,false,false,wall);
+   if(!frame.has("program_neutral")&&at>seen[7])observeFact(7,0,at,false,false,wall);
+  }
+  // Old physical-running alias is not an everlasting independent veto once
+  // both actual ignition-off and RPM=0 are strictly newer, even in split packets.
+  if(!invalid){
+   if(frame.has("rpm")&&rawFact(2,TecelModel.raw(frame,"rpm"))>=0){
+    if((blocks&(1<<2))!=0)directRpmOffAt=0;
+    else if(at>0&&seen[2]==at&&rawFact(2,TecelModel.raw(frame,"rpm"))==0)directRpmOffAt=at;
+   }
+   if(frame.has("ignition_switch")&&rawFact(3,TecelModel.raw(frame,"ignition_switch"))>=0){
+    if((blocks&(1<<3))!=0)directIgnitionOffAt=0;
+    else if(at>0&&seen[3]==at&&rawFact(3,TecelModel.raw(frame,"ignition_switch"))==0)directIgnitionOffAt=at;
+   }
+  }
+  if(clearFact(3))reconcilePhysicalOff(directRpmOffAt,directIgnitionOffAt,wall);
+ }
+ private static long gatewayStamp(JSONObject row){
+  for(String key:new String[]{"vehicle_measured_at","source_packet_at","ha_observed_at"}){
+   Object value=row.opt(key);if(value==null||value==JSONObject.NULL)continue;
+   if(!(value instanceof String)||((String)value).isEmpty())return 0;
+   return VehicleSafety.observedMillis((String)value);
+  }
+  return 0;
+ }
+ private static int gatewayReason(Object v){
+  return "program_neutral_required".equals(v)||"provider_disabled".equals(v)||"engine_start_not_configured".equals(v)?1:reason(v);
  }
  void gateway(int session,JSONObject fields,long wall){
   session(session);if(fields==null)return;
@@ -128,19 +187,29 @@ final class TecelManualStart {
     case 3:fact=-1;break; // HA ignition alone never establishes physical engine operation.
     case 4:fact=flag(value,"blocked","ready");break;
     case 7:fact=flag(value,Boolean.FALSE,Boolean.TRUE);break;
-    case 8:fact=reason(value);break;
+    case 8:fact=gatewayReason(value);break;
     default:fact=flag(value,Boolean.TRUE,Boolean.FALSE);
    }
-   String stamp=row.optString("vehicle_measured_at","");if(stamp.isEmpty()||"null".equals(stamp))stamp=row.optString("ha_observed_at","");
-   long at=VehicleSafety.observedMillis(stamp);observeFact(i,fact,at,false,at<=0||at>wall,wall);
+   long at=gatewayStamp(row);
+   // Ignition alone is not proof of running or stopped on HA. Preserve it as
+   // independent corroboration, without turning ignition-on into an engine veto.
+   if(i==3&&value instanceof Boolean&&at>0&&at<=wall
+      &&(at>haIgnitionAt||at==haIgnitionAt&&Boolean.TRUE.equals(value))){
+    haIgnitionAt=at;haIgnitionOff=Boolean.FALSE.equals(value);
+   }
+   observeFact(i,fact,at,false,at<=0||at>wall,wall);
   }
+  if(clearFact(4)){
+   if(seen[4]>seen[8])observeFact(8,0,seen[4],false,false,wall);
+   if(seen[4]>seen[7])observeFact(7,0,seen[4],false,false,wall);
+  }
+  if(haIgnitionOff)reconcilePhysicalOff(seen[2],haIgnitionAt,wall);
  }
  /** A timeout/ACK cannot lift a receipt. A stamped actual post-attempt ON and later stopped observation can. */
  boolean newCycle(JSONObject frame,long wall,long spent){return newCycle(frame,wall,spent,true);}
  boolean newCycle(JSONObject frame,long wall,long spent,boolean ordinaryStream){
   if(spent<=0){clearCycle();return false;}
   if(spent!=cycleAttempt){clearCycle();cycleAttempt=spent;} // Do not transfer a prior attempt's proof.
-  if(corrupt)return false;
   long at=VehicleSafety.observedMillis(TecelModel.value(frame,"last_device_exchange_time"));
   if(at<=spent||at>wall||!AutostartState.recent(at,wall,AutostartState.SAMPLE_MS))return false;
   Object phase=TecelModel.raw(frame,"autolaunch");int rpm=number(TecelModel.raw(frame,"rpm"));

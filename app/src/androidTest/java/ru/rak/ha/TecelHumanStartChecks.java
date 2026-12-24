@@ -15,6 +15,9 @@ final class TecelHumanStartChecks {
     .put("ha_observed_at",Instant.ofEpochMilli(at).toString()));
  }
  static void run()throws Exception{
+  TecelManualStart unreadable=new TecelManualStart("invalid");
+  ok(!unreadable.blocked()&&unreadable.choice(1,false,false)==null&&unreadable.choice(1,true,false)!=null,
+     "corrupt local metadata is unknown, not authority or an everlasting veto");
   TecelManualStart s=new TecelManualStart("");
   ok(s.choice(1,true,false)!=null,"authenticated human manual Start, no telemetry");
   ok(s.choice(1,false,false)==null&&s.choice(1,true,true)==null,"no authority while pending or ungranted");
@@ -103,6 +106,74 @@ final class TecelHumanStartChecks {
   split.direct(1,delta,W+11,false);
   ok(!split.blocked(),"newer per-field closure retains source stamp despite equal global exchange");
   ok(TecelModel.changedCacheFieldsWithExchange(incoming,incoming).length()==0,"exact duplicate still cannot refresh telemetry");
+  // Actual report's field values, on an artificial vehicle/time.
+  JSONObject timed=frame("autolaunch","EnabledNormalStop",W+30_000).put("rpm",0)
+      .put("ignition_switch","EngineOffNoKey").put("autolaunch_ready","On").put("autolaunch_stop_condition","ByTime");
+  TecelManualStart migrated=new TecelManualStart("");
+  migrated.direct(2,timed,W+30_000,false);
+  ok(!migrated.newCycle(timed,W+30_000,W,false),"ByTime can be a previous stop reason and must not automatically settle an unproven receipt");
+  TecelRetainedStart migratedReceipt=new TecelRetainedStart(W);
+  ok(!migrated.blocked()&&migrated.choice(2,true,!migratedReceipt.humanStartAvailable(W+30_000))!=null,
+     "pictured timed stop plus legacy receipt permits a new explicitly confirmed human intent");
+  TecelManualStart early=new TecelManualStart("");
+  ok(!early.newCycle(timed,W+30_000,W+29_000,false),"prior command window not over");
+  TecelManualStart oldReason=new TecelManualStart("");
+  oldReason.direct(1,frame("autolaunch_not_ready_code","NotReady",W),W,false);
+  oldReason.direct(2,frame("program_neutral",false,W+1),W+1,false);
+  oldReason.direct(2,frame("autolaunch_ready","On",W+2),W+2,false);
+  ok(!oldReason.blocked(),"new explicit ready supersedes old omitted readiness-specific denial");
+  oldReason.direct(2,frame("autolaunch_ready","On",W+3).put("program_neutral",false),W+3,false);
+  ok(oldReason.blocked(),"same-packet explicit neutral denial is not ignored");
+  oldReason.direct(2,frame("hood","Open",W+4),W+4,false);
+  oldReason.direct(2,frame("autolaunch_ready","On",W+5),W+5,false);
+  ok(oldReason.blocked(),"new ready cannot erase independent physical hood veto");
+  TecelManualStart reasonTransport=new TecelManualStart("");
+  java.util.Map<String,Long> reasonClocks=new java.util.HashMap<>();
+  JSONObject deniedReason=frame("autolaunch_not_ready_code","NotReady",W);
+  reasonTransport.direct(1,TecelModel.orderedCacheFields(deniedReason,reasonClocks,W,W,false),W,true);
+  JSONObject noReason=frame("autolaunch_not_ready_code","",W+10);
+  JSONObject admittedClear=TecelModel.orderedCacheFields(noReason,reasonClocks,W+10,W+10,false);
+  ok(admittedClear.has("autolaunch_not_ready_code"),"production filter preserves explicit empty reason");
+  reasonTransport.direct(1,admittedClear,W+10,true);
+  ok(!reasonTransport.blocked(),"reason clear must work through actual transport filter");
+  TecelRetainedStart legacyReceipt=new TecelRetainedStart(W);
+  ok(!legacyReceipt.humanStartAvailable(W+19999)&&legacyReceipt.humanStartAvailable(W+20000),"new explicit dashboard intent only after existing command window");
+  ok(legacyReceipt.ordinary(AutostartState.START)==AutostartState.NONE,"ordinary/background route remains fenced");
+  ok(!legacyReceipt.reserveConfirmedHuman(W-1,W+21000,t->true),"expected receipt must match");
+  ok(!legacyReceipt.reserveConfirmedHuman(W,W+21000,t->false),"durable failure does not consume new confirmation");
+  ok(legacyReceipt.reserveConfirmedHuman(W,W+21000,t->true)&&legacyReceipt.pendingAttempt()==W+21000,"new confirmed human action replaces exact old receipt");
+  ok(!legacyReceipt.reserveConfirmedHuman(W,W+50000,t->true),"stale dialog cannot reuse prior receipt");
+  TecelManualStart alias=new TecelManualStart("");
+  alias.direct(1,frame("engine_running",true,W),W,true);
+  alias.direct(1,frame("rpm",0,W+10),W+10,true);
+  ok(alias.blocked(),"one physical alias must not erase a known running engine");
+  alias.direct(1,frame("ignition_switch","EngineOffNoKey",W+11),W+11,true);
+  ok(!alias.blocked(),"two independently newer physical STOP facts supersede older running alias");
+  alias.direct(1,frame("engine_running",true,W+12),W+12,true);
+  ok(alias.blocked(),"newer running beats older aliases");
+  TecelManualStart undatedAlias=new TecelManualStart("");
+  undatedAlias.direct(1,frame("engine_running",true,W).put("rpm",800).put("ignition_switch","EngineStarted"),W,true);
+  undatedAlias.direct(1,frame("rpm",0,0),W+10,true);
+  undatedAlias.direct(1,frame("ignition_switch","EngineOffNoKey",W+11),W+11,true);
+  ok(undatedAlias.blocked(),"receipt time surrogate cannot clear older explicit running via two-stamp rule");
+  undatedAlias.direct(1,frame("rpm",0,W+12),W+12,true);
+  ok(!undatedAlias.blocked(),"actual stamped confirmation clears alias");
+  TecelManualStart haAlias=new TecelManualStart("");
+  haAlias.gateway(1,ha("engine_running",true,W),W+100);
+  haAlias.gateway(1,ha("rpm",0,W+10),W+100);
+  ok(haAlias.blocked(),"HA RPM0 alone not enough");
+  haAlias=new TecelManualStart(haAlias.saved());
+  haAlias.gateway(2,ha("ignition",false,W+11),W+100);
+  ok(!haAlias.blocked(),"HA newer RPM0 and ignition OFF together supersede old physical alias");
+  TecelManualStart order=new TecelManualStart("");
+  JSONObject newest=ha("engine_running",true,W+100);newest.optJSONObject("engine_running").put("source_packet_at",Instant.ofEpochMilli(W+10).toString()).put("vehicle_measured_at",JSONObject.NULL);
+  JSONObject older=ha("engine_running",false,W+200);older.optJSONObject("engine_running").put("source_packet_at",Instant.ofEpochMilli(W).toString()).put("vehicle_measured_at",JSONObject.NULL);
+  order.gateway(1,newest,W+100);order.gateway(1,older,W+200);
+  ok(order.blocked(),"old provider packet arriving late may not clear running");
+  TecelManualStart converse=new TecelManualStart("");
+  newest.optJSONObject("engine_running").put("value",false);older.optJSONObject("engine_running").put("value",true);
+  converse.gateway(1,newest,W+100);converse.gateway(1,older,W+200);
+  ok(!converse.blocked(),"old provider packet arriving late may not block engine");
   TecelRetainedStart receipt=new TecelRetainedStart();
   ok(receipt.reserveHuman(W,t->true)&&!receipt.reserveHuman(W+100,t->true)&&receipt.ordinary(AutostartState.START)==AutostartState.NONE,
       "persist before I/O, no blind repeat from same/different control");

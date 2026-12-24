@@ -53,6 +53,10 @@ final class TecelModel {
  static boolean tecelAccepts(JSONObject frame,String path,Object v){
   if(unavailable(v))return true;
   if(v==null||v instanceof JSONObject||v instanceof JSONArray)return false;
+  // Empty NotReady reason is an explicit clearance for the command reducer,
+  // even though the optional text sensor deliberately presents it as unknown.
+  if("autolaunch_not_ready_code".equals(path)&&"".equals(v))return true;
+  if("autolaunch_ready".equals(path)&&v instanceof Boolean)return true;
   if("is_dual_sim".equals(path)||"sim_2_is_plugged".equals(path))return v instanceof Boolean;
   if("autolaunch_remaining_time".equals(path))return !"unknown".equals(number(v,0,1440,false));
   for(String[] m:BINARY)if(path.equals(m[1]))return v instanceof String&&!"unknown".equals(binary(m[0],(String)v));
