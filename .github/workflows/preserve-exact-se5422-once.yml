@@ -1,0 +1,65 @@
+name: Preserve exact SE 5.4.22 migration input once
+on:
+  push:
+    branches: ['staging/preserve-original-se5422-once']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: preserve-exact-se5422-once
+  cancel-in-progress: false
+jobs:
+  preserve:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/staging/preserve-original-se5422-once' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {fetch-depth: 2, persist-credentials: false}
+      - name: Verify and preserve exactly the original signed ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 645c347b2cc1d00ff6a2133b9dc662422b43dcfc
+          diff -u <(printf 'A\t.github/workflows/preserve-exact-se5422-once.yml\n') <(git diff --name-status --no-renames HEAD^ HEAD)
+          mkdir -m 700 "$RUNNER_TEMP/exact-se5422"
+          python3 -I -B - <<'PY'
+          import os, json, hashlib, subprocess, zipfile, io, pathlib, datetime
+          E=os.environ; root='repos/kirik2606/RAK-HA/'; t=pathlib.Path(E['RUNNER_TEMP'])/'exact-se5422'
+          def need(ok,msg):
+              if not ok: raise SystemExit(msg)
+          def gh(path): return subprocess.check_output(['gh','api',root+path])
+          def api(path): return json.loads(gh(path))
+          def sha(v): return hashlib.sha256(v).hexdigest()
+          stage='df4ef306b6c03353ecb6bf724247a131cf9e546a'; source='1ecedb227a47cae34ea07180084c13bf8af77953'; branch='staging/RAK-HA-SE-5.4.22-exact-signed-v1'; signer='0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef'; apksha='c33f5b9ed41d94b502531b1297e44b8935285bb602b88c3c9311f6a1a200d629'; archive='4f19d3d141ffbc5a04dcd36b804acfeac1dfd928c700fffd5b9dc64684976a00'; rid=51424672905; aid=17702176214
+          need(api('git/ref/heads/staging/preserve-original-se5422-once')['object']['sha']==E['GITHUB_SHA'],'backup ref moved')
+          need([x['sha'] for x in api('git/commits/'+stage)['parents']]==[source],'old stage ancestry mismatch')
+          for r in (api(f'actions/runs/{rid}'),api(f'actions/runs/{rid}/attempts/1')):
+              need(r['id']==rid and r['run_attempt']==1 and r['workflow_id']==465945882 and r['path']=='.github/workflows/stage-exact-android-se-v5422.yml' and r['head_sha']==stage and r['head_branch']==branch and r['head_repository']['full_name']=='kirik2606/RAK-HA' and r['event']=='push' and r['status']=='completed' and r['conclusion']=='success' and r['actor']['login']==r['triggering_actor']['login']=='kirik2606','original exact successful run mismatch')
+          a=api(f'actions/artifacts/{aid}'); w=a['workflow_run']; need(a['id']==aid and a['name']=='RAK-HA-SE-5.4.22-signed-staging-'+stage and a['digest']=='sha256:'+archive and a['size_in_bytes']==7722711 and not a['expired'] and w['id']==rid and w['head_sha']==stage and w['head_branch']==branch and w['head_repository_id']==w['repository_id']==1485517300,'original artifact provenance mismatch')
+          need(datetime.datetime.fromisoformat(a['expires_at'].replace('Z','+00:00'))>datetime.datetime.now(datetime.timezone.utc),'original expired before copy')
+          raw=gh(f'actions/artifacts/{aid}/zip'); need(len(raw)==7722711 and sha(raw)==archive,'exact source archive bytes mismatch')
+          with zipfile.ZipFile(io.BytesIO(raw)) as z:
+              need(len(z.namelist())==len(set(z.namelist())) and z.testzip() is None,'invalid original ZIP')
+              apk=z.read('RAK-HA-SE-5.4.22.apk'); need(sha(apk)==apksha,'original signed APK mismatch')
+              provenance=z.read('provenance.txt'); p=dict(line.split('=',1) for line in provenance.decode().splitlines()); need(p['source']==source and p['signer']==signer,'old signed provenance differs')
+              receipt=z.read('signed-install.txt'); need(b'PASS: exact signed Full 5.4.22 and SE 5.4.21-to-5.4.22 migrate;' in receipt and ('tested_new_se_apk_sha256='+apksha).encode() in receipt and ('signer_sha256='+signer).encode() in receipt,'old migration receipt differs')
+          (t/'original-se5422.zip').write_bytes(raw)
+          attestation={'original_run':rid,'original_attempt':1,'original_artifact':aid,'original_stage':stage,'original_source':source,'archive_sha256':archive,'archive_bytes':len(raw),'apk_sha256':apksha,'apk_bytes':len(apk),'signer_sha256':signer,'provenance_sha256':sha(provenance),'signed_receipt_sha256':sha(receipt),'backup_commit':E['GITHUB_SHA'],'backup_run':int(E['GITHUB_RUN_ID']),'backup_attempt':int(E['GITHUB_RUN_ATTEMPT'])}
+          (t/'attestation.json').write_text(json.dumps(attestation,sort_keys=True,separators=(',',':'))+'\n')
+          print('PASS: exact original archive, signed APK, provenance and receipt; no signing or publication')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: exact-original-se5422-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/exact-se5422/original-se5422.zip
+            ${{ runner.temp }}/exact-se5422/attestation.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Remove temporary copy
+        if: always()
+        run: rm -f "$RUNNER_TEMP/exact-se5422/original-se5422.zip" "$RUNNER_TEMP/exact-se5422/attestation.json"
