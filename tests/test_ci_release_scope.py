@@ -39,6 +39,35 @@ class ReleaseScopeChecks(unittest.TestCase):
         self.assertEqual(len(selected), 12)
         self.assertEqual(len(gateway_matrix(current,"historical")), 36)
 
+    def test_full_fixture_exercises_successor_in_every_modern_lane(self):
+        import ast
+        current = json.loads((ROOT / "COMPATIBILITY.json").read_text())["releases"]["5.4.23"]
+        latest = current["stable_integration"]["version"]
+        driver = ast.parse((ROOT / "tests/test_rak_api_android.py").read_text())
+        modern = []
+        for node in ast.walk(driver):
+            if isinstance(node, ast.Tuple):
+                values = {x.value for x in node.elts if isinstance(x, ast.Constant) and isinstance(x.value, str)}
+                if "2.0.14" in values:
+                    modern.append(values)
+        self.assertEqual(len(modern), 6)  # admission, extra, cache offers, GPS, refresh, phase
+        for values in modern:
+            self.assertIn(latest, values)
+        native = ROOT / "app/src/androidTest/java/ru/rak/ha"
+        for filename, variable in (("RakSensorChecks.java", "expectedServer"), ("RakCarReadProbe.java", "server")):
+            source = (native / filename).read_text()
+            self.assertIn(f'"{latest}".equals({variable})', source)
+
+    def test_store_upgrade_probe_matches_exact_candidate_and_predecessor(self):
+        releases = json.loads((ROOT / "COMPATIBILITY.json").read_text())["releases"]
+        version = "5.4.23"
+        current = releases[version]
+        previous_version = current["previous_apk"]
+        previous = releases[previous_version]
+        source = (ROOT / "app/src/androidTestNoSms/java/ru/rak/ha/StoreIsolationProbe.java").read_text()
+        self.assertIn(f'"{previous_version}".equals(p.versionName)&&p.getLongVersionCode()=={previous["version_code"]}', source[source.index('if(seedUpgrade)'):source.index('report.putString("result","PASS: predecessor')])
+        self.assertIn(f'"{version}".equals(p.versionName)&&p.getLongVersionCode()=={current["version_code"]}', source)
+
     def test_fourth_gateway_or_removed_boundary_fails(self):
         for selection in (["2.0.7", "2.0.12", "2.0.13", "2.0.14"], ["2.0.13", "2.0.14"],
                           ["2.0.7", "2.0.12", "2.0.14"], ["2.0.7", "2.0.13", "2.0.13"]):

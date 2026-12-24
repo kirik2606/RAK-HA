@@ -218,12 +218,12 @@ public final class StoreIsolationProbe extends Instrumentation {
             PackageInfo p=c.getPackageManager().getPackageInfo(pkg,PackageManager.GET_PERMISSIONS|PackageManager.GET_RECEIVERS|PackageManager.GET_ACTIVITIES|PackageManager.GET_PROVIDERS|PackageManager.GET_SERVICES);
             android.content.SharedPreferences settings=c.getSharedPreferences("settings",Context.MODE_PRIVATE);
             if(seedUpgrade){
-                require(p.getLongVersionCode()==161,"Fixture old code 161");
+                require("5.4.22".equals(p.versionName)&&p.getLongVersionCode()==162,"Fixture old code 162");
                 require(settings.edit().putBoolean("hold_to_send",true).putString("store_upgrade_probe","preserved").commit(),"Persist user preference");
                 report.putString("result","PASS: predecessor saved command confirmation preference"); finish(Activity.RESULT_OK,report); return;
             }
-            require(settings.getBoolean("hold_to_send",false)&&"preserved".equals(settings.getString("store_upgrade_probe","")),"User settings survived 161 to 162");
-            require("5.4.22".equals(p.versionName)&&p.getLongVersionCode()==162,"Version parity");
+            require(settings.getBoolean("hold_to_send",false)&&"preserved".equals(settings.getString("store_upgrade_probe","")),"User settings survived 162 to 163");
+            require("5.4.23".equals(p.versionName)&&p.getLongVersionCode()==163,"Version parity");
             SyntheticProviderRouteChecks.run();ExternalCommandClockChecks.run();HaWidgetPollWindowChecks.run();WidgetReadDeadlineChecks.run();ZontGpsChecks.run();
             TecelFieldOrderChecks.run();StarlineFieldMergeTest.run();WidgetFieldViewChecks.run();WidgetAccessChecks.run(c);
             HashSet<String> permissions=new HashSet<>();

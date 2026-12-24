@@ -423,13 +423,16 @@ final class RakApiVehicle {
         try{return new JSONObject(live.toString()).put("state",known).put("quality","stale");}catch(Exception invalid){return live;}
     }
     static JSONObject presentation(String key, JSONObject field) throws Exception {
+        // Canonical UTC for valid wire dates; explicit malformed stays non-null
+        // so physical confirmation cannot mistake it for a missing legacy clock.
+        String proof=proofMeasured(field);
         return new JSONObject().put("entity_id", id(key)).put("state", value(key,field)).put("display_state",lastKnownValue(key,field))
                 .put("last_updated", observed(field)).put("last_changed", observed(field))
                 .put("attributes",new JSONObject().put("unit_of_measurement",unit(field)))
                 .put("quality", field == null ? "unknown" : field.optString("quality","unknown"))
                 .put("source_packet_at", field==null||!field.has("source_packet_at")?null:field.opt("source_packet_at"))
                 .put("state_source",field==null?null:field.opt("state_source")).put("assumed_state",field==null?null:field.opt("assumed_state"))
-                .put("vehicle_measured_at", field==null?JSONObject.NULL:field.opt("vehicle_measured_at"));
+                .put("vehicle_measured_at",proof.isEmpty()?JSONObject.NULL:proof);
     }
     static boolean extraAction(String key){return ExtraVehicleActions.known(key);}
     static boolean additionalCatalog(JSONObject caps,String key,boolean requireAvailable){

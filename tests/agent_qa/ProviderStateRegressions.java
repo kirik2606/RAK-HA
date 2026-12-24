@@ -55,6 +55,9 @@ public class ProviderStateRegressions {
    raw.put("vehicle_measured_at",at);boolean want=at==null||at==JSONObject.NULL||iso(t).equals(at);
    check(proof(raw)==want,"widget proof "+at);check(proof(RakApiVehicle.presentation("guard",raw))==want,"foreground proof "+at);
   }
+  raw.put("vehicle_measured_at",iso(t).replace("Z","+00:00"));
+  check(iso(t).equals(RakApiVehicle.presentation("guard",raw).getString("vehicle_measured_at")),"valid timezone offset normalized in presentation");
+  check(proof(RakApiVehicle.presentation("guard",raw)),"normalized timezone offset retains command proof");
   raw.put("vehicle_measured_at",iso(t)).put("state_source","derived_from_guard");
   check(!proof(raw)&&!proof(RakApiVehicle.presentation("central_lock",raw)),"derived readout not physical evidence");
   raw.remove("state_source");raw.put("assumed_state",true);check(!proof(raw),"assumed value is not proof");
