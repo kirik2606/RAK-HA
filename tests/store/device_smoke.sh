@@ -4,12 +4,12 @@ trap 'rc=$?; echo "Emulator probe failed at line $LINENO (rc=$rc)"; adb devices 
 bash tests/check_emulator_ready.sh 35
 out="$RUNNER_TEMP/rak-store-evidence"
 # Synthetic foreground only. Never log in to a car, import a profile or dispatch a command.
-curl -fsSL --retry 3 https://github.com/kirik2606/RAK-HA/releases/download/v5.4.23/RAK-HA-v5.4.23.apk -o "$RUNNER_TEMP/full-public.apk"
-echo "e65ed0ddea5d2d67a4eeba75f3a002c06860edf300d31e6f4c137be0263204c6  $RUNNER_TEMP/full-public.apk" | sha256sum -c
+curl -fsSL --retry 3 https://github.com/kirik2606/RAK-HA/releases/download/v5.4.24/RAK-HA-v5.4.24.apk -o "$RUNNER_TEMP/full-public.apk"
+echo "21d25a3aa5ae028f687797e0279bb34f1bf1d379c5190b28e02bf888fbdcffb8  $RUNNER_TEMP/full-public.apk" | sha256sum -c
 adb install "$RUNNER_TEMP/full-public.apk"
 adb install "$RUNNER_TEMP/rak-store-predecessor-debug.apk"
 adb install app/build/outputs/apk/androidTest/noSms/debug/*.apk
-adb shell am instrument -w -e upgrade seed ru.rak.ha.se.test/ru.rak.ha.StoreIsolationProbe | tee "$out/predecessor.txt"
+adb shell am instrument -w -e upgrade seed -e predecessor 5.4.24 ru.rak.ha.se.test/ru.rak.ha.StoreIsolationProbe | tee "$out/predecessor.txt"
 grep -q 'PASS: predecessor saved command confirmation preference' "$out/predecessor.txt"
 grep -q 'INSTRUMENTATION_CODE: -1' "$out/predecessor.txt"
 adb install -r app/build/outputs/apk/noSms/debug/*.apk

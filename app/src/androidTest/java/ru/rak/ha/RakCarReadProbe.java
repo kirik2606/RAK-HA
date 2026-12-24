@@ -11,7 +11,7 @@ import org.json.JSONObject;
 /** Disposable synthetic RAK Car, real HTTPS and real dashboard; read-only. */
 final class RakCarReadProbe {
     final Instrumentation i; final Context c;
-    static boolean modern(String server){return "2.0.7".equals(server)||"2.0.8".equals(server)||"2.0.9".equals(server)||"2.0.10".equals(server)||"2.0.11".equals(server)||"2.0.12".equals(server)||"2.0.13".equals(server)||"2.0.14".equals(server)||"2.0.15".equals(server)||"2.0.16".equals(server);}
+    static boolean modern(String server){return "2.0.7".equals(server)||"2.0.8".equals(server)||"2.0.9".equals(server)||"2.0.10".equals(server)||"2.0.11".equals(server)||"2.0.12".equals(server)||"2.0.13".equals(server)||"2.0.14".equals(server)||"2.0.15".equals(server)||"2.0.16".equals(server)||"2.0.17".equals(server);}
     // No credentials, connection metadata or payload contents: bounded lab evidence only.
     private static String nativePhaseAge(JSONObject sample,long now,boolean measured){
         long at=VehicleSafety.observedMillis(measured?RakApiVehicle.measured(sample):RakApiVehicle.observed(sample));

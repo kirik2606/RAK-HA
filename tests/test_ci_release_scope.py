@@ -45,10 +45,17 @@ class ReleaseScopeChecks(unittest.TestCase):
                          {("2.0.7","2.0.5"),("2.0.15","2.0.17"),("2.0.16","2.0.19")})
         self.assertEqual(len(gateway_matrix(successor)), 12)
         self.assertEqual(len(gateway_matrix(successor,"historical")), 40)
+        wake = releases["5.4.25"]
+        self.assertEqual(wake["integration"][:-1], successor["integration"])
+        self.assertEqual(wake["rak_car"][:-1], successor["rak_car"])
+        self.assertEqual({(v["server"],v["car_version"]) for v in gateway_matrix(wake)},
+                         {("2.0.7","2.0.5"),("2.0.16","2.0.19"),("2.0.17","2.0.20")})
+        self.assertEqual(len(gateway_matrix(wake)),12)
+        self.assertEqual(len(gateway_matrix(wake,"historical")),44)
 
     def test_full_fixture_exercises_successor_in_every_modern_lane(self):
         import ast
-        current = json.loads((ROOT / "COMPATIBILITY.json").read_text())["releases"]["5.4.24"]
+        current = json.loads((ROOT / "COMPATIBILITY.json").read_text())["releases"]["5.4.25"]
         latest = current["stable_integration"]["version"]
         driver = ast.parse((ROOT / "tests/test_rak_api_android.py").read_text())
         modern = []
@@ -67,7 +74,7 @@ class ReleaseScopeChecks(unittest.TestCase):
 
     def test_store_upgrade_probe_matches_exact_candidate_and_predecessor(self):
         releases = json.loads((ROOT / "COMPATIBILITY.json").read_text())["releases"]
-        version = "5.4.24"
+        version = "5.4.25"
         current = releases[version]
         previous_version = current["previous_apk"]
         previous = releases[previous_version]
@@ -78,7 +85,7 @@ class ReleaseScopeChecks(unittest.TestCase):
         self.assertIn(f'"{previous_version}".equals(predecessor)', seed)
         self.assertIn('args.getString("predecessor","5.4.23")', source)
         self.assertIn(f'"{version}".equals(p.versionName)&&p.getLongVersionCode()=={current["version_code"]}', source)
-        workflow = (ROOT / ".github/workflows/store-autostart-availability-verify-v5424.yml").read_text()
+        workflow = (ROOT / ".github/workflows/store-tecel-idle-wake-verify-v5425.yml").read_text()
         self.assertIn(f"versionCode {previous['version_code']}' app/build.gradle", workflow)
         self.assertIn(f"code-{previous['version_code']} predecessor", workflow)
 

@@ -6,7 +6,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /** One foreground live feed. Each renewed channel is authenticated and starts with a new snapshot. */
 final class RakDashboard implements AutoCloseable {
@@ -18,9 +18,9 @@ final class RakDashboard implements AutoCloseable {
     private final AtomicBoolean refresh=new AtomicBoolean();
     private final VehicleReadScope reads=new VehicleReadScope();private final VehicleReadScope.Read read=reads.begin("foreground");
     private volatile Thread worker;
-    private final AtomicLong providerManual=new AtomicLong();
+    private final ConcurrentLinkedQueue<Long> providerManual=new ConcurrentLinkedQueue<>();
     private final long foreground;
-    private final String refreshScope;
+    private final String refreshScope,wakeScope;
     private HaVehicleRefresh.Wait providerWait,lateProviderWait;
     private long lateProviderUntil;
     private final HaVehicleRefresh.DeferredTecel deferredTecel=new HaVehicleRefresh.DeferredTecel();
@@ -33,15 +33,16 @@ final class RakDashboard implements AutoCloseable {
         this.c=c;access=new RakApiVehicle.Access(c.a,c.selected);
         foreground=MainActivity.haRefreshForeground.ticket();
         refreshScope=VehicleProfiles.active(access.prefs)+"\n"+access.selected;
-        providerManual.set(c.haManualTicket());
+        wakeScope=access.vehicleProfile+"\n"+access.selected;
+        long ticket=c.haManualTicket();if(ticket>0)providerManual.offer(ticket);
     }
     void start() {
         running = true;
         worker=new Thread(() -> { try { run(); } finally { running = false;read.end(); } }, "rak-live");worker.start();
     }
     void refresh() { refresh.set(true); }
-    void requestProviderRefresh(long ticket){providerManual.set(ticket);refresh();}
-    void cancelProviderRefresh(){providerManual.set(0);}
+    void requestProviderRefresh(long ticket){if(ticket>0)providerManual.offer(ticket);refresh();}
+    void cancelProviderRefresh(){providerManual.clear();}
     boolean current() { return !cancelled && access.current(); }
     boolean running() { return running && !cancelled; }
     private void check() throws IOException { if(!current())throw new IOException("RAK feed cancelled"); }
@@ -74,11 +75,13 @@ final class RakDashboard implements AutoCloseable {
     }
     /** Called only after a primary snapshot was offered to the UI; no extra polling cadence. */
     private boolean refreshProviderAfterSnapshot(RakApiSession s,JSONObject caps,JSONObject state,boolean stateAllowed)throws Exception{
-        long manual=providerManual.getAndSet(0);
+        Long requested=providerManual.poll();long manual=requested==null?0:requested;
         boolean canRead=stateAllowed&&RakApiVehicle.permitted(caps,"vehicle.read");
         boolean supported=canRead&&RakApiVehicle.available(caps,"vehicle_refresh_available");
         boolean bound=current()&&MainActivity.haRefreshForeground.current(foreground);
         if(!bound)return false;
+        boolean nativeTecel=supported&&RakApiVehicle.available(caps,"tecel_session_independent");
+        boolean resetsIdle=nativeTecel&&RakApiVehicle.available(caps,"vehicle_refresh_resets_idle");
         long wall=System.currentTimeMillis(),mono=SystemClock.elapsedRealtime();
         if(lateProviderWait!=null){
             if(!supported||mono>=lateProviderUntil||manual>0)lateProviderWait=null;
@@ -86,6 +89,10 @@ final class RakDashboard implements AutoCloseable {
                 finishProvider(lateProviderWait.manual,HaVehicleRefresh.Outcome.OBSERVED);
                 lateProviderWait=null;
             }
+        }
+        if(providerWait!=null&&manual>0&&resetsIdle){
+            // A new user gesture renews the lease, not merely the old observation.
+            providerWait=null;providerStatus=null;
         }
         if(providerWait!=null){
             if(manual>0){providerWait.joinManual(manual);if(supported)admitProvider(manual,providerStatus);}
@@ -104,15 +111,14 @@ final class RakDashboard implements AutoCloseable {
             }
             return false;
         }
-        boolean cold=MainActivity.haRefreshForeground.claimCold(foreground,refreshScope,supported,bound);
-        boolean nativeTecel=supported&&RakApiVehicle.available(caps,"tecel_session_independent");
+        boolean cold=MainActivity.haRefreshForeground.claimCold(foreground,resetsIdle?wakeScope:refreshScope,supported,bound);
         boolean fresh=nativeTecel&&HaVehicleLinkSnapshot.read(caps,state,wall).coreAt>0;
-        boolean deferredRetry=deferredTecel.retry(mono,nativeTecel,fresh,manual>0);
+        boolean deferredRetry=!resetsIdle&&deferredTecel.retry(mono,nativeTecel,fresh,manual>0);
         if(manual==0&&!cold&&!deferredRetry)return false;
         if(!supported){finishProvider(manual,canRead?HaVehicleRefresh.Outcome.LEGACY:HaVehicleRefresh.Outcome.NO_READ);return false;}
         check();if(!MainActivity.haRefreshForeground.current(foreground))return false;
         providerStatus=s.refreshVehicle();
-        if(cold&&manual==0&&nativeTecel&&!fresh&&providerStatus==HaVehicleRefresh.Status.DEFERRED)
+        if(cold&&manual==0&&nativeTecel&&!resetsIdle&&!fresh&&providerStatus==HaVehicleRefresh.Status.DEFERRED)
             deferredTecel.deferred(SystemClock.elapsedRealtime());
         if(providerStatus.observes()){
             providerWait=new HaVehicleRefresh.Wait(observations(state,wall,false),wall,mono,manual);
@@ -193,13 +199,13 @@ final class RakDashboard implements AutoCloseable {
                             if(!stateAllowed||locationAllowed)post(caps,state,location,stateReply,s.external(),true);
                         }
                         if(!locationAllowed)cachedLocation=new JSONObject();
-                        for(int n=0;n<(fast()?6:20)&&current()&&!refresh.get();n++)Thread.sleep(250);
+                        for(int n=0;n<(fast()?6:20)&&current()&&!refresh.get()&&providerManual.isEmpty();n++)Thread.sleep(250);
                         check();refresh.getAndSet(false);
                         caps=s.capabilities();requests++;
                     }
                     if(current()&&!renewAfterOptional)s.finish();
                 }finally{session=null;}
-                if(renewAfterOptional)for(int n=0;n<20&&current()&&!refresh.get();n++)Thread.sleep(250);
+                if(renewAfterOptional)for(int n=0;n<20&&current()&&!refresh.get()&&providerManual.isEmpty();n++)Thread.sleep(250);
             }
         }catch(Exception e){
             if(!current())return;

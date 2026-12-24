@@ -65,14 +65,40 @@ def setup_native_phase_fixture(hass, entry):
         hass.states.async_set(entity.entity_id, raw, attrs)
     async def denied(*_args, **_kwargs):
         raise AssertionError("Read-only laboratory fixture must never dispatch a command")
+    def widget_wake_enabled():
+        row = hass.states.get("sensor.rak_lab_widget_wake_enabled")
+        return tecel and row is not None and row.state == "on"
+    async def fixture_refresh(source, authorize):
+        if str(source) != value or not widget_wake_enabled() or authorize() is not True:
+            return "unavailable"
+        import asyncio
+        await asyncio.sleep(.5)
+        if authorize() is not True:
+            return "unavailable"
+        from custom_components.prizrak.synthetic_press_log import NAME, append_press
+        await hass.async_add_executor_job(append_press, hass.config.path(NAME), "rak-tecel-only:widget_wake")
+        # A wake ACK is returned before the synthetic vehicle reports online.
+        async def late_packet():
+            await asyncio.sleep(3)
+            if not widget_wake_enabled():
+                return
+            row = hass.states.get("binary_sensor.rak_car_rak_tecel_only_connection")
+            if row is not None:
+                attrs = dict(row.attributes)
+                attrs["field_observed_at"] = datetime.now(timezone.utc).isoformat()
+                hass.states.async_set(row.entity_id, "on", attrs)
+        hass.async_create_task(late_packet())
+        return "accepted"
     client = SimpleNamespace(provider=provider, command_session_independent=tecel,
-                             tecel_autostart_phase_supported=tecel,
+                             tecel_autostart_phase_supported=tecel, vehicle_refresh_resets_idle=tecel,
                              manual_command_available=lambda device, command: (
                                  tecel and device == value and command in ("AutolaunchOn", "AutolaunchOff")
                              ),
                              send_manual_command=denied)
     hass.data.setdefault("rak_car", {})[entry.entry_id] = SimpleNamespace(
         client=client, catalog=[{"device_id": value}],
+        vehicle_refresh_supported=lambda source: str(source)==value and widget_wake_enabled(),
+        async_request_vehicle_refresh=fixture_refresh,
         tecel_minutes_verified=lambda source: tecel and str(source) == value)
     return True
 '''

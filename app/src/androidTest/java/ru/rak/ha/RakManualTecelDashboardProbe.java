@@ -114,6 +114,33 @@ final class RakManualTecelDashboardProbe {
         snapshot(a,support,sensor);
         require(settingsRead.get()&&a.actionBanner==null&&!c.status.getText().toString().contains("Новых данных нет"),"Settings gets its own comparison result, never the dashboard hint");
         c.clearHaManualFeedback();
+        // New native wake-aware route: a real second pull while the first
+        // spinner is still active must create a new gesture ticket; older
+        // gateways keep their original one-shot UI contract.
+        snapshot(a,support,sensor);
+        a.dashboardPanes.onRefresh.run();long legacyBusy=c.haManualTicket();
+        require(!a.dashboardPanes.single.acceptsPull(),"old Gateway preserves busy pull guard");
+        a.dashboardPanes.onRefresh.run();
+        require(c.haManualTicket()==legacyBusy,"legacy busy gesture is not another RPC");
+        c.rakProviderRefreshFinished(legacyBusy,HaVehicleRefresh.Outcome.OBSERVED);
+        snapshot(a,copy(support).put("vehicle_refresh_resets_idle",true),sensor);
+        a.dashboardPanes.onRefresh.run();long active=c.haManualTicket();
+        require(active>legacyBusy&&c.manualRefresh&&a.dashboardPanes.single.acceptsPull(),"wake-aware Gateway allows explicit pull while busy");
+        // Exercise the same motion-event receiver used by a real swipe.
+        RefreshScroll scroll=a.dashboardPanes.single;scroll.scrollTo(0,0);
+        long down=android.os.SystemClock.uptimeMillis();float x=a.dp(12),y=a.dp(12);
+        android.view.MotionEvent start=android.view.MotionEvent.obtain(down,down,android.view.MotionEvent.ACTION_DOWN,x,y,0);
+        android.view.MotionEvent move=android.view.MotionEvent.obtain(down,down+40,android.view.MotionEvent.ACTION_MOVE,x,y+a.dp(160),0);
+        android.view.MotionEvent up=android.view.MotionEvent.obtain(down,down+80,android.view.MotionEvent.ACTION_UP,x,y+a.dp(160),0);
+        try{scroll.onTouchEvent(start);scroll.onTouchEvent(move);scroll.onTouchEvent(up);}finally{start.recycle();move.recycle();up.recycle();}
+        long renewed=c.haManualTicket();
+        require(renewed>active&&c.manualRefresh&&a.dashboardPanes.refreshing,"actual repeated swipe renews latest manual ticket with one spinner");
+        c.rakProviderRefreshFinished(active,HaVehicleRefresh.Outcome.OBSERVED);
+        require(c.manualRefresh&&c.haManualTicket()==renewed,"late old result cannot complete the new swipe");
+        c.rakProviderRefreshAdmitted(renewed,HaVehicleRefresh.Status.REUSED);
+        c.rakProviderRefreshFinished(renewed,HaVehicleRefresh.Outcome.OBSERVED);
+        require(!c.manualRefresh&&!a.dashboardPanes.refreshing,"latest admitted swipe completes indicator");
+        c.clearHaManualFeedback();
     }
     static void run(MainActivity a){
         CloudScreen c=a.cloud;

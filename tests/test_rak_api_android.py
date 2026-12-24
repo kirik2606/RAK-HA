@@ -146,7 +146,7 @@ def await_ha_ready(admin):
         time.sleep(1)
 
 
-def exercise_native_phase(admin, counts, provider):
+def exercise_native_phase(admin, counts, provider, widget_id):
     from datetime import datetime, timedelta, timezone
     import importlib.util
     car = Path(os.environ["RAK_CAR_ROOT"]) / "custom_components" / "rak_car"
@@ -254,6 +254,19 @@ def exercise_native_phase(admin, counts, provider):
         run("native_phase_state", provider=provider, phase_stage=stage)
 
     snapshot("off", "off")
+    if provider == "prizrak" and os.environ["RAK_SERVER_VERSION"] == "2.0.17":
+        widget_id = int(run("bind_widget_wake_fixture")["widget_id"])
+        assert widget_id > 0
+        expect("POST", "/api/states/sensor.rak_lab_widget_wake_enabled", 201, token=admin, body={"state":"on"})
+        run("widget_wake_cycle", widget_id=widget_id)
+        expected = {**counts, "rak-tecel-only:widget_wake": counts.get("rak-tecel-only:widget_wake",0)+3}
+        deadline = time.monotonic()+30
+        while time.monotonic()<deadline and read_press_counts(os.environ["RAK_SYNTHETIC_PRESS_LOG"])!=expected:
+            time.sleep(.2)
+        assert_press_counts(expected, "widget_auto_and_two_manual_wakes")
+        counts.update(expected)
+        expect("POST", "/api/states/sensor.rak_lab_widget_wake_enabled", 200, token=admin, body={"state":"off"})
+        run("delete_widget_wake_fixture", widget_id=widget_id)
     if provider == "zont":
         snapshot("blocked", "off")
         snapshot("disabled", "off")
@@ -269,7 +282,7 @@ def exercise_native_phase(admin, counts, provider):
         assert submit(admin, phone, {"permissions": ["vehicle_read", "command_start"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
         snapshot("empty_physics", "off")
         snapshot("recovery_offer", "off")
-        if os.environ["RAK_SERVER_VERSION"] in ("2.0.9", "2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.14", "2.0.15", "2.0.16"):
+        if os.environ["RAK_SERVER_VERSION"] in ("2.0.9", "2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.14", "2.0.15", "2.0.16", "2.0.17"):
             snapshot("native_cached_offer", "off")
             phone = submit(admin, menu(admin, native_entry, "phones"), {"client": paired["client_id"]}, OPTIONS)
             assert submit(admin, phone, {"permissions": ["vehicle_read", "command_stop"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
@@ -280,8 +293,8 @@ def exercise_native_phase(admin, counts, provider):
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server in ("2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.14", "2.0.15", "2.0.16", "2.0.9", "2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
-    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.14", "2.0.15", "2.0.16", "2.0.9", "2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc6", "2.0.4rc7"))
+    assert server in ("2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.14", "2.0.15", "2.0.16", "2.0.17", "2.0.9", "2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc5", "2.0.4rc6", "2.0.4rc7"), "Unexpected gateway version for Android compatibility matrix"
+    assert (os.environ.get("RAK_EXTRA_ACTION_CANDIDATE") == "1") == (server in ("2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.14", "2.0.15", "2.0.16", "2.0.17", "2.0.9", "2.0.8", "2.0.7", "2.0.6", "2.0.6rc1", "2.0.5", "2.0.4", "2.0.4rc6", "2.0.4rc7"))
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
     # A real installed widget before a profile exists cannot enqueue a provider read.
@@ -344,7 +357,7 @@ def main():
     phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
     assert submit(admin, phone, {"permissions": permissions, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("sensor_types")
-    if os.environ.get("RAK_ZONT_WIRE_REQUIRED") == "1" and server in ("2.0.13", "2.0.14", "2.0.15", "2.0.16"):
+    if os.environ.get("RAK_ZONT_WIRE_REQUIRED") == "1" and server in ("2.0.13", "2.0.14", "2.0.15", "2.0.16", "2.0.17"):
         fix = os.environ.get("RAK_ZONT_WIRE_FIXTURE", "")
         assert 0 < len(fix) < 12000 and all(c.isascii() and (c.isalnum() or c in "=+/") for c in fix)
         run("zont_gps_bridge", fixture=fix)
@@ -491,7 +504,7 @@ def main():
     before_refresh = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
     run("rak_car_fresh", server=server)
     after_refresh = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
-    if server in ("2.0.7", "2.0.8", "2.0.9", "2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.14", "2.0.15", "2.0.16"):
+    if server in ("2.0.7", "2.0.8", "2.0.9", "2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.14", "2.0.15", "2.0.16", "2.0.17"):
         assert after_refresh == {**before_refresh, "rak-only:telemetry_refresh": before_refresh.get("rak-only:telemetry_refresh", 0) + 2}, ("expected cold + explicit provider reads, no repeat", before_refresh, after_refresh)
     else:
         assert after_refresh == before_refresh, "legacy Gateway received a provider refresh"
@@ -511,15 +524,15 @@ def main():
         after_extra = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
         assert after_extra == {**before_extra, "rak-only:trunk_open": 1}
         assert_press_counts(counts, "rak_car_extra_bound_source_only")
-    if server in ("2.0.8", "2.0.9", "2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.14", "2.0.15", "2.0.16"):
+    if server in ("2.0.8", "2.0.9", "2.0.10", "2.0.11", "2.0.12", "2.0.13", "2.0.14", "2.0.15", "2.0.16", "2.0.17"):
         subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
         time.sleep(61)
         await_ha_ready(admin)
-        exercise_native_phase(admin, counts, "prizrak")
+        exercise_native_phase(admin, counts, "prizrak", widget_id)
         # A separate admission window and pairing ensure no source/vehicle mixing.
         time.sleep(61)
         await_ha_ready(admin)
-        exercise_native_phase(admin, counts, "zont")
+        exercise_native_phase(admin, counts, "zont", widget_id)
 
 
 if __name__ == "__main__":

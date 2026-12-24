@@ -220,12 +220,13 @@ public final class StoreIsolationProbe extends Instrumentation {
             android.content.SharedPreferences settings=c.getSharedPreferences("settings",Context.MODE_PRIVATE);
             if(seedUpgrade){
                 require(("5.4.22".equals(predecessor)&&"5.4.22".equals(p.versionName)&&p.getLongVersionCode()==162)||
-                        ("5.4.23".equals(predecessor)&&"5.4.23".equals(p.versionName)&&p.getLongVersionCode()==163),"Exact supported SE predecessor");
+                        ("5.4.23".equals(predecessor)&&"5.4.23".equals(p.versionName)&&p.getLongVersionCode()==163)||
+                        ("5.4.24".equals(predecessor)&&"5.4.24".equals(p.versionName)&&p.getLongVersionCode()==164),"Exact supported SE predecessor");
                 require(settings.edit().putBoolean("hold_to_send",true).putString("store_upgrade_probe","preserved").commit(),"Persist user preference");
                 report.putString("result","PASS: predecessor saved command confirmation preference"); finish(Activity.RESULT_OK,report); return;
             }
-            require(settings.getBoolean("hold_to_send",false)&&"preserved".equals(settings.getString("store_upgrade_probe","")),"User settings survived 162 to 163");
-            require("5.4.24".equals(p.versionName)&&p.getLongVersionCode()==164,"Version parity");
+            require(settings.getBoolean("hold_to_send",false)&&"preserved".equals(settings.getString("store_upgrade_probe","")),"User settings survived predecessor upgrade");
+            require("5.4.25".equals(p.versionName)&&p.getLongVersionCode()==165,"Version parity");
             SyntheticProviderRouteChecks.run();ExternalCommandClockChecks.run();HaWidgetPollWindowChecks.run();WidgetReadDeadlineChecks.run();ZontGpsChecks.run();
             TecelFieldOrderChecks.run();StarlineFieldMergeTest.run();WidgetFieldViewChecks.run();WidgetAccessChecks.run(c);
             HashSet<String> permissions=new HashSet<>();

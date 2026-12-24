@@ -13,6 +13,8 @@ public final class HaVehicleRefreshChecks {
   require(session.claimCold(first,"profile-A",true,true),"first authenticated snapshot, including an empty one, admits a read-through");
   session.open();require(session.ticket()==first&&!session.claimCold(first,"profile-A",true,true),"in-place connection or configuration renewal does not repeat cold POST");
   require(session.claimCold(first,"profile-B",true,true)&&!session.claimCold(first,"profile-A",true,true),"different profile has its own one-shot; switching back does not replay");
+  require(session.claimCold(first,"A:epoch-1",true,true)&&session.claimCold(first,"B:epoch-2",true,true)&&session.claimCold(first,"A:epoch-3",true,true),"wake-aware A to B to A selection generations each admit once");
+  require(!session.claimCold(first,"A:epoch-3",true,true),"same selected generation cannot reopen automatically");
   session.close();require(!session.claimCold(first,"profile-C",true,true),"a background session cannot POST");
   session.open();require(!session.claimCold(first,"profile-A",true,true)&&session.claimCold(session.ticket(),"profile-A",true,true),"only a genuine foreground generation can reopen");
 

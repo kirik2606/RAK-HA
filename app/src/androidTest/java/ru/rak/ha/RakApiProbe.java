@@ -303,6 +303,44 @@ public final class RakApiProbe extends Instrumentation {
                     require(refused);
                     session.finish();
                 }
+            } else if ("bind_widget_wake_fixture".equals(mode)) {
+                require(LegalScreen.accepted(context)&&RakApiProfiles.configured(SecureStorage.prefs(context)));
+                android.appwidget.AppWidgetHost host=new android.appwidget.AppWidgetHost(context,0x52414B);
+                android.appwidget.AppWidgetManager manager=android.appwidget.AppWidgetManager.getInstance(context);
+                int widget=host.allocateAppWidgetId();
+                if(!manager.bindAppWidgetIdIfAllowed(widget,new android.content.ComponentName(context,VehicleWidgets.Large.class))){host.deleteAppWidgetId(widget);throw new AssertionError("bind wake fixture");}
+                require(WidgetBinding.owns(context,widget));
+                Thread.sleep(1000);long bindUntil=android.os.SystemClock.elapsedRealtime()+15000;
+                while((WidgetRead.running.get()||WidgetRead.queued(context))&&android.os.SystemClock.elapsedRealtime()<bindUntil)Thread.sleep(100);
+                require(!WidgetRead.running.get()&&!WidgetRead.queued(context));result.putInt("widget_id",widget);
+            } else if ("widget_wake_cycle".equals(mode)) {
+                int id=Integer.parseInt(args.getString("widget_id","0"));require(WidgetBinding.owns(context,id));
+                android.content.SharedPreferences prefs=SecureStorage.prefs(context);require(WidgetBinding.permitted(prefs,id));
+                String device=RakApiVehicle.device(RakApiProfiles.active(context));require(device.equals(prefs.getString("cloud_device","")));
+                android.content.SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);
+                long until=android.os.SystemClock.elapsedRealtime()+15000;
+                while((WidgetRead.running.get()||WidgetRead.queued(context))&&android.os.SystemClock.elapsedRealtime()<until)Thread.sleep(100);
+                require(!WidgetRead.running.get()&&!WidgetRead.queued(context));
+                try(WidgetTransport read=new WidgetTransport(context,device)){require(WidgetTransport.wakeCapable(read.get(10000).capabilities));}
+                android.content.Intent update=new android.content.Intent(context,VehicleWidgets.Large.class).setAction(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE).putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS,new int[]{id,id});
+                context.sendBroadcast(update);until=android.os.SystemClock.elapsedRealtime()+15000;
+                while((!cache.getBoolean("vehicle_refresh_resets_idle",false)||!device.equals(cache.getString("device",""))||WidgetRead.running.get()||WidgetRead.queued(context))&&android.os.SystemClock.elapsedRealtime()<until)Thread.sleep(100);
+                require(cache.getBoolean("vehicle_refresh_resets_idle",false)&&device.equals(cache.getString("device",""))&&!WidgetRead.running.get()&&!WidgetRead.queued(context));
+                // No second user action: a delayed vehicle packet must be read by the passive follow-up.
+                until=android.os.SystemClock.elapsedRealtime()+18000;
+                while(!"on".equals(cache.getString("connection",""))&&android.os.SystemClock.elapsedRealtime()<until)Thread.sleep(100);
+                require("on".equals(cache.getString("connection","")));
+                context.sendBroadcast(update);Thread.sleep(1000);until=android.os.SystemClock.elapsedRealtime()+12000;
+                while((WidgetRead.running.get()||WidgetRead.queued(context))&&android.os.SystemClock.elapsedRealtime()<until)Thread.sleep(100);
+                require(!WidgetRead.running.get()&&!WidgetRead.queued(context));
+                android.app.PendingIntent refresh=VehicleWidgets.read(context,id,0);refresh.send();
+                until=android.os.SystemClock.elapsedRealtime()+2000;
+                while(!WidgetRead.running.get()&&!WidgetRead.queued(context)&&android.os.SystemClock.elapsedRealtime()<until)Thread.sleep(25);
+                require(WidgetRead.running.get()||WidgetRead.queued(context));refresh.send();
+                Thread.sleep(4000);
+            } else if ("delete_widget_wake_fixture".equals(mode)) {
+                int id=Integer.parseInt(args.getString("widget_id","0"));require(WidgetBinding.owns(context,id));
+                new android.appwidget.AppWidgetHost(context,0x52414B).deleteAppWidgetId(id);
             } else if ("native_phase_state".equals(mode)) {
                 new RakCarReadProbe(this,context).nativePhase(args.getString("provider",""),args.getString("phase_stage",""),result);
             } else if ("rak_car_fresh".equals(mode)||"rak_car_stale".equals(mode)) {

@@ -5,7 +5,7 @@ from pathlib import Path
 
 KEYS = frozenset(source + ":" + action
                  for source in ("synthetic-a", "synthetic-b")
-                 for action in ("guard_on", "guard_off", "autolaunch_on", "autolaunch_off"))
+                 for action in ("guard_on", "guard_off", "autolaunch_on", "autolaunch_off")) | frozenset({"rak-tecel-only:widget_wake"})
 NAME = "rak-synthetic-presses.log"
 
 def append_press(path, key):
