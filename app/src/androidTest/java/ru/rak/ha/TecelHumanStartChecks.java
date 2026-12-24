@@ -73,6 +73,36 @@ final class TecelHumanStartChecks {
   ok(!physicalCycle.newCycle(frame("engine_running",true,W+11),W+11,W)
       &&physicalCycle.newCycle(frame("autolaunch","EnabledNormalStop",W+22).put("rpm",0),W+22,W),
       "genuine separately stamped physical cycle plus explicit inactive phase qualifies");
+  TecelManualStart reconnect=new TecelManualStart("");
+  JSONObject began=frame("autolaunch","EnabledStarted",W+11).put("rpm",800);
+  reconnect.direct(1,began,W+11,true);
+  ok(!reconnect.newCycle(began,W+11,W,true),"ordinary run does not rearm");
+  String persisted=reconnect.saved();
+  reconnect=new TecelManualStart(persisted); // new app process and subscription
+  JSONObject ended=frame("autolaunch","EnabledNormalStop",W+22).put("rpm",0);
+  reconnect.direct(2,ended,W+22,false);
+  ok(reconnect.newCycle(ended,W+22,W,false),"newer explicit stop may settle bound, previously observed run after recreation");
+  TecelManualStart otherAttempt=new TecelManualStart(persisted);
+  otherAttempt.direct(2,ended,W+22,false);
+  ok(!otherAttempt.newCycle(ended,W+22,W+15,false),"old cycle cannot settle different receipt");
+  TecelManualStart oldSnapshot=new TecelManualStart(persisted);
+  JSONObject oldStop=frame("autolaunch","EnabledNormalStop",W+10).put("rpm",0);
+  oldSnapshot.direct(2,oldStop,W+22,false);
+  ok(!oldSnapshot.newCycle(oldStop,W+22,W,false),"older cached OFF cannot settle");
+  TecelManualStart stillBlocked=new TecelManualStart(persisted);
+  stillBlocked.direct(2,ended.put("hood","Open"),W+22,false);
+  ok(!stillBlocked.newCycle(ended,W+22,W,false),"real hood veto survives restart");
+  TecelManualStart split=new TecelManualStart("");
+  split.direct(1,frame("hood","Open",W),W,false);
+  JSONObject prior=frame("accum_voltage",12.6,W+10).put("hood","Open");
+  JSONObject incoming=frame("hood","Closed",W+10);
+  java.util.Map<String,Long> clocks=new java.util.HashMap<>();
+  clocks.put("hood",W);
+  JSONObject accepted=TecelModel.orderedCacheFields(incoming,clocks,W+10,W+11,true);
+  JSONObject delta=TecelModel.changedCacheFieldsWithExchange(prior,accepted);
+  split.direct(1,delta,W+11,false);
+  ok(!split.blocked(),"newer per-field closure retains source stamp despite equal global exchange");
+  ok(TecelModel.changedCacheFieldsWithExchange(incoming,incoming).length()==0,"exact duplicate still cannot refresh telemetry");
   TecelRetainedStart receipt=new TecelRetainedStart();
   ok(receipt.reserveHuman(W,t->true)&&!receipt.reserveHuman(W+100,t->true)&&receipt.ordinary(AutostartState.START)==AutostartState.NONE,
       "persist before I/O, no blind repeat from same/different control");

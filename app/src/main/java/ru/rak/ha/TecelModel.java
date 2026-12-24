@@ -214,6 +214,15 @@ final class TecelModel {
    else if(!before.has(k)||!sameCacheValue(v,old))out.put(k,v);
   }return out;
  }
+ // The exchange stamp is metadata for every accepted changed field, even when
+ // another field already advanced the dashboard-wide marker to that same stamp.
+ static JSONObject changedCacheFieldsWithExchange(JSONObject before,JSONObject patch)throws JSONException{
+  JSONObject changed=changedCacheFields(before,patch);
+  if(changed.length()>0&&patch.has("last_device_exchange_time")
+     &&VehicleSafety.observedMillis(value(patch,"last_device_exchange_time"))>0)
+   changed.put("last_device_exchange_time",patch.get("last_device_exchange_time"));
+  return changed;
+ }
  static JSONObject merge(JSONObject into,JSONObject patch)throws JSONException{Iterator<String> keys=patch.keys();while(keys.hasNext()){String k=keys.next();Object v=patch.get(k);
   // A delta's source clock still describes its own fields; the dashboard-wide
   // exchange marker is a high-water mark, not a reason to discard the delta.

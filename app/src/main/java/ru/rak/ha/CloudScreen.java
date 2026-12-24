@@ -638,7 +638,7 @@ final class CloudScreen {
     long incoming=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));
     long oldExchange=VehicleSafety.observedMillis(TecelModel.value(full,"last_device_exchange_time"));
     if(incoming<=0||tecel.cacheReads.inWindow(device,SystemClock.elapsedRealtime())&&incoming==oldExchange){
-     patch=TecelModel.changedCacheFields(full,patch);
+     patch=TecelModel.changedCacheFieldsWithExchange(full,patch);
      if(patch.length()==0){if(device.equals(selected)&&manualRefresh)finishManual(true,null);return;}
     }
     for(String[] pair:new String[][]{{"guard","guard"},{"rpm","rpm"},{"engine_running","ignition_switch"},{"remote_start","autolaunch"}})
@@ -667,10 +667,11 @@ final class CloudScreen {
     if(device.equals(selected)){
      TecelRetainedStart proof=retainedStartState(device);long previous=proof.pendingAttempt();
      TecelManualStart manual=manualInterlocks(false);
-     String was=manual.saved();manual.direct(session,patch,wall,tecel.ordinaryManualStream(device,now));saveManualInterlocks(false,manual,was);
+     String was=manual.saved();manual.direct(session,patch,wall,tecel.ordinaryManualStream(device,now));
      String key=retainedStartKey(device);long human=retainedStartAttempts().getLong("manual:"+key,0);
      boolean humanPending=human>0&&human==previous;
-     if(humanPending&&manual.newCycle(patch,wall,human,tecel.ordinaryManualStream(device,now)))clearHumanReceipt(device,proof,human);
+     if(manual.newCycle(patch,wall,humanPending?human:0,tecel.ordinaryManualStream(device,now)))clearHumanReceipt(device,proof,human);
+     saveManualInterlocks(false,manual,was);
      proof.observe(session,patch,wall,now,tecel.splitTelemetryAllowed(device,now));
      if(previous>0&&proof.pendingAttempt()==0){
       if(!humanPending)retainedStartAttempts().edit().remove(key).apply();

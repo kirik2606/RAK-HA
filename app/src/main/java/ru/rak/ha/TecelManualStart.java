@@ -13,22 +13,31 @@ final class TecelManualStart {
  private int blocks,generation=-1;
  private boolean corrupt;
  private Object choice=new Object();
- private long cycle,physicalCycle,completedPhase;
+ private long cycleAttempt,cycle,physicalCycle,completedPhase;
  TecelManualStart(String saved){
   if(saved==null||saved.isEmpty())return;
   try{
    String[] fields=saved.split(",",-1);
-   if(fields.length!=seen.length+1)throw new IllegalArgumentException();
+   if(fields.length!=seen.length+1&&fields.length!=seen.length+5)throw new IllegalArgumentException();
    blocks=Integer.parseInt(fields[0]);if(blocks<0||blocks>=(1<<seen.length))throw new IllegalArgumentException();
    for(int i=0;i<seen.length;i++){seen[i]=Long.parseLong(fields[i+1]);if(seen[i]<0)throw new IllegalArgumentException();}
+   if(fields.length==seen.length+5){
+    cycleAttempt=Long.parseLong(fields[seen.length+1]);cycle=Long.parseLong(fields[seen.length+2]);
+    physicalCycle=Long.parseLong(fields[seen.length+3]);completedPhase=Long.parseLong(fields[seen.length+4]);
+    if(cycleAttempt<0||cycle<0||physicalCycle<0||completedPhase<0
+      ||cycle>0&&(cycleAttempt<=0||cycle<=cycleAttempt)
+      ||physicalCycle>0&&(cycleAttempt<=0||physicalCycle<=cycleAttempt)
+      ||completedPhase>0&&(cycle<=0||completedPhase<=cycle))throw new IllegalArgumentException();
+   }
   }catch(RuntimeException invalid){corrupt=true;}
  }
- String saved(){StringBuilder s=new StringBuilder().append(blocks);for(long at:seen)s.append(',').append(at);return corrupt?"invalid":s.toString();}
+ String saved(){StringBuilder s=new StringBuilder().append(blocks);for(long at:seen)s.append(',').append(at);s.append(',').append(cycleAttempt).append(',').append(cycle).append(',').append(physicalCycle).append(',').append(completedPhase);return corrupt?"invalid":s.toString();}
  boolean blocked(){return corrupt||blocks!=0;}
- void session(int next){if(next==generation)return;generation=next;newWatch();cycle=physicalCycle=completedPhase=0;}
+ void session(int next){if(next==generation)return;generation=next;newWatch();}
  void newWatch(){choice=new Object();}
  Object choice(int session,boolean authorized,boolean pending){session(session);return authorized&&!pending&&!blocked()?choice:null;}
- void consumed(){choice=new Object();cycle=physicalCycle=completedPhase=0;}
+ private void clearCycle(){cycleAttempt=cycle=physicalCycle=completedPhase=0;}
+ void consumed(){choice=new Object();clearCycle();}
  /** Delta feeds can revoke, but only a new authenticated catalog can grant a command. */
  static final class StreamRights {
   private final java.util.HashSet<Long> revoked=new java.util.HashSet<>();
@@ -129,8 +138,9 @@ final class TecelManualStart {
  /** A timeout/ACK cannot lift a receipt. A stamped actual post-attempt ON and later stopped observation can. */
  boolean newCycle(JSONObject frame,long wall,long spent){return newCycle(frame,wall,spent,true);}
  boolean newCycle(JSONObject frame,long wall,long spent,boolean ordinaryStream){
-  if(spent<=0){cycle=physicalCycle=completedPhase=0;return false;}
-  if(!ordinaryStream)return false; // Neither a Watch snapshot nor its ACK is a qualifying post-send cycle.
+  if(spent<=0){clearCycle();return false;}
+  if(spent!=cycleAttempt){clearCycle();cycleAttempt=spent;} // Do not transfer a prior attempt's proof.
+  if(corrupt)return false;
   long at=VehicleSafety.observedMillis(TecelModel.value(frame,"last_device_exchange_time"));
   if(at<=spent||at>wall||!AutostartState.recent(at,wall,AutostartState.SAMPLE_MS))return false;
   Object phase=TecelModel.raw(frame,"autolaunch");int rpm=number(TecelModel.raw(frame,"rpm"));
@@ -138,12 +148,16 @@ final class TecelManualStart {
   boolean stopped=rpm==0||Boolean.FALSE.equals(physical)||ign==0;
   boolean running=rpm>0||Boolean.TRUE.equals(physical)||ign==1;
   if(running&&stopped)return false;
-  if("EnabledStarted".equals(phase)&&!stopped&&at>cycle)cycle=at;
-  if(running&&at>physicalCycle)physicalCycle=at;
+  // A cache/Watch snapshot never seeds evidence of running. It may settle only a
+  // previously observed, bound running cycle with a strictly newer, explicit
+  // inactive phase AND physical stop. No stale ACK or synthetic retry grant.
+  if(!ordinaryStream&&(!"EnabledNormalStop".equals(phase)||!stopped||running))return false;
+  if(ordinaryStream&&"EnabledStarted".equals(phase)&&!stopped&&at>cycle){cycle=at;completedPhase=0;}
+  if(ordinaryStream&&running&&at>physicalCycle)physicalCycle=at;
   if("EnabledNormalStop".equals(phase)&&!running&&at>cycle&&cycle>spent)completedPhase=at;
   boolean remoteComplete=completedPhase>cycle&&cycle>spent&&(completedPhase==at||at>completedPhase&&stopped);
   boolean physicalComplete="EnabledNormalStop".equals(phase)&&stopped&&physicalCycle>spent&&at>physicalCycle;
-  if(!blocked()&&(remoteComplete||physicalComplete)){cycle=physicalCycle=completedPhase=0;return true;}
+  if(!blocked()&&(remoteComplete||physicalComplete)){clearCycle();return true;}
   return false;
  }
 }
