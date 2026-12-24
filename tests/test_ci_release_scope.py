@@ -74,6 +74,9 @@ class ReleaseScopeChecks(unittest.TestCase):
         source = (ROOT / "app/src/androidTestNoSms/java/ru/rak/ha/StoreIsolationProbe.java").read_text()
         self.assertIn(f'"{previous_version}".equals(p.versionName)&&p.getLongVersionCode()=={previous["version_code"]}', source[source.index('if(seedUpgrade)'):source.index('report.putString("result","PASS: predecessor')])
         self.assertIn(f'"{version}".equals(p.versionName)&&p.getLongVersionCode()=={current["version_code"]}', source)
+        workflow = (ROOT / ".github/workflows/store-autostart-availability-verify-v5424.yml").read_text()
+        self.assertIn(f"versionCode {previous['version_code']}' app/build.gradle", workflow)
+        self.assertIn(f"code-{previous['version_code']} predecessor", workflow)
 
     def test_fourth_gateway_or_removed_boundary_fails(self):
         for selection in (["2.0.7", "2.0.12", "2.0.13", "2.0.14"], ["2.0.13", "2.0.14"],

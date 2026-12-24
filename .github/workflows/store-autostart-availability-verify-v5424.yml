@@ -95,7 +95,7 @@ jobs:
           set -euo pipefail
           git worktree add --detach "$RUNNER_TEMP/rak-store-predecessor" 6f9a4a9dad5eaaab793117db3e7967ac994430bb
           cd "$RUNNER_TEMP/rak-store-predecessor"
-          test "$(grep -o 'versionCode 162' app/build.gradle | wc -l)" = 1
+          test "$(grep -o 'versionCode 163' app/build.gradle | wc -l)" = 1
           gradle --console plain -PrakStoreEdition=true :app:assembleNoSmsDebug
           cp app/build/outputs/apk/noSms/debug/*.apk "$RUNNER_TEMP/rak-store-predecessor-debug.apk"
       - name: Inspect exact release APK and AAB
