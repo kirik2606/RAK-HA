@@ -53,6 +53,10 @@ final class TecelModel {
  static boolean tecelAccepts(JSONObject frame,String path,Object v){
   if(unavailable(v))return true;
   if(v==null||v instanceof JSONObject||v instanceof JSONArray)return false;
+  // Empty NotReady reason is an explicit clearance for the command reducer,
+  // even though the optional text sensor deliberately presents it as unknown.
+  if("autolaunch_not_ready_code".equals(path)&&"".equals(v))return true;
+  if("autolaunch_ready".equals(path)&&v instanceof Boolean)return true;
   if("is_dual_sim".equals(path)||"sim_2_is_plugged".equals(path))return v instanceof Boolean;
   if("autolaunch_remaining_time".equals(path))return !"unknown".equals(number(v,0,1440,false));
   for(String[] m:BINARY)if(path.equals(m[1]))return v instanceof String&&!"unknown".equals(binary(m[0],(String)v));
@@ -213,6 +217,15 @@ final class TecelModel {
    if(MERGE_OBJECTS.contains(k)&&old instanceof JSONObject&&v instanceof JSONObject){JSONObject part=changedCacheFields((JSONObject)old,(JSONObject)v);if(part.length()>0)out.put(k,part);}
    else if(!before.has(k)||!sameCacheValue(v,old))out.put(k,v);
   }return out;
+ }
+ // The exchange stamp is metadata for every accepted changed field, even when
+ // another field already advanced the dashboard-wide marker to that same stamp.
+ static JSONObject changedCacheFieldsWithExchange(JSONObject before,JSONObject patch)throws JSONException{
+  JSONObject changed=changedCacheFields(before,patch);
+  if(changed.length()>0&&patch.has("last_device_exchange_time")
+     &&VehicleSafety.observedMillis(value(patch,"last_device_exchange_time"))>0)
+   changed.put("last_device_exchange_time",patch.get("last_device_exchange_time"));
+  return changed;
  }
  static JSONObject merge(JSONObject into,JSONObject patch)throws JSONException{Iterator<String> keys=patch.keys();while(keys.hasNext()){String k=keys.next();Object v=patch.get(k);
   // A delta's source clock still describes its own fields; the dashboard-wide

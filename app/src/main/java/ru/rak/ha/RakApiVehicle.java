@@ -107,7 +107,50 @@ final class RakApiVehicle {
         return AutostartState.recent(stamp,now,AutostartState.SAMPLE_MS)?value(key,field):"unknown";
     }
     static int autostartAction(JSONObject fields,JSONObject caps,long now){
-        return autostart(fields,caps,now).action(available(caps,"tecel_session_independent")&&explicitManualAction(caps,"start"));
+        boolean independent=available(caps,"tecel_session_independent");
+        AutostartState live=autostart(fields,caps,now);
+        int action=live.action(independent&&explicitManualAction(caps,"start"));
+        if(independent)return action;
+        if(action==AutostartState.STOP)return permittedCommand(caps,"stop")?action:AutostartState.NONE;
+        return nonTecelManualStart(fields,caps,now)?AutostartState.START:AutostartState.NONE;
+    }
+    // A user-confirmed START has its own authorization; lack of fresh vehicle
+    // telemetry is not a provider veto. Known positive interlocks are retained
+    // for denial only, never for command proof or a successful result.
+    static boolean nonTecelManualStart(JSONObject fields,JSONObject caps,long now){
+        if(available(caps,"tecel_session_independent")||!available(caps,"vehicle_data_available")
+            ||!permitted(caps,"vehicle.read")||!permittedCommand(caps,"start"))return false;
+        String engine=interlock(fields,"engine_running",now),rpm=interlock(fields,"rpm",now);
+        Boolean running=AutostartState.physical(AutostartState.flag(engine),interlockStamp(fields,"engine_running",now),
+            rpm,interlockStamp(fields,"rpm",now));
+        if(Boolean.TRUE.equals(running))return false;
+        // Resolve separated phase/session rows by observation order. A newer
+        // explicit OFF supersedes an older ON; unknown rows cannot clear a veto.
+        long sessionOn=0,sessionOff=0;
+        for(String key:Arrays.asList("remote_start","remote_start_session",REMOTE_PHASE)){
+            String flag=interlock(fields,key,now);
+            long stamp=interlockStamp(fields,key,now);
+            if("on".equals(flag)||"starting".equals(flag))sessionOn=Math.max(sessionOn,stamp);
+            else if("off".equals(flag))sessionOff=Math.max(sessionOff,stamp);
+        }
+        if(sessionOn>0&&sessionOn>=sessionOff)return false;
+        return !"blocked".equals(interlock(fields,"remote_start_readiness",now));
+    }
+    private static long interlockStamp(JSONObject fields,String key,long now){
+        JSONObject row=fields.optJSONObject(key);
+        if(!directEvidence(row))return 0;
+        long at=VehicleSafety.observedMillis(evidenceTime(row));
+        if("invalid".equals(proofMeasured(row))||at<=0||at>now)return 0;
+        return at;
+    }
+    private static String interlock(JSONObject fields,String key,long now){
+        if(interlockStamp(fields,key,now)==0)return "unknown";
+        JSONObject row=fields.optJSONObject(key);
+        // Unavailable/unknown is not a veto, but an explicitly retained positive
+        // observation may deny START until an authoritative correction arrives.
+        if("stale".equals(row.opt("quality")))return typedValue(key,row.opt("value"));
+        if("unavailable".equals(row.opt("quality")))return lastKnownValue(key,row);
+        return value(key,row);
     }
     static Integer quantity(JSONObject fields,String key,String expectedUnit,long now,boolean receipt,int max){
         JSONObject field=fields.optJSONObject(key);

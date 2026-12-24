@@ -67,6 +67,7 @@ final class WidgetTecel implements TecelClient.Listener {
  @Override public void devices(JSONArray list){
   if(finished)return;
   if(!current()){finish("Источник изменился",false);return;}
+  TecelStartAttempts.catalog(c,vehicleProfileId,device,list);
   for(int i=0;i<list.length();i++){JSONObject d=list.optJSONObject(i);if(d!=null&&device.equals(String.valueOf(d.optLong("device_id",-1))))return;}
   accessRevoked();finish("Автомобиль не найден в Tecel",false);
  }
@@ -99,7 +100,7 @@ final class WidgetTecel implements TecelClient.Listener {
  @Override public void event(String id,JSONObject patch){
   if(finished||!device.equals(id))return;
   if(!current()){if(attempted)uncertain();else finish("Источник изменился",false);return;}
-  try{String previous=TecelModel.value(raw,"connection_state");TecelModel.merge(raw,patch);long elapsed=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();
+  try{String previous=TecelModel.value(raw,"connection_state");TecelStartAttempts.observe(c,vehicleProfileId,device,patch,client.ordinaryManualStream(device,SystemClock.elapsedRealtime()));TecelModel.merge(raw,patch);long elapsed=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();
    long source=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));
    long now=TecelModel.elapsedObservation(source,wall,elapsed);
    for(String[] m:TecelModel.SENSORS)if(TecelModel.touched(patch,m[1]))displaySource.put(m[0],source);
@@ -129,15 +130,15 @@ final class WidgetTecel implements TecelClient.Listener {
   if(finished||attempted||grant==null||client==null||!client.watchConfirmed)return;
   if(!authorized()){finish("Команда отменена до отправки",false);return;}
   int i=WidgetCommand.index(grant.action);if(i<0){finish("Команда недоступна",false);return;}
-  String key=WidgetCommand.KEYS[i];String evidence=i<2?"guard":VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"),value("engine_running"));if(WidgetCommand.target(i,VehicleSafety.commandValue(evidence,value(evidence)))){finish("По показаниям Tecel уже в нужном состоянии",true);return;}
+  String key=WidgetCommand.KEYS[i];String evidence=i<2?"guard":VehicleSafety.engineField(fieldAt("rpm"),fieldAt("engine_running"),value("engine_running"));if(i!=AutostartState.START&&WidgetCommand.target(i,VehicleSafety.commandValue(evidence,value(evidence)))){finish("По показаниям Tecel уже в нужном состоянии",true);return;}
   long now=SystemClock.elapsedRealtime(),at=fieldAt("engine_running"),rpmAt=fieldAt("rpm");
   Boolean running=AutostartState.physical(LinkStatus.observationRecent(at,now)?AutostartState.flag(value("engine_running")):null,at,
     LinkStatus.observationRecent(rpmAt,now)?value("rpm"):"",rpmAt);
-  if(i>=2&&(i!=AutostartState.START||!Boolean.FALSE.equals(running))){finish("Нет подтверждённого состояния автозапуска",false);return;}
-  if(!client.confirmedCommandAvailable(device,key)){finish("Tecel не разрешает команду",false);return;}
+  if(i>=2&&(i!=AutostartState.START||Boolean.TRUE.equals(running))){finish("Нет подтверждённого состояния автозапуска",false);return;}
+  if(!client.confirmedCommandAvailable(device,key)||i==AutostartState.START&&(!Boolean.FALSE.equals(running)||grant.expectedStart!=0)&&!client.boundHumanStartSupported(device)){finish("Tecel не разрешает команду",false);return;}
   synchronized(WidgetCommand.lock){
    if(ticket!=WidgetCommand.generation||!authorized()){finish("Команда отменена до отправки",false);return;}
-   if(TecelStartAttempts.blocksWidgetStart(c,"tecel",vehicleProfileId,device,i)){
+   if(i==AutostartState.START&&!TecelStartAttempts.reserve(c,vehicleProfileId,device,grant.expectedStart)){
     finish("Нет подтверждённого состояния автозапуска",false);return;
    }
    sentAt=SystemClock.elapsedRealtime();long started=System.currentTimeMillis();deadline=started+20000;elapsedDeadline=sentAt+20000;
@@ -150,6 +151,7 @@ final class WidgetTecel implements TecelClient.Listener {
   try{request=client.command(device,key);}catch(Exception e){uncertain();}
  }
  @Override public void completion(int id,boolean ok){if(!finished&&attempted&&id==request){if(ok){acknowledged=true;checkObservation();}else finish("Результат неизвестен · не повторяйте команду",false);}}
+ @Override public void manualStartRevoked(String id){if(current()&&device.equals(id))TecelStartAttempts.revoked(c,vehicleProfileId,device);}
  @Override public void accessRevoked(){if(finished||!current())return;received=false;ProfileWidgetRead.invalidateTelemetry(c,WidgetViewStore.active(c,device));}
  @Override public void failure(String reason,boolean credentials){if(finished)return;if(attempted)uncertain();else finish(reason,false);}
  void uncertain(){

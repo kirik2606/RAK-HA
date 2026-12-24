@@ -38,7 +38,7 @@ final class WidgetExternal {
   String[] values=new String[VehicleWidgets.KEYS.length];for(int i=0;i<values.length;i++)values[i]=value(v,VehicleWidgets.KEYS[i]);SharedPreferences.Editor ed=c.getSharedPreferences(VehicleWidgets.CACHE,0).edit();
   for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,v.commands.contains(key)?key:"");
   for(String[] m:TecelModel.SENSORS)ed.putString("unit_"+m[0],m[2]);
-  AutostartState auto=DirectCloudModel.autostart(v,OnlineSettings.source(prefs),received,SystemClock.elapsedRealtime());ed.putInt("autostart_action",auto.action()).putLong("autostart_checked",received).putString("engine_running",auto.running==null?"unknown":auto.running?"on":"off").putString("remote_start",auto.active==null?"unknown":auto.active?"on":"off").putLong("starline_activity",v.activity);ed.apply();
+  AutostartState auto=DirectCloudModel.autostart(v,OnlineSettings.source(prefs),received,SystemClock.elapsedRealtime());ed.putInt("autostart_action",DirectCloudModel.manualEngineAction(v,OnlineSettings.source(prefs),received,SystemClock.elapsedRealtime())).putLong("autostart_checked",received).putString("engine_running",auto.running==null?"unknown":auto.running?"on":"off").putString("remote_start",auto.active==null?"unknown":auto.active?"on":"off").putLong("starline_activity",v.activity);ed.apply();
   WidgetViewStore.write(c,WidgetViewStore.active(c,v.id),WidgetViewStore.values(values),WidgetViewStore.external(v,OnlineSettings.source(prefs)),WidgetViewStore.ranks(v,OnlineSettings.source(prefs)),received);
   VehicleWidgets.publish(c,v.id,values,!"on".equals(value(v,"connection"))||!fresh(v,OnlineSettings.source(prefs)),received,Collections.emptyMap(),new long[]{known(value(v,"guard"))&&fresh(v,OnlineSettings.source(prefs))?DirectCloudModel.measuredAt(v,OnlineSettings.source(prefs),"guard",received):0,known(engine(v))&&fresh(v,OnlineSettings.source(prefs))?DirectCloudModel.measuredAt(v,OnlineSettings.source(prefs),"rpm",received):0,known(value(v,"connection"))?received:0});
  }
@@ -54,8 +54,8 @@ final class WidgetExternal {
    try(DirectCloudApi api=w.open()){
     DirectCloudModel.Vehicle before=w.selected(api);String initial=observation(before,w.provider,i),key=WidgetCommand.KEYS[i];
     if(!w.authorized(grant,ticket))return;
-    if(i>=2&&DirectCloudModel.autostart(before,w.provider,System.currentTimeMillis(),SystemClock.elapsedRealtime()).action()!=i){message="Нет подтверждённого состояния автозапуска";return;}
-    if(!fresh(before,w.provider)||!"on".equals(value(before,"connection"))||!known(initial)||!before.commands.contains(key)){message="Нет подтверждённого состояния или команда недоступна";return;}
+    if(i>=2&&DirectCloudModel.manualEngineAction(before,w.provider,System.currentTimeMillis(),SystemClock.elapsedRealtime())!=i){message="Нет подтверждённого состояния автозапуска";return;}
+    if(!before.commands.contains(key)||i!=AutostartState.START&&(!fresh(before,w.provider)||!"on".equals(value(before,"connection"))||!known(initial))){message="Нет подтверждённого состояния или команда недоступна";return;}
     if(target(i,initial)){message="По данным облака уже в нужном состоянии";return;}
     synchronized(WidgetCommand.lock){if(!w.authorized(grant,ticket))return;deadline=System.currentTimeMillis()+20000;w.c.getSharedPreferences(VehicleWidgets.CACHE,0).edit().putLong("command_until",deadline).putString("command_action",grant.action).putString("command_device",w.device).putBoolean("command_sent",true).apply();sent=true;}
     message="Результат неизвестен · не повторяйте команду";long limit=SystemClock.elapsedRealtime()+20000;

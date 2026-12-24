@@ -87,15 +87,22 @@ final class RakPresentationProbe {
         SharedPreferences ledger=TecelStartAttempts.prefs(a);
         require(!TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"123",AutostartState.START),"normal widget gate without a receipt is untouched");
         try{
-            require(ledger.edit().putLong(receipt,1234).commit(),"fixture can store the unresolved restrictive receipt");
+            long now=System.currentTimeMillis();require(ledger.edit().putLong(receipt,now).commit(),"fixture can store the unresolved restrictive receipt");
             require(TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"123",AutostartState.START)
                     &&!TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"123",AutostartState.STOP)
                     &&!TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"124",AutostartState.START)
                     &&!TecelStartAttempts.blocksWidgetStart(a,"tecel",original,"123",AutostartState.START)
                     &&!TecelStartAttempts.blocksWidgetStart(a,"ha",id,"123",AutostartState.START),
                     "only the same Tecel device/profile Start is denied on either widget surface");
-            require(ledger.getLong(receipt,0)==1234,"widgets must not reset or consume the receipt");
-        }finally{ledger.edit().remove(receipt).commit();}
+            require(ledger.getLong(receipt,0)==now,"render does not reset or consume the receipt");
+            long old=now-30000;require(ledger.edit().putLong(receipt,old).commit(),"legacy fixture");
+            require(!TecelStartAttempts.blocksWidgetStart(a,"tecel",id,"123",AutostartState.START),"unconfirmed earlier attempt no longer hides explicit action forever");
+            synchronized(WidgetCommand.lock){
+                require(!TecelStartAttempts.reserve(a,id,"123",now),"different outstanding generation is never replaced");
+                require(TecelStartAttempts.reserve(a,id,"123",old),"new confirmed intent replaces own older generation");
+                require(!TecelStartAttempts.reserve(a,id,"123",old),"the same confirmation cannot send twice");
+            }
+        }finally{ledger.edit().remove(receipt).remove("manual:"+receipt).commit();}
         CloudScreen c=new CloudScreen(a);c.selected="123";c.ready=true;c.devices.put("123",c.obj("id","123","name","Synthetic"));
         c.tecelEntity("binary_sensor","123","guard");String key=c.tecelId("binary_sensor","123","guard");
         String firstGuardStamp=java.time.Instant.now().minusSeconds(10).toString();

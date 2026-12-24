@@ -20,12 +20,12 @@ final class ProfileWidgetCommand {
   return supported(r)&&r.current(c)&&WidgetBinding.owns(c,id)&&r.id.equals(WidgetBinding.target(SecureStorage.prefs(c),id))&&!r.id.equals(VehicleProfiles.active(SecureStorage.prefs(c)));
  }
  static boolean reading(Context c,ProfileWidgetRead.Route r){return ProfileWidgetRead.inProgress(ProfileWidgetRead.cache(c,r.id),r);}
- static void dispatch(Context context,int id,ProfileWidgetRead.Route route,String action,String verifier,BooleanSupplier foreground,Runnable done){
+ static void dispatch(Context context,int id,ProfileWidgetRead.Route route,String action,String verifier,long expectedStart,BooleanSupplier foreground,Runnable done){
   Context c=context.getApplicationContext();SharedPreferences settings=SecureStorage.prefs(c),cache=ProfileWidgetRead.cache(c,route.id);
   int index=WidgetCommand.index(action);long expires=SystemClock.elapsedRealtime()+15000,until=System.currentTimeMillis()+60000;String ticket=UUID.randomUUID().toString();
   BooleanSupplier valid=()->foreground.getAsBoolean()&&bound(c,id,route)&&!SecureStorage.deviceLocked(c)&&verifier.equals(settings.getString("app_pin_mac",""))&&!WidgetCommand.appCommand.get()&&SystemClock.elapsedRealtime()<expires&&ticket.equals(cache.getString("command_ticket",""))&&settings.getLong(BARRIER,0)==until;
   synchronized(WidgetCommand.lock){
-   if(index<0||!foreground.getAsBoolean()||!bound(c,id,route)||!verifier.equals(settings.getString("app_pin_mac",""))||SecureStorage.deviceLocked(c)||WidgetCommand.busy(c)||WidgetCommand.appCommand.get()||WidgetRead.running.get()||ProfileWidgetRead.activeReads.get()>0||reading(c,route)||!route.identity.equals(cache.getString("identity",""))){WidgetCommand.ui.post(done);return;}
+   if(index<0||!foreground.getAsBoolean()||!bound(c,id,route)||!verifier.equals(settings.getString("app_pin_mac",""))||SecureStorage.deviceLocked(c)||WidgetCommand.busy(c)||WidgetCommand.appCommand.get()||WidgetRead.running.get()||ProfileWidgetRead.activeReads.get()>0||reading(c,route)||!("tecel".equals(route.source)&&index==AutostartState.START)&&!route.identity.equals(cache.getString("identity",""))){WidgetCommand.ui.post(done);return;}
    if(!settings.edit().remove(BARRIER_ELAPSED).putLong(BARRIER,until).commit()){WidgetCommand.ui.post(done);return;}
    if(!cache.edit().remove(WidgetCommand.HA_PENDING_ELAPSED).putString("command_identity",route.identity).putString("command_ticket",ticket).putLong("command_until",until).putString("command_action",action).remove("command_result").remove("result_until").commit()){settings.edit().remove(BARRIER).commit();WidgetCommand.ui.post(done);return;}
    WidgetCommand.sending.set(true);
@@ -46,8 +46,9 @@ final class ProfileWidgetCommand {
       if(index>=2&&RakApiVehicle.autostartAction(fields,caps,System.currentTimeMillis())!=index){message="Нет подтверждённого состояния автозапуска";return;}
       String field=index<2?"guard":RakApiVehicle.engineField(caps,fields),value=RakApiVehicle.commandValue(field,fields.optJSONObject(field));
       boolean explicit=RakApiVehicle.explicitManualAction(caps,verb);
-      if(!explicit&&(!"on".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection")))||!WidgetCommand.known(index,value))){message="Нет подтверждённого состояния HA";return;}
-      if(WidgetCommand.target(index,value)){message="По данным HA уже в нужном состоянии";confirmed=true;return;}
+     boolean manualStart=index==AutostartState.START&&RakApiVehicle.nonTecelManualStart(fields,caps,System.currentTimeMillis());
+      if(!explicit&&!manualStart&&(!"on".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection")))||!WidgetCommand.known(index,value))){message="Нет подтверждённого состояния HA";return;}
+      if(!manualStart&&WidgetCommand.target(index,value)){message="По данным HA уже в нужном состоянии";confirmed=true;return;}
       if(!valid.getAsBoolean()||!Boolean.TRUE.equals(session.commandCheck(verb).opt("available"))){message="Команда отменена или недоступна";return;}
       RakApiSession.Offer offer=session.prepareConfirmedCommand(verb,true);
       if(!valid.getAsBoolean())return;
@@ -66,14 +67,14 @@ final class ProfileWidgetCommand {
       }
      }
     }else if("tecel".equals(route.source)){
-     ProfileTecelCommand.Outcome result=ProfileTecelCommand.run(c,route,index,valid);message=result.message;confirmed=result.confirmed;
+     ProfileTecelCommand.Outcome result=ProfileTecelCommand.run(c,route,index,expectedStart,valid);message=result.message;confirmed=result.confirmed;
     }else{
      if(ExternalCloudSession.active.get()>0||TecelClient.inUse()||DirectCloudApi.cooldown(route.source)>0){message="Источник занят · повторите позже";return;}
      try(DirectCloudApi api=new DirectCloudApi(route.source,new JSONObject(route.credentials(c)))){
       DirectCloudModel.Vehicle before=selected(api,route);String initial=WidgetExternal.observation(before,route.source,index);
       ProfileWidgetRead.publish(c,route,ProfileWidgetRead.directSnapshot(before,route.source));
-      if(index>=2&&DirectCloudModel.autostart(before,route.source,System.currentTimeMillis(),SystemClock.elapsedRealtime()).action()!=index){message="Нет подтверждённого состояния автозапуска";return;}
-      if(!WidgetExternal.fresh(before,route.source)||!"on".equals(WidgetExternal.value(before,"connection"))||!WidgetExternal.known(initial)||!before.commands.contains(key)){message="Нет подтверждённого состояния или команда недоступна";return;}
+      if(index>=2&&DirectCloudModel.manualEngineAction(before,route.source,System.currentTimeMillis(),SystemClock.elapsedRealtime())!=index){message="Нет подтверждённого состояния автозапуска";return;}
+      if(!before.commands.contains(key)||index!=AutostartState.START&&(!WidgetExternal.fresh(before,route.source)||!"on".equals(WidgetExternal.value(before,"connection"))||!WidgetExternal.known(initial))){message="Нет подтверждённого состояния или команда недоступна";return;}
       if(WidgetExternal.target(index,initial)){message="По данным облака уже в нужном состоянии";confirmed=true;return;}
       if(!valid.getAsBoolean()||ExternalCloudSession.active.get()>0||TecelClient.inUse())return;
       attempted=true;message="Результат неизвестен · не повторяйте команду";

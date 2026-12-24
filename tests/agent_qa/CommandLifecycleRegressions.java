@@ -47,6 +47,8 @@ class RakApiVehicle{
  static String value(String k,JSONObject j){return "connection".equals(k)?"on":"off";}
  static String engineField(JSONObject c,JSONObject f){return "rpm";}static String commandValue(String f,JSONObject j){return "0";}
  static AutostartState autostart(JSONObject j,JSONObject c,long t){return new AutostartState();}
+ static int autostartAction(JSONObject j,JSONObject c,long t){return autostart(j,c,t).action(false);}
+ static boolean nonTecelManualStart(JSONObject j,JSONObject c,long t){return false;}
  static boolean explicitManualAction(JSONObject j,String a){return false;}static boolean autostartExtend(JSONObject a,JSONObject b,long n){return false;}
  static String baseline(String k,JSONObject j){return "base";}static String result(JSONObject j){return "result";}
  static class Access{

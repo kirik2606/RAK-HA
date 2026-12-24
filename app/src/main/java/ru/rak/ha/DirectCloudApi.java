@@ -403,19 +403,45 @@ final class DirectCloudApi implements AutoCloseable {
   }
   return false;
  }
+ // A new StarLine credential proves an account, not its continued permission on this car.
+ // Revalidate ownership and command catalogue only on session renewal, before the single send.
+ DirectCloudModel.Vehicle renewedStarlineStart(String id,DirectCloudModel.Vehicle prior)throws Exception{
+  JSONObject account=star("v2/user/"+numericId(credentials.opt("account"))+"/user_info",null);
+  JSONArray owned=account.optJSONArray("devices");JSONObject row=null;
+  for(int i=0;owned!=null&&i<owned.length();i++){
+   JSONObject candidate=owned.optJSONObject(i);
+   if(candidate!=null&&id.equals(DirectCloudModel.id(candidate.opt("device_id")))){
+    if(row!=null)throw new Failure("Неоднозначный автомобиль StarLine",false,false);row=candidate;
+   }
+  }
+  if(row==null||!DirectCloudModel.contains(row.optJSONArray("functions"),"state"))throw new Failure("Нет доступа к автомобилю StarLine",false,false);
+  Object controls=star("device/"+id+"/ctrls_library",null).opt("controls");
+  if(!(controls instanceof JSONObject||controls instanceof JSONArray))throw new Failure("Нет списка команд StarLine",false,false);
+  DirectCloudModel.Vehicle current=DirectCloudModel.reconcileStarline(prior,DirectCloudModel.starline(new JSONObject(row.toString()).put("controls",controls),true));
+  if(!id.equals(current.id)||DirectCloudModel.manualEngineAction(current,provider,System.currentTimeMillis(),SystemClock.elapsedRealtime())!=AutostartState.START)
+   throw new Failure("Команда StarLine недоступна",false,false);
+  return current;
+ }
  /** The selected device must have been observed in this session. Acknowledgement isn't execution. */
  boolean send(String id,String action)throws Exception{
   DirectCloudModel.Vehicle v=vehicles.get(id);
-  if(v==null||!v.commands.contains(action)||!"Connected".equals(v.state.opt("connection_state")))throw new Failure("Команда недоступна",false,false);
+  boolean explicitStart="autolaunch_on".equals(action);
+  if(v==null||!v.commands.contains(action)||!explicitStart&&!"Connected".equals(v.state.opt("connection_state")))throw new Failure("Команда недоступна",false,false);
   numericId(id);
-  if(!DirectCloudModel.commandFresh(v,provider,System.currentTimeMillis()))throw new Failure("Данные автомобиля устарели",false,false);
+  if(!explicitStart&&!DirectCloudModel.commandFresh(v,provider,System.currentTimeMillis()))throw new Failure("Данные автомобиля устарели",false,false);
   if("autolaunch_on".equals(action)||"autolaunch_off".equals(action)){
    int expected="autolaunch_on".equals(action)?AutostartState.START:AutostartState.STOP;
-   if(DirectCloudModel.autostart(v,provider,System.currentTimeMillis(),SystemClock.elapsedRealtime()).action()!=expected)
+   if(DirectCloudModel.manualEngineAction(v,provider,System.currentTimeMillis(),SystemClock.elapsedRealtime())!=expected)
     throw new Failure("Состояние автозапуска изменилось",false,false);
   }
   if("autolaunch_extend".equals(action)&&!DirectCloudModel.extendCommandAllowed(v,provider,System.currentTimeMillis(),SystemClock.elapsedRealtime()))throw new Failure("Нет подтверждённого времени для продления",false,false);
-  if(DirectCloudModel.STARLINE.equals(provider)){if(!DirectCloudModel.starlineFresh(v.activity,System.currentTimeMillis()))throw new Failure("Данные StarLine устарели",false,false);JSONObject payload=DirectCloudModel.starlineCommand(v,action);renewStar();if(!DirectCloudModel.starlineFresh(v.activity,System.currentTimeMillis()))throw new Failure("Данные StarLine устарели",false,false);if("autolaunch_extend".equals(action)&&!DirectCloudModel.extendCommandAllowed(v,provider,System.currentTimeMillis(),SystemClock.elapsedRealtime()))throw new Failure("Истекло время для продления",false,false);return starAsync(id,starAsyncPayload(payload));}
+  if(DirectCloudModel.STARLINE.equals(provider)){
+   JSONObject previousAuth=credentials;renewStar();
+   if(explicitStart&&credentials!=previousAuth)v=renewedStarlineStart(id,v);
+   if(!explicitStart&&!DirectCloudModel.starlineFresh(v.activity,System.currentTimeMillis()))throw new Failure("Данные StarLine устарели",false,false);
+   if("autolaunch_extend".equals(action)&&!DirectCloudModel.extendCommandAllowed(v,provider,System.currentTimeMillis(),SystemClock.elapsedRealtime()))throw new Failure("Истекло время для продления",false,false);
+   return starAsync(id,starAsyncPayload(DirectCloudModel.starlineCommand(v,action)));
+  }
   if(DirectCloudModel.ZONT.equals(provider)){zont("set_io_port","autolaunch_extend".equals(action)?DirectCloudModel.zontExtension(v,System.currentTimeMillis()):action.startsWith("heater_")?DirectCloudModel.zontHeaterCommand(v,action):action.startsWith("siren_")||"autolaunch_combined".equals(action)?DirectCloudModel.zontExtraCommand(v,action):DirectCloudModel.zontCommand(id,action));return false; }
   JSONObject reply=request(url(PANDORA_API,"api/devices/command"),form("id",id,"command",String.valueOf(DirectCloudModel.pandoraCommand(action)),"access_token",secret(credentials,"token")),Collections.emptyMap()).object();
   return pandoraCommandAck(reply,id);

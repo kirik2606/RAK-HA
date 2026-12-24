@@ -194,6 +194,10 @@ final class RakManualTecelDashboardProbe {
             start(a,false,"explicit readiness denial wins after physical stop");
             snapshot(a,manualCaps(true),new JSONObject());
             start(a,false,"missing snapshot cannot erase explicit readiness denial");
+            JSONObject rotated=manualCaps(true);
+            rotated.getJSONObject("native_manual_tecel_start").put("proof_generation",UUID.randomUUID().toString());
+            snapshot(a,rotated,new JSONObject());
+            start(a,true,"new native authorization supersedes an omitted local readiness denial");
             snapshot(a,manualCaps(true),new JSONObject().put("remote_start_readiness",
                 fields("ready",System.currentTimeMillis())));
             start(a,true,"newer explicit ready clears its own veto");

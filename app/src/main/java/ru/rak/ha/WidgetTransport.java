@@ -54,7 +54,7 @@ final class WidgetTransport implements AutoCloseable {
             for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,RakApiVehicle.permittedCommand(s.capabilities,RakApiVehicle.action(key))?"v1":"");
             boolean independent=RakApiVehicle.available(s.capabilities,"tecel_session_independent");
             AutostartState auto=RakApiVehicle.autostart(s.fields,s.capabilities,s.received);
-            ed.putBoolean("tecel_session_independent",independent).putInt("autostart_action",auto.action(independent&&RakApiVehicle.explicitManualAction(s.capabilities,"start"))).putLong("autostart_checked",s.received).apply();
+            ed.putBoolean("tecel_session_independent",independent).putInt("autostart_action",RakApiVehicle.autostartAction(s.fields,s.capabilities,s.received)).putLong("autostart_checked",s.received).apply();
             String remote=auto.active==null?"unknown":auto.active?"on":"off";
             String physical=auto.running==null?"unknown":auto.running?"on":"off";
             VehicleWidgets.publish(c,device,values,!independent&&!"on".equals(values[9]),s.received,ids,null,physical,remote);

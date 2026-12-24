@@ -21,23 +21,24 @@ is_telemetry_stable = version == "5.4.5"
 is_ui_ux_stable = version == "5.4.13"
 is_retained_tecel_stable = version == "5.4.14"
 is_inline_refresh_stable = version == "5.4.16"
-is_audit_fixes_stable = version == "5.4.23"
+is_autostart_availability_stable = version == "5.4.24"
+is_audit_fixes_stable = version == "5.4.23" or is_autostart_availability_stable
 is_field_consistency_stable = version == "5.4.22" or is_audit_fixes_stable
 is_silent_deferred_stable = version == "5.4.21" or is_field_consistency_stable
 is_post_command_stable = version == "5.4.20" or is_silent_deferred_stable
-is_cache_read_stable = version in {"5.4.19","5.4.20","5.4.21","5.4.22","5.4.23"}
-is_zont_gps_stable = version in {"5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23"}
-is_tecel_timer_stable = version in {"5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23"}
-is_manual_tecel_stable = version in {"5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23"}
+is_cache_read_stable = version in {"5.4.19","5.4.20","5.4.21","5.4.22","5.4.23","5.4.24"}
+is_zont_gps_stable = version in {"5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23","5.4.24"}
+is_tecel_timer_stable = version in {"5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23","5.4.24"}
+is_manual_tecel_stable = version in {"5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23","5.4.24"}
 is_nonpublishing_full = is_ui_ux_stable or is_retained_tecel_stable or is_manual_tecel_stable
 is_telemetry_ux_stable = version == "5.4.12"
-is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23"}
+is_native_cached_stable = version in {"5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23","5.4.24"}
 is_tecel_recovery_stable = version == "5.4.10"
 is_ha_vehicle_link_stable = version == "5.4.9"
-is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23"}
-is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23"}
-is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23"}
-autostart_workflow_name = ("audit-fixes-verify-v5423.yml" if is_audit_fixes_stable else "data-consistency-verify-v5422.yml" if is_field_consistency_stable else "ha-deferred-verify-v5421.yml" if is_silent_deferred_stable else "tecel-command-verify-v5420.yml" if is_post_command_stable else "tecel-cache-verify-v5419.yml" if is_cache_read_stable else "zont-gps-verify-v5418.yml" if is_zont_gps_stable else "tecel-timer-verify-v5417.yml" if is_tecel_timer_stable else
+is_dashboard_freshness_stable = version in {"5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23","5.4.24"}
+is_tecel_autostart_stable = version in {"5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23","5.4.24"}
+is_autostart_stable = version in {"5.4.6", "5.4.7", "5.4.8", "5.4.9", "5.4.10", "5.4.11", "5.4.12", "5.4.13", "5.4.14", "5.4.15", "5.4.16", "5.4.17", "5.4.18","5.4.19","5.4.20","5.4.21","5.4.22","5.4.23","5.4.24"}
+autostart_workflow_name = ("autostart-availability-verify-v5424.yml" if is_autostart_availability_stable else "audit-fixes-verify-v5423.yml" if is_audit_fixes_stable else "data-consistency-verify-v5422.yml" if is_field_consistency_stable else "ha-deferred-verify-v5421.yml" if is_silent_deferred_stable else "tecel-command-verify-v5420.yml" if is_post_command_stable else "tecel-cache-verify-v5419.yml" if is_cache_read_stable else "zont-gps-verify-v5418.yml" if is_zont_gps_stable else "tecel-timer-verify-v5417.yml" if is_tecel_timer_stable else
                           "ha-inline-verify-v5416.yml" if is_inline_refresh_stable else
                           "tecel-manual-start-verify-v5415.yml" if is_manual_tecel_stable else
                           "tecel-retained-stable-v5414.yml" if is_retained_tecel_stable else
@@ -60,7 +61,7 @@ if is_telemetry_review:
 assert "v5.4.4 " in workflow and "RAK-HA-v5.4.4.apk" in workflow
 assert "v" + version + " " in workflow
 if is_nonpublishing_full:
-    code = "163" if is_audit_fixes_stable else "162" if is_field_consistency_stable else "161" if is_silent_deferred_stable else "160" if is_post_command_stable else "159" if is_cache_read_stable else "158" if is_zont_gps_stable else "157" if is_tecel_timer_stable else "156" if is_inline_refresh_stable else "155" if is_manual_tecel_stable else "154" if is_retained_tecel_stable else "153"
+    code = "164" if is_autostart_availability_stable else "163" if is_audit_fixes_stable else "162" if is_field_consistency_stable else "161" if is_silent_deferred_stable else "160" if is_post_command_stable else "159" if is_cache_read_stable else "158" if is_zont_gps_stable else "157" if is_tecel_timer_stable else "156" if is_inline_refresh_stable else "155" if is_manual_tecel_stable else "154" if is_retained_tecel_stable else "153"
     assert "candidate.apk" in autostart_stable_workflow and f"versionCode='{code}' versionName='{version}'" in autostart_stable_workflow
 else:
     assert "RAK-HA-v" + version + ".apk" in workflow
@@ -314,8 +315,8 @@ snapshot = (java / "DashboardSnapshot.java").read_text()
 assert "c.dashboardSensor(e)" in snapshot and "values.keySet().retainAll(next.keySet())" in snapshot
 assert "c.states.put" not in snapshot and "c.entities.put" not in snapshot
 if is_autostart_stable:
-    assert 'return state.action();' in cloud and 'AutostartState autostartStatus()' in cloud
-    assert 'DirectCloudModel.autostart(v,provider,System.currentTimeMillis(),SystemClock.elapsedRealtime()).action()!=expected' in (java / "DirectCloudApi.java").read_text()
+    assert 'RakApiVehicle.autostartAction(rakAutostartFields,rakCaps,System.currentTimeMillis()):state.action()' in cloud and 'AutostartState autostartStatus()' in cloud
+    assert 'DirectCloudModel.manualEngineAction(v,provider,System.currentTimeMillis(),SystemClock.elapsedRealtime())!=expected' in (java / "DirectCloudApi.java").read_text()
 else:
     assert cloud.count('if(!ready||!independentTecel()&&!"on".equals(stateOf("binary_sensor","connection")))') == 2
 assert 'dynamicCommand(commandGroup(KEYS[i]))==i&&manualClosedAction(i)' in cloud
@@ -441,7 +442,7 @@ current = compatibility["releases"][version]
 assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
 assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
 if not is_candidate:
-    assert current["stable_integration"]["version"] == ("2.0.15" if is_audit_fixes_stable else "2.0.14" if is_field_consistency_stable else "2.0.13" if is_tecel_timer_stable else "2.0.12" if is_manual_tecel_stable else "2.0.11" if is_retained_tecel_stable else "2.0.10" if is_ui_ux_stable or is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
+    assert current["stable_integration"]["version"] == ("2.0.16" if is_autostart_availability_stable else "2.0.15" if is_audit_fixes_stable else "2.0.14" if is_field_consistency_stable else "2.0.13" if is_tecel_timer_stable else "2.0.12" if is_manual_tecel_stable else "2.0.11" if is_retained_tecel_stable else "2.0.10" if is_ui_ux_stable or is_telemetry_ux_stable else "2.0.9" if is_native_cached_stable else "2.0.8" if is_tecel_autostart_stable else "2.0.7" if is_autostart_stable else "2.0.6" if is_telemetry_stable else "2.0.5")
     assert re.fullmatch(r"[a-f0-9]{40}", current["stable_integration"]["revision"])
     assert ".stable_integration.revision" in workflow
 assert current["android_api"] == ["29", "35", "36", "37.0"]
@@ -515,13 +516,16 @@ elif is_autostart_stable:
         if is_audit_fixes_stable:
             expected_versions.add("2.0.15")
             expected_car_versions.update({"2.0.16","2.0.17"})
+        if is_autostart_availability_stable:
+            expected_versions.add("2.0.16")
+            expected_car_versions.update({"2.0.18","2.0.19"})
         assert {row["version"] for row in current["integration"]} == expected_versions
         assert {row["version"] for row in current["rak_car"]} == expected_car_versions
         assert "tests/stage_native_phase_fixture.py" in autostart_stable_workflow
         assert "matrix.car_revision" in autostart_stable_workflow
         if is_dashboard_freshness_stable:
-            prior = "5.4.22" if is_audit_fixes_stable else "5.4.21" if is_field_consistency_stable else "5.4.20" if is_silent_deferred_stable else "5.4.19" if is_post_command_stable else "5.4.18" if is_cache_read_stable else "5.4.17" if is_zont_gps_stable else "5.4.16" if is_tecel_timer_stable else "5.4.15" if is_inline_refresh_stable else "5.4.14" if is_manual_tecel_stable else "5.4.13" if is_retained_tecel_stable else "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
-            feature = "release/audit-fixes-v5423" if is_audit_fixes_stable else "release/data-consistency-v5422" if is_field_consistency_stable else "release/ha-deferred-v5421" if is_silent_deferred_stable else "release/tecel-post-command-v5420" if is_post_command_stable else "release/verified-tecel-cache-v5419" if is_cache_read_stable else "release/verified-zont-gps-v5418" if is_zont_gps_stable else "release/verified-tecel-timer-v5417" if is_tecel_timer_stable else "release/verified-ha-refresh-v5416" if is_inline_refresh_stable else "fix/tecel-manual-start-request-20261221" if is_manual_tecel_stable else "feature/verified-tecel-stable-v5414" if is_retained_tecel_stable else "feature/verified-android-inset-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
+            prior = "5.4.23" if is_autostart_availability_stable else "5.4.22" if is_audit_fixes_stable else "5.4.21" if is_field_consistency_stable else "5.4.20" if is_silent_deferred_stable else "5.4.19" if is_post_command_stable else "5.4.18" if is_cache_read_stable else "5.4.17" if is_zont_gps_stable else "5.4.16" if is_tecel_timer_stable else "5.4.15" if is_inline_refresh_stable else "5.4.14" if is_manual_tecel_stable else "5.4.13" if is_retained_tecel_stable else "5.4.12" if is_ui_ux_stable else "5.4.11" if is_telemetry_ux_stable else "5.4.10" if is_native_cached_stable else "5.4.9" if is_tecel_recovery_stable else "5.4.8" if is_ha_vehicle_link_stable else "5.4.7"
+            feature = "release/autostart-availability-v5424" if is_autostart_availability_stable else "release/audit-fixes-v5423" if is_audit_fixes_stable else "release/data-consistency-v5422" if is_field_consistency_stable else "release/ha-deferred-v5421" if is_silent_deferred_stable else "release/tecel-post-command-v5420" if is_post_command_stable else "release/verified-tecel-cache-v5419" if is_cache_read_stable else "release/verified-zont-gps-v5418" if is_zont_gps_stable else "release/verified-tecel-timer-v5417" if is_tecel_timer_stable else "release/verified-ha-refresh-v5416" if is_inline_refresh_stable else "fix/tecel-manual-start-request-20261221" if is_manual_tecel_stable else "feature/verified-tecel-stable-v5414" if is_retained_tecel_stable else "feature/verified-android-inset-v5413" if is_ui_ux_stable else "feature/telemetry-ux-v5412" if is_telemetry_ux_stable else "feature/native-cached-autostart-v5411" if is_native_cached_stable else "feature/tecel-recovery-v5410" if is_tecel_recovery_stable else "feature/vehicle-data-availability-v549" if is_ha_vehicle_link_stable else "feature/dashboard-freshness-v548"
             assert f"previous: ['{prior}']" in autostart_stable_workflow and current["previous_apk"] == prior
             assert f"git/ref/heads/{feature}" in autostart_stable_workflow
             if not is_nonpublishing_full:
@@ -560,7 +564,7 @@ elif is_autostart_stable:
                 assert current["android_api"] == previous["android_api"]
                 if is_manual_tecel_stable:
                     assert (current["rak_car"][:-2] if is_audit_fixes_stable else current["rak_car"][:-1] if is_field_consistency_stable else current["rak_car"] if is_inline_refresh_stable or is_silent_deferred_stable else current["rak_car"][:-1]) == previous["rak_car"]
-                    assert (current["previous_apk_revision"] if is_audit_fixes_stable else previous["apk_revision"]) == ("1ecedb227a47cae34ea07180084c13bf8af77953" if is_audit_fixes_stable else "a043c5a127118018107678b70df3351b969f4ba4" if is_field_consistency_stable else "54ca9725d4132b1f13cde1fa8338c2580d47dc6c" if is_silent_deferred_stable else "1681de6bf06dbfdd37178a8b5992b4c61e57bb6a" if is_post_command_stable else "c044215d33cc86ec4f9f6fa9a755549acb5eb2a2" if is_cache_read_stable else "f072a9b800cbbf9412e925880edc4ebe47d79716" if is_zont_gps_stable else "a0f196897215521df08ea58774e0dc8ee2ad86e9" if is_tecel_timer_stable else "1b3f666e894db0e814d69b5f62b7cacf982a1a66" if is_inline_refresh_stable
+                    assert (current["previous_apk_revision"] if is_audit_fixes_stable else previous["apk_revision"]) == ("6f9a4a9dad5eaaab793117db3e7967ac994430bb" if is_autostart_availability_stable else "1ecedb227a47cae34ea07180084c13bf8af77953" if is_audit_fixes_stable else "a043c5a127118018107678b70df3351b969f4ba4" if is_field_consistency_stable else "54ca9725d4132b1f13cde1fa8338c2580d47dc6c" if is_silent_deferred_stable else "1681de6bf06dbfdd37178a8b5992b4c61e57bb6a" if is_post_command_stable else "c044215d33cc86ec4f9f6fa9a755549acb5eb2a2" if is_cache_read_stable else "f072a9b800cbbf9412e925880edc4ebe47d79716" if is_zont_gps_stable else "a0f196897215521df08ea58774e0dc8ee2ad86e9" if is_tecel_timer_stable else "1b3f666e894db0e814d69b5f62b7cacf982a1a66" if is_inline_refresh_stable
                         else "25e4778cf8f6ae17cf08150e62c9f725f1697c72")
                     assert "PRIZRAK_SIGNING" not in autostart_stable_workflow and "secrets." not in autostart_stable_workflow
                     assert "test_signed_upgrade.sh" in autostart_stable_workflow and "RAK_DISPOSABLE_SIGNER=1" in autostart_stable_workflow
@@ -729,9 +733,10 @@ assert 'SecureStorage.writeProfile' in main and 'static synchronized void writeP
 profile_widget=(java/'ProfileWidgetRead.java').read_text()
 assert 'SecureStorage.readProfileText' in profile_widget and 'VehicleProfiles.swap' not in profile_widget
 # The unified authorization guard is mandatory for every direct Tecel command.
-tecel_command_guard=tecel_client.split("boolean confirmedCommandAvailable(String device,String key){",1)[1].split("int manualSessionCommand(",1)[0]
-for required_guard in ("!explicitReadOnly", "!closed", "listed", "handshake", "watchConfirmed", "watchRequest<0", "commands.isEmpty()", "hubConnected()", "restriction(context).isEmpty()", "watchedDevice(id)", "!controlDenied.contains(id)", "TecelModel.manualCapability", "explicitCommandGrant.getAsBoolean()", "device.equals(selectedOnly)"):
+tecel_command_guard=tecel_client.split("String commandBlockReason(String device,String key){",1)[1].split("boolean confirmedCommandAvailable(",1)[0]
+for required_guard in ("explicitReadOnly", "closed", "!listed", "!handshake", "!watchConfirmed", "watchRequest>=0", "!commands.isEmpty()", "!hubConnected()", "restriction(context)", "!limit.isEmpty()", "!watchedDevice(id)", "controlDenied.contains(id)", "streamStartRights.denied(id)", "TecelModel.manualCapability", "explicitCommandGrant.getAsBoolean()", "device.equals(selectedOnly)"):
     assert required_guard in tecel_command_guard, required_guard
+assert "return commandBlockReason(device,key).isEmpty();" in tecel_client.split("boolean confirmedCommandAvailable(String device,String key){",1)[1].split("int manualSessionCommand(",1)[0]
 assert "return c!=null&&c.getConnectionState()==HubConnectionState.CONNECTED;" in tecel_client.split("boolean hubConnected()",1)[1].split("void postLater",1)[0]
 tecel_command_body=tecel_client.split("int command(String device,String key)throws Exception{",1)[1]
 assert tecel_command_body.index("if(!confirmedCommandAvailable(device,key))") < tecel_command_body.index("invokeAsync(target,")
@@ -822,7 +827,12 @@ assert "void chooseHaManual(" not in cloud and "void chooseUnknown(" not in clou
 assert "boolean enabled=k>=0&&usableCommand(k)" in cloud
 if is_autostart_stable:
     assert 'LinkStatus.observationRecent(p.getLong("autostart_checked",0),now)' in widgets
-    assert 'group==0?desiredAction(0,actionStale,guard,engine):actionStale?-1:commandEngine' in widgets
+    # Both widget layouts consume the same action that is re-authorized before transport.
+    assert "group==0?desiredAction(0,actionStale,guard,engine):shownEngine" in widgets
+    assert "TecelStartAttempts.blocksWidgetStart" in widgets and "TecelStartAttempts.veto" in widgets
+    for filename in ("WidgetTecel.java", "ProfileTecelCommand.java"):
+        transport=(java/filename).read_text()
+        assert "TecelStartAttempts.reserve" in transport and "client.boundHumanStartSupported" in transport
 else:
     assert "desiredAction(group,actionStale,guard,commandEngine)" in widgets
 

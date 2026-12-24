@@ -20,7 +20,8 @@ with tempfile.TemporaryDirectory() as tmp:
     wire=['available','value','typedValue','unit','observed','measured','timestamp','sourcePacket','proofMeasured','directEvidence','presentation','lastKnownValue','id','field','fields']
     (out/'RakApiVehicle.java').write_text('package ru.rak.ha; import org.json.*; import java.util.*; final class RakApiVehicle {'+fields+'\n'.join(method(api,n) for n in wire)+'\n}')
     classes='DirectCloudModel PandoraStreamState ZontGps TecelModel TecelTelemetry VehicleSafety AutostartState WidgetFieldView HaVehicleLinkSnapshot HaVehicleLink HaVehicleRefresh RakCommandObservation'.split()
-    subprocess.run(['java','-m','jdk.compiler/com.sun.tools.javac.Main','-cp',str(args.json_jar),'-d',tmp,str(out/'RakApiVehicle.java'),str(tests/'ProviderStateRegressions.java'),*[str(src/(n+'.java')) for n in classes]],check=True)
+    subprocess.run(['java','-m','jdk.compiler/com.sun.tools.javac.Main','-cp',str(args.json_jar),'-d',tmp,str(out/'RakApiVehicle.java'),str(tests/'ProviderStateRegressions.java'),str(tests/'ExternalManualStartChecks.java'),*[str(src/(n+'.java')) for n in classes]],check=True)
+    subprocess.run(['java','-cp',tmp+os.pathsep+str(args.json_jar),'ru.rak.ha.ExternalManualStartChecks'],check=True)
     if args.gps_fixture:
         (out/'VehicleMap.java').write_text('package ru.rak.ha; final class VehicleMap {'+method((src/'VehicleMap.java').read_text(),'coordinates')+'}')
         (out/'GpsWireReplay.java').write_text('package ru.rak.ha; public final class GpsWireReplay {public static void main(String[] args)throws Exception{ZontGatewayWireChecks.run(java.nio.file.Files.readString(java.nio.file.Path.of(args[0])),VehicleMap::coordinates);System.out.println("Exact ZONT wire fixture PASS");}}')

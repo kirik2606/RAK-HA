@@ -349,6 +349,23 @@ final class DirectCloudModel {
   JSONObject state=mergeStarlineFields(prior.state,incoming.state);
   return new Vehicle(incoming.id,incoming.name,state,incoming.commands,incoming.starControls,Math.max(incoming.activity,prior.activity));
  }
+ // Explicit human Start is a bound capability, not a proof of vehicle state.
+ // The stricter live reducer still owns Stop, Extend, display and observations.
+ static int manualEngineAction(Vehicle v,String provider,long now,long elapsed){
+  if(v==null||!(STARLINE.equals(provider)||PANDORA.equals(provider)||ZONT.equals(provider)))return AutostartState.NONE;
+  AutostartState live=autostart(v,provider,now,elapsed);
+  if(live.action()==AutostartState.STOP)return v.commands.contains("autolaunch_off")?AutostartState.STOP:AutostartState.NONE;
+  JSONObject s=v.state;
+  if(!v.commands.contains("autolaunch_on")||Boolean.TRUE.equals(s.opt("remote_start"))
+      ||"starting".equals(s.opt("remote_start_phase"))||"on".equals(s.opt("remote_start_phase"))
+      ||"blocked".equals(s.opt("remote_start_readiness"))
+      ||(STARLINE.equals(provider)||PANDORA.equals(provider))&&"Open".equals(s.opt("hood")))return AutostartState.NONE;
+  Boolean reported=bool(s.opt("engine_running"));String rpm=s.optString("rpm","");
+  Boolean inferred=AutostartState.runningFromRpm(rpm,null);
+  Boolean running=AutostartState.physical(reported,measuredAt(v,provider,"engine_running",0),rpm,measuredAt(v,provider,"rpm",0));
+  if(Boolean.TRUE.equals(running)||running==null&&(Boolean.TRUE.equals(reported)||Boolean.TRUE.equals(inferred)))return AutostartState.NONE;
+  return AutostartState.START;
+ }
  static AutostartState autostart(Vehicle v,String provider,long now,long elapsed){
   if(v==null)return new AutostartState(null,null,null,null,AutostartState.Phase.UNKNOWN,AutostartState.Readiness.UNKNOWN,false,true,null,null);
   JSONObject s=v.state;
@@ -467,7 +484,7 @@ final class DirectCloudModel {
     :("guard_on".equals(command)?"SafeGuardOn":"SafeGuardOff").equals(v.state.opt(field)));
  }
  static Vehicle reconcileZont(Vehicle prior,JSONObject raw,JSONObject modern,long received)throws JSONException{
-  // Preserve the last authenticated temperature slot catalogue, not grants.
+  // Never reuse another vehicle's evidence, privilege or temperature mapping.
   String id=id(raw.has("id")?raw.opt("id"):raw.opt("device_id"));
   if(prior!=null&&!prior.id.equals(id))prior=null;
   JSONObject effective=raw;
@@ -493,6 +510,12 @@ final class DirectCloudModel {
     {"doors","io.doors"},{"siren","io.siren"},{"gsm_level","io.gsm-state.level"},{"sim_1_vendor","io.gsm-state.operator"},{"balance","io.balance-value"}};
   for(String[] pair:fields)copyZontField(prior,state,clocks,observed,pair[0],TecelModel.touched(raw,pair[1])&&(state.has(pair[0])||TecelModel.unavailable(TecelModel.component(raw,pair[1]))),received);
   copyZontField(prior,state,clocks,observed,"connection_state",modern.has("online")&&(state.has("connection_state")||TecelModel.unavailable(modern.opt("online"))),received);
+  // A partial config can omit engine:false without revoking that explicit restriction.
+  Object configured=TecelModel.component(raw,"io.auto-ignition.configuration.engine");
+  copyZontField(prior,state,clocks,observed,"zont_engine_enabled",configured instanceof Boolean,received);
+  if(configured instanceof Boolean&&received>=clocks.optLong("zont_engine_enabled",0))
+   state.put("zont_engine_enabled",configured);
+  if(Boolean.FALSE.equals(state.opt("zont_engine_enabled")))state.put("remote_start_readiness","blocked");
   zontRemoteFields(prior,raw,state,clocks,observed,received);
   JSONArray slots=object(effective,"temperature_conf").optJSONArray("assignments"),readings=object(raw,"io").optJSONArray("temperature");
   if(slots!=null)state.put("provider_temperature_slots",slots);
@@ -509,6 +532,18 @@ final class DirectCloudModel {
    copyZontField(prior,state,clocks,observed,temp[0],touched,received);
   }
   state.put("provider_io_field_at",clocks);state.put("provider_io_observed",observed);
+  // This authenticated device row reports the existing port's state but may
+  // omit its unchanged metadata. A complete row with NO such port, explicit
+  // null/false/malformed available, loss of the device, or new API instance
+  // never inherits the prior grant. Never synthesize Stop, Extend or Combined.
+  JSONObject autoPort=object(raw,"io").optJSONObject("auto-ignition");
+  if(prior!=null&&prior.commands.contains("autolaunch_on")&&autoPort!=null&&!autoPort.has("available")
+      &&(Arrays.asList("disabled","enabled","enabling","webasto","webasto-confirmed").contains(autoPort.opt("state"))
+        ||object(autoPort,"current_mode").opt("engine") instanceof Boolean
+        ||object(autoPort,"configuration").opt("engine") instanceof Boolean)){
+   Set<String> bounded=new HashSet<>(live.commands);bounded.add("autolaunch_on");
+   return new Vehicle(live.id,live.name,state,bounded);
+  }
   return live;
  }
  // The legacy protocol can report a phase and engine mode separately.
@@ -579,6 +614,9 @@ final class DirectCloudModel {
  static Vehicle pandora(JSONObject raw,JSONObject stats,JSONObject times)throws JSONException{
   String id=id(raw.opt("id"));if(id.isEmpty()||!"alarm".equals(raw.opt("type")))return null;
   JSONObject state=new JSONObject();Set<String> commands=new HashSet<>();
+  // Account device features are independent of whether /updates returned a bitmask.
+  JSONObject declared=object(raw,"features");
+  if(feature(declared,"autostart")&&!feature(declared,"no_autorun"))commands.add("autolaunch_on");
   if(stats!=null){
    toggle(state,"connection_state",bitBoolean(stats.opt("online")),"Connected","Disconnected");
    stats=pandoraStats(stats);

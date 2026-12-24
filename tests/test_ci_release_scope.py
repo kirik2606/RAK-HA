@@ -38,10 +38,17 @@ class ReleaseScopeChecks(unittest.TestCase):
                          {("2.0.7","2.0.5"),("2.0.14","2.0.16"),("2.0.15","2.0.17")})
         self.assertEqual(len(selected), 12)
         self.assertEqual(len(gateway_matrix(current,"historical")), 36)
+        successor = releases["5.4.24"]
+        self.assertEqual(successor["integration"][:-1], current["integration"])
+        self.assertEqual(successor["rak_car"][:-2], current["rak_car"])
+        self.assertEqual({(v["server"],v["car_version"]) for v in gateway_matrix(successor)},
+                         {("2.0.7","2.0.5"),("2.0.15","2.0.17"),("2.0.16","2.0.19")})
+        self.assertEqual(len(gateway_matrix(successor)), 12)
+        self.assertEqual(len(gateway_matrix(successor,"historical")), 40)
 
     def test_full_fixture_exercises_successor_in_every_modern_lane(self):
         import ast
-        current = json.loads((ROOT / "COMPATIBILITY.json").read_text())["releases"]["5.4.23"]
+        current = json.loads((ROOT / "COMPATIBILITY.json").read_text())["releases"]["5.4.24"]
         latest = current["stable_integration"]["version"]
         driver = ast.parse((ROOT / "tests/test_rak_api_android.py").read_text())
         modern = []
@@ -60,7 +67,7 @@ class ReleaseScopeChecks(unittest.TestCase):
 
     def test_store_upgrade_probe_matches_exact_candidate_and_predecessor(self):
         releases = json.loads((ROOT / "COMPATIBILITY.json").read_text())["releases"]
-        version = "5.4.23"
+        version = "5.4.24"
         current = releases[version]
         previous_version = current["previous_apk"]
         previous = releases[previous_version]

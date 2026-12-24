@@ -61,6 +61,20 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
   String[] doors=new String[6];for(int i=0;i<6;i++)doors[i]=valid?p.getString(KEYS[i],""):"";int engine=valid&&rpmFresh?VehicleSafety.rpm(p.getString("rpm","")):-1;if(valid&&(external||independent||!direct)){String evidence=p.getString("engine_running","");if("on".equals(evidence))engine=1;else if("off".equals(evidence))engine=0;else if((independent||!direct)&&"unknown".equals(evidence))engine=-1;}
   boolean starline="starline".equals(source);if(starline&&!DirectCloudModel.starlineFresh(p.getLong("starline_activity",0),now))stale=true;int commandEngine=LinkStatus.observationRecent(p.getLong("autostart_checked",0),now)?p.getInt("autostart_action",-1):-1;
   boolean actionStale=independent?!valid||failed:stale;
+  boolean retainedProviderStart=(external||!direct&&!independent)&&valid&&!failed&&p.getInt("autostart_action",-1)==AutostartState.START;
+  int shownEngine=retainedProviderStart?AutostartState.START:actionStale?-1:commandEngine;
+  // A widget prepares a foreground confirmation, never a command. An uncertain
+  // measurement or failed refresh is not a negative capability. Keep real vetoes,
+  // identity binding and every live catalog/dispatch check.
+  if("tecel".equals(source)&&bindingAllowed&&!VehicleProfiles.drafting(settings)&&LegalScreen.accepted(c)
+     &&!selected.isEmpty()){
+   String scope=archived?pinned:VehicleProfiles.active(settings);
+   if(shownEngine!=AutostartState.STOP){
+    boolean knownRunning=valid&&("on".equals(p.getString("engine_running",""))||"on".equals(p.getString("remote_start","")));
+    shownEngine=!knownRunning&&!TecelStartAttempts.veto(c,scope,selected)
+      &&!TecelStartAttempts.blocksWidgetStart(c,source,scope,selected,AutostartState.START)?AutostartState.START:AutostartState.NONE;
+   }
+  }
   int resource;boolean hasCar=false,hasTime=false,hasControls=false;
   if(kind==0){
    hasControls=true;
@@ -110,24 +124,24 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
    else{bh=Math.max(32,Math.min(availableHeight-8,(availableWidth-8)/2*.85f));bw=Math.max(40,Math.min((availableWidth-8)/2,bh*1.85f));}
    if(Build.VERSION.SDK_INT>=31){int unit=android.util.TypedValue.COMPLEX_UNIT_DIP;float font=Math.max(10,Math.min(22,Math.min(bh*.21f,bw*.14f)));float icon=Math.max(18,Math.min(56,Math.min(bh*(horizontal?.46f:.42f),bw*.38f)));for(int group=0;group<2;group++){v.setViewLayoutWidth(BUTTONS[group],bw,unit);v.setViewLayoutHeight(BUTTONS[group],bh,unit);v.setViewLayoutWidth(BUTTON_ICONS[group],icon,unit);v.setViewLayoutHeight(BUTTON_ICONS[group],icon,unit);v.setTextViewTextSize(BUTTON_LABELS[group],android.util.TypedValue.COMPLEX_UNIT_SP,font);}}
    int[] spinners={R.id.widget_guard_loading,R.id.widget_engine_loading};
-   int guardIndex=archived&&!ProfileWidgetCommand.supported(route)?-1:allowedAction(p,direct&&!external,desiredAction(0,actionStale,guard,engine)),engineIndex=archived&&!ProfileWidgetCommand.supported(route)?-1:allowedAction(p,direct&&!external,actionStale?-1:commandEngine);
+   int guardIndex=archived&&!ProfileWidgetCommand.supported(route)?-1:allowedAction(p,direct&&!external,desiredAction(0,actionStale,guard,engine)),engineIndex=archived&&!ProfileWidgetCommand.supported(route)?-1:allowedAction(p,direct&&!external,shownEngine);
    for(int group=0;group<2;group++){int i=group==0?guardIndex:engineIndex;int resultIndex=WidgetCommand.index(resultAction),pendingIndex=WidgetCommand.index(commandAction);boolean pending=commandBusy&&pendingIndex>=0&&(group==0?pendingIndex<2:pendingIndex>=2);boolean result=!commandResult.isEmpty()&&resultIndex>=0&&(group==0?resultIndex<2:resultIndex>=2);
-    String label=!bindingAllowed?"Выберите авто":queued?"Ожидание":failed?"Нет связи":i<0?"Обновить":LABELS[i];
-    int icon=i<0?(group==0?R.drawable.ic_lock:R.drawable.ic_engine):ICONS[i];if(pending)icon=ICONS[pendingIndex];else if(queued||failed)icon=R.drawable.ic_widget_refresh;
+    String label=!bindingAllowed?"Выберите авто":queued?"Ожидание":i>=0?LABELS[i]:failed?"Нет связи":"Обновить";
+    int icon=i<0?(group==0?R.drawable.ic_lock:R.drawable.ic_engine):ICONS[i];if(pending)icon=ICONS[pendingIndex];else if(queued||failed&&i<0)icon=R.drawable.ic_widget_refresh;
     boolean spin=pending&&MotionUi.enabled();v.setViewVisibility(BUTTON_ICONS[group],spin?View.GONE:View.VISIBLE);v.setViewVisibility(spinners[group],spin?View.VISIBLE:View.GONE);if(Build.VERSION.SDK_INT>=31){float glyph=Math.max(18,Math.min(56,Math.min(bh*(horizontal?.46f:.42f),bw*.38f)));v.setViewLayoutWidth(spinners[group],glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);v.setViewLayoutHeight(spinners[group],glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);}
-    v.setImageViewResource(BUTTON_ICONS[group],icon);v.setInt(BUTTON_ICONS[group],"setColorFilter",pending?colors.accent:result?(resultSuccess?colors.accent:colors.warn):failed?colors.warn:reading?colors.accent:i<0?colors.muted:colors.accent);
+    v.setImageViewResource(BUTTON_ICONS[group],icon);v.setInt(BUTTON_ICONS[group],"setColorFilter",pending?colors.accent:result?(resultSuccess?colors.accent:colors.warn):failed&&i<0?colors.warn:reading?colors.accent:i<0?colors.muted:colors.accent);
     v.setTextColor(BUTTON_LABELS[group],colors.text);v.setTextViewText(BUTTON_LABELS[group],pending?"Ожидание…":label);
     v.setViewVisibility(BUTTON_LABELS[group],height<62||bh<42?View.GONE:View.VISIBLE);
     v.setContentDescription(BUTTONS[group],pending?"Ожидание выполнения":i<0?label+" · обновить состояние":label);
     v.setInt(BUTTONS[group],"setBackgroundResource",pending?waiting:result?(resultSuccess?success:waiting):normal);
     v.setOnClickPendingIntent(BUTTONS[group],busy||i<0?read(c,id,kind):launch(c,id,ACTIONS[i],selected));
    }}
-  if(kind>=2){int group=kind-2,i=archived&&!ProfileWidgetCommand.supported(route)?-1:allowedAction(p,direct&&!external,group==0?desiredAction(0,actionStale,guard,engine):actionStale?-1:commandEngine),pendingIndex=WidgetCommand.index(commandAction),resultIndex=WidgetCommand.index(resultAction);
+  if(kind>=2){int group=kind-2,i=archived&&!ProfileWidgetCommand.supported(route)?-1:allowedAction(p,direct&&!external,group==0?desiredAction(0,actionStale,guard,engine):shownEngine),pendingIndex=WidgetCommand.index(commandAction),resultIndex=WidgetCommand.index(resultAction);
    boolean pending=commandBusy&&pendingIndex>=0&&(group==0?pendingIndex<2:pendingIndex>=2),result=!commandResult.isEmpty()&&resultIndex>=0&&(group==0?resultIndex<2:resultIndex>=2);
-   String label=!bindingAllowed?"Выберите авто":queued?"Ожидание":failed?"Нет связи":i<0?"Обновить":LABELS[i];
-   int icon=i<0||queued||failed?R.drawable.ic_widget_refresh:ICONS[i];if(pending){label="Ожидание…";icon=ICONS[pendingIndex];}
+   String label=!bindingAllowed?"Выберите авто":queued?"Ожидание":i>=0?LABELS[i]:failed?"Нет связи":"Обновить";
+   int icon=i<0||queued?R.drawable.ic_widget_refresh:ICONS[i];if(pending){label="Ожидание…";icon=ICONS[pendingIndex];}
    if(Build.VERSION.SDK_INT>=31){float glyph=Math.max(24,Math.min(76,shortSide*(resource==R.layout.widget_button_icon?.58f:.40f)));v.setViewLayoutWidth(R.id.widget_button_icon,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);v.setViewLayoutHeight(R.id.widget_button_icon,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);}
-   boolean spin=pending&&MotionUi.enabled();v.setViewVisibility(R.id.widget_button_icon,spin?View.GONE:View.VISIBLE);v.setViewVisibility(R.id.widget_button_loading,spin?View.VISIBLE:View.GONE);if(Build.VERSION.SDK_INT>=31){float glyph=Math.max(24,Math.min(76,shortSide*(resource==R.layout.widget_button_icon?.58f:.40f)));v.setViewLayoutWidth(R.id.widget_button_loading,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);v.setViewLayoutHeight(R.id.widget_button_loading,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);}v.setImageViewResource(R.id.widget_button_icon,icon);v.setInt(R.id.widget_button_icon,"setColorFilter",pending?colors.accent:result?(resultSuccess?colors.accent:colors.warn):failed?colors.warn:reading?colors.accent:i<0?colors.muted:colors.accent);
+   boolean spin=pending&&MotionUi.enabled();v.setViewVisibility(R.id.widget_button_icon,spin?View.GONE:View.VISIBLE);v.setViewVisibility(R.id.widget_button_loading,spin?View.VISIBLE:View.GONE);if(Build.VERSION.SDK_INT>=31){float glyph=Math.max(24,Math.min(76,shortSide*(resource==R.layout.widget_button_icon?.58f:.40f)));v.setViewLayoutWidth(R.id.widget_button_loading,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);v.setViewLayoutHeight(R.id.widget_button_loading,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);}v.setImageViewResource(R.id.widget_button_icon,icon);v.setInt(R.id.widget_button_icon,"setColorFilter",pending?colors.accent:result?(resultSuccess?colors.accent:colors.warn):failed&&i<0?colors.warn:reading?colors.accent:i<0?colors.muted:colors.accent);
    v.setContentDescription(R.id.widget_button_root,(group==0?"Замок · ":"Двигатель · ")+label+" · "+boundName+(result?" · "+commandResult:""));
    if(resource==R.layout.widget_button_icon){v.setViewVisibility(R.id.widget_button,result?View.VISIBLE:View.GONE);if(result){v.setViewVisibility(R.id.widget_button_icon,View.GONE);v.setViewVisibility(R.id.widget_button_loading,View.GONE);v.setTextColor(R.id.widget_button,resultSuccess?colors.accent:colors.warn);v.setTextViewText(R.id.widget_button,resultSuccess?"Подтверждено":"Проверьте авто");}}
     else{v.setTextColor(R.id.widget_button,result?(resultSuccess?colors.accent:colors.warn):colors.text);v.setTextViewText(R.id.widget_button,result?(resultSuccess?"Подтверждено":"Проверьте авто"):label+" · "+boundName);v.setTextViewTextSize(R.id.widget_button,android.util.TypedValue.COMPLEX_UNIT_SP,Math.max(11,Math.min(24,shortSide*.16f)));}

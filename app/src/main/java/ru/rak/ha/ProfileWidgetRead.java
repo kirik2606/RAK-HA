@@ -110,14 +110,14 @@ public final class ProfileWidgetRead extends Worker {
   DataSnapshot out=new DataSnapshot();
   for(String k:VehicleWidgets.KEYS){JSONObject field=fields.optJSONObject(k);out.values.put(k,RakApiVehicle.value(k,field));out.units.put(k,RakApiVehicle.unit(field));}
   for(String key:WidgetCommand.KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key)))out.commands.add(key);
-  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");AutostartState auto=RakApiVehicle.autostart(fields,caps,System.currentTimeMillis());out.autostartAction=auto.action(out.sessionIndependent&&RakApiVehicle.explicitManualAction(caps,"start"));out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
+  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");AutostartState auto=RakApiVehicle.autostart(fields,caps,System.currentTimeMillis());out.autostartAction=RakApiVehicle.autostartAction(fields,caps,System.currentTimeMillis());out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
  }
  static DataSnapshot directSnapshot(DirectCloudModel.Vehicle v,String source){
   DataSnapshot out=new DataSnapshot();long now=System.currentTimeMillis();
   for(String k:VehicleWidgets.KEYS)out.values.put(k,WidgetExternal.value(v,k));
   for(String[] m:TecelModel.SENSORS)out.units.put(m[0],m[2]);
   out.displayClock.putAll(WidgetViewStore.external(v,source));out.displayRanks.putAll(WidgetViewStore.ranks(v,source));
-  out.commands.addAll(v.commands);AutostartState auto=DirectCloudModel.autostart(v,source,now,android.os.SystemClock.elapsedRealtime());out.autostartAction=auto.action();out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.activity=v.activity;
+  out.commands.addAll(v.commands);AutostartState auto=DirectCloudModel.autostart(v,source,now,android.os.SystemClock.elapsedRealtime());out.autostartAction=DirectCloudModel.manualEngineAction(v,source,now,android.os.SystemClock.elapsedRealtime());out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.activity=v.activity;
   out.guardAt=WidgetExternal.known(out.values.get("guard"))&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"guard",now):0;out.rpmAt=WidgetExternal.known(out.engine)&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"rpm",now):0;out.connectionAt=WidgetExternal.known(out.values.get("connection"))?now:0;
   out.stale=!"on".equals(out.values.get("connection"))||!WidgetExternal.fresh(v,source);return out;
  }
@@ -164,10 +164,11 @@ public final class ProfileWidgetRead extends Worker {
   ui.post(()->{
    if(isStopped()||!r.current(c)||TecelClient.inUse()){done.countDown();return;}
    tecel=new TecelClient(c,new TecelClient.AuthCache(),new TecelClient.Listener(){
-    @Override public void devices(JSONArray list){boolean found=false;for(int i=0;i<list.length();i++){JSONObject d=list.optJSONObject(i);if(d!=null&&r.device.equals(String.valueOf(d.optLong("device_id",-1))))found=true;}if(!found){revoked.set(true);result.set(null);tecel.close();done.countDown();}}
+    @Override public void manualStartRevoked(String id){if(r.current(c)&&r.device.equals(id))TecelStartAttempts.revoked(c,r.id,id);}
+    @Override public void devices(JSONArray list){if(!r.current(c))return;TecelStartAttempts.catalog(c,r.id,r.device,list);boolean found=false;for(int i=0;i<list.length();i++){JSONObject d=list.optJSONObject(i);if(d!=null&&r.device.equals(String.valueOf(d.optLong("device_id",-1))))found=true;}if(!found){revoked.set(true);result.set(null);tecel.close();done.countDown();}}
     @Override public void event(String id,JSONObject patch){
      if(revoked.get()||!r.device.equals(id)||!r.current(c)||isStopped())return;
-     try{TecelModel.merge(raw,patch);long wall=System.currentTimeMillis(),source=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));long now=source>0&&source<=wall?source:wall;
+     try{TecelStartAttempts.observe(c,r.id,id,patch,tecel.ordinaryManualStream(id,android.os.SystemClock.elapsedRealtime()));TecelModel.merge(raw,patch);long wall=System.currentTimeMillis(),source=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));long now=source>0&&source<=wall?source:wall;
       for(String[] m:TecelModel.BINARY)if(TecelModel.touched(patch,m[1]))displayClock.put(m[0],source);
       for(String[] m:TecelModel.SENSORS)if(TecelModel.touched(patch,m[1]))displayClock.put(m[0],source);
       for(String[] m:TecelModel.BINARY)if(TecelModel.touched(patch,m[1]))observed.put(m[0],now);

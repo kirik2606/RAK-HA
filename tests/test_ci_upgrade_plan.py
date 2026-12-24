@@ -41,6 +41,8 @@ class UpgradePlanChecks(unittest.TestCase):
         r["5.4.22"]["apk_revision"] = "b" * 40
         with self.assertRaises(ValueError):
             select_baselines(registry, "5.4.23", baseline)
+        successor = select_baselines(registry, "5.4.24", [release("5.4.23")])
+        self.assertEqual(successor[0]["revision"], "6f9a4a9dad5eaaab793117db3e7967ac994430bb")
 
     def test_only_latest_stable_and_rc(self):
         self.assertEqual(self.versions("5.4.2-rc.20"), ["5.4.1", "5.4.2-rc.19"])

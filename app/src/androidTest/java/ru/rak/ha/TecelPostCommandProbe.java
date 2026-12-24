@@ -98,5 +98,41 @@ final class TecelPostCommandProbe {
   ctor.setAccessible(true);WidgetTecel active=ctor.newInstance(c,grant,WidgetCommand.generation,(Runnable)()->{},null);
   Wire aw=new Wire(c,active,"42",false);active.client=aw;active.trySend();check(active.attempted,"active widget dispatch");aw.ack(true);aw.tick(105000);aw.tick(107000);aw.field("42","guard","SafeGuardOn",7);aw.tick(115000);
   check(active.finished&&aw.sent.equals(Arrays.asList("GuardOn:42","read:42")),"active widget confirmation");
+  // The actual two foreground widget dispatchers, with a retained pre-upgrade
+  // receipt, exact rights and no telemetry. Real callbacks, synthetic hub.
+  long old=System.currentTimeMillis()-60000;
+  SharedPreferences ledger=TecelStartAttempts.prefs(c);String receipt=TecelRetainedStart.privateBinding(route.id,"42");
+  check(ledger.edit().putLong(receipt,old).commit(),"fixture receipt");
+  try{
+   ProfileTecelCommand retry=new ProfileTecelCommand(c,route,2,old,()->true);
+   Wire rw=new Wire(c,retry,"42",true);rw.manualCapabilities.put(42L,new JSONArray().put("AutolaunchOn"));rw.explicitHumanStartDevices.add(42L);retry.client=rw;
+   retry.trySend();retry.trySend();
+   check(retry.attempted.get()&&rw.sent.equals(Arrays.asList("AutolaunchOn:42")),"profile unknown-state confirmed Start once");
+   retry.close();
+   long rotated=ledger.getLong(receipt,0);check(rotated>old,"durable new generation");
+   WidgetCommand.Grant startGrant=new WidgetCommand.Grant("start","42",prefs.getString("app_pin_mac",""),old,()->true);
+   WidgetTecel stale=ctor.newInstance(c,startGrant,WidgetCommand.generation,(Runnable)()->{},null);
+   Wire sw=new Wire(c,stale,"42",false);sw.manualCapabilities.put(42L,new JSONArray().put("AutolaunchOn"));sw.explicitHumanStartDevices.add(42L);stale.client=sw;
+   stale.trySend();check(sw.sent.isEmpty()&&ledger.getLong(receipt,0)==rotated,"old active-widget dialog cannot spend another attempt");sw.close();
+  }finally{ledger.edit().remove(receipt).remove("manual:"+receipt).commit();}
+  // Pinned widget must not turn a dated, old cache sample into a new physical
+  // veto by assigning the local receive time. Shared newer OFF is authoritative.
+  String interlock=TecelStartAttempts.safety(route.id,"42");String saved=ledger.getString(interlock,null);
+  try{
+   long wall=System.currentTimeMillis();
+   TecelStartAttempts.observe(c,route.id,"42",new JSONObject().put("ignition_switch","EngineOffNoKey").put("rpm",0)
+     .put("last_device_exchange_time",java.time.Instant.ofEpochMilli(wall-1000).toString()),true);
+   ProfileTecelCommand clocked=new ProfileTecelCommand(c,route,2,0,()->true);
+   Wire cw=new Wire(c,clocked,"42",true);cw.manualCapabilities.put(42L,new JSONArray().put("AutolaunchOn"));cw.explicitHumanStartDevices.add(42L);clocked.client=cw;
+   // Deliver the literal provider callback (Wire's fixed clock is unrelated to Android uptime).
+   clocked.event("42",new JSONObject().put("ignition_switch","EngineStarted").put("rpm",800)
+     .put("last_device_exchange_time",java.time.Instant.ofEpochMilli(wall-600000).toString()));
+   check(clocked.attempted.get()&&cw.sent.equals(Arrays.asList("AutolaunchOn:42")),"old cache is not a newly measured running engine on pinned widget");
+   clocked.close();
+  }finally{
+   SharedPreferences.Editor cleanup=ledger.edit().remove(receipt).remove("manual:"+receipt);
+   if(saved==null)cleanup.remove(interlock);else cleanup.putString(interlock,saved);
+   cleanup.commit();
+  }
  }
 }

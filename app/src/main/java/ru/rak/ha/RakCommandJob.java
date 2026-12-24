@@ -94,14 +94,16 @@ final class RakCommandJob implements AutoCloseable {
             AutostartState autostart=RakApiVehicle.autostart(fields,caps,System.currentTimeMillis());
             int actual=expected<2?("on".equals(guard)?1:"off".equals(guard)?0:-1):expected;
             if(expected>=2){
-                String failure=autostartPreflightMessage(autostart,expected,
+                String failure=!RakApiVehicle.available(caps,"tecel_session_independent")?
+                    (RakApiVehicle.autostartAction(fields,caps,System.currentTimeMillis())==expected?null:"Состояние автозапуска изменилось"):
+                    autostartPreflightMessage(autostart,expected,
                     manualSession&&RakApiVehicle.available(caps,"tecel_session_independent")&&RakApiVehicle.explicitManualAction(caps,"start"));
                 if(failure!=null){message=failure;return;}
             }
             String connection=RakApiVehicle.value("connection",fields.optJSONObject("connection"));
             // Explicit dialog action only; no inferred toggle, no widget or automatic retry.
             boolean eligible=manualSession?(RakApiVehicle.explicitManualAction(caps,action)&&(caps.has("manual_command_actions")||"off".equals(connection))&&(actual<0||actual==expected)):
-                    ("on".equals(connection)&&actual==expected);
+                    (("on".equals(connection)||expected==AutostartState.START&&RakApiVehicle.nonTecelManualStart(fields,caps,System.currentTimeMillis()))&&actual==expected);
             if(!eligible){
                 message="Состояние HA изменилось · выберите действие заново";return;
             }

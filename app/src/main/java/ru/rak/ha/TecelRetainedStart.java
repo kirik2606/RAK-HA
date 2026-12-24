@@ -106,6 +106,14 @@ final class TecelRetainedStart {
 
  long offer(int session){return generation==session&&attempted==0&&vetoes.isEmpty()?proof:0;}
  long pendingAttempt(){return attempted;}
+ // One new explicit dashboard action is allowed after the existing command window.
+ // This is not permission for an automatic retry, a widget, or a stale bound intent.
+ static final long HUMAN_COMMAND_WINDOW_MS=20_000L;
+ boolean humanStartAvailable(long wall){return wall>0&&(attempted==0||wall>=attempted&&wall-attempted>=HUMAN_COMMAND_WINDOW_MS);}
+ boolean reserveConfirmedHuman(long expected,long wall,LongPredicate store){
+  if(attempted!=expected||!humanStartAvailable(wall)||!store.test(wall))return false;
+  attempted=wall;proof=cycleAt=0;endGroup();return true;
+ }
  // Restrictive receipt shared with older paths/widgets, never an old telemetry grant.
  boolean reserveHuman(long wall,LongPredicate store){
   if(wall<=0||attempted>0||!store.test(wall))return false;

@@ -11,8 +11,9 @@ public final class WidgetCommand extends BroadcastReceiver {
  static final AtomicBoolean sending=new AtomicBoolean();static final AtomicBoolean appCommand=new AtomicBoolean();static final Object lock=new Object();static long generation;static Runnable onSettled;
  static final Handler ui=new Handler(Looper.getMainLooper());
  static final Map<String,Grant> grants=new HashMap<>();
- static final class Grant{final String action,device,verifier;final long expires;final java.util.function.BooleanSupplier foreground;Grant(String a,String d,String v,java.util.function.BooleanSupplier f){action=a;device=d;verifier=v;foreground=f;expires=SystemClock.elapsedRealtime()+15000;}}
- static void dispatch(Context c,String action,String device,String verifier,java.util.function.BooleanSupplier foreground,Runnable done){execute(c.getApplicationContext(),new Grant(action,device,verifier,foreground),done);}
+ static final class Grant{final String action,device,verifier;final long expires,expectedStart;final java.util.function.BooleanSupplier foreground;Grant(String a,String d,String v,java.util.function.BooleanSupplier f){this(a,d,v,-1,f);}
+  Grant(String a,String d,String v,long expected,java.util.function.BooleanSupplier f){expectedStart=expected;action=a;device=d;verifier=v;foreground=f;expires=SystemClock.elapsedRealtime()+15000;}}
+ static void dispatch(Context c,String action,String device,String verifier,long expectedStart,java.util.function.BooleanSupplier foreground,Runnable done){execute(c.getApplicationContext(),new Grant(action,device,verifier,expectedStart,foreground),done);}
  static synchronized Grant consume(String nonce){return grants.remove(nonce);}
  static int index(String action){return Arrays.asList(VehicleWidgets.ACTIONS).indexOf(action);}
  static boolean target(int i,String v){if(i==0)return "off".equals(v);if(i==1)return "on".equals(v);try{double rpm=Double.parseDouble(v);return !Double.isNaN(rpm)&&!Double.isInfinite(rpm)&&rpm>=0&&(i==2?rpm>0:rpm==0);}catch(Exception e){return false;}}
@@ -80,10 +81,11 @@ public final class WidgetCommand extends BroadcastReceiver {
      if(i>=2&&RakApiVehicle.autostartAction(before.fields,caps,System.currentTimeMillis())!=i){message="Нет подтверждённого состояния автозапуска";return;}
      String field=i<2?"guard":RakApiVehicle.engineField(caps,before.fields);String value=RakApiVehicle.commandValue(field,before.fields.optJSONObject(field));
      boolean explicit=RakApiVehicle.explicitManualAction(caps,action);
-     if(!explicit&&(!"on".equals(RakApiVehicle.value("connection",before.fields.optJSONObject("connection")))||!known(i,value))){
+     boolean manualStart=i==AutostartState.START&&RakApiVehicle.nonTecelManualStart(before.fields,caps,System.currentTimeMillis());
+     if(!explicit&&!manualStart&&(!"on".equals(RakApiVehicle.value("connection",before.fields.optJSONObject("connection")))||!known(i,value))){
       message="Нет подтверждённого состояния HA";return;
      }
-     if(target(i,value)){message="По данным HA уже в нужном состоянии";confirmed=true;return;}
+     if(!manualStart&&target(i,value)){message="По данным HA уже в нужном состоянии";confirmed=true;return;}
      if(!Boolean.TRUE.equals(session.commandCheck(action).opt("available"))){message="Сервер не разрешает команду";return;}
      if(!valid.getAsBoolean())return;
      RakApiSession.Offer offer=session.prepareConfirmedCommand(action,true);

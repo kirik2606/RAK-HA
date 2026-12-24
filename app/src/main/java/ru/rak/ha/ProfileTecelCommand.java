@@ -11,18 +11,19 @@ import java.util.function.BooleanSupplier;
 /** Explicit Tecel profile command, using the existing single-session and fresh-event rules. */
 final class ProfileTecelCommand implements TecelClient.Listener {
  static final class Outcome {final String message;final boolean confirmed;Outcome(String message,boolean confirmed){this.message=message;this.confirmed=confirmed;}}
- final String postSelection;final Context c;final ProfileWidgetRead.Route route;final int index;final BooleanSupplier valid;
+ final String postSelection;final Context c;final ProfileWidgetRead.Route route;final int index;final long expectedStart;final BooleanSupplier valid;
  final JSONObject raw=new JSONObject();final Map<String,Long> observed=new HashMap<>();
  final CountDownLatch done=new CountDownLatch(1);
  final AtomicReference<Outcome> outcome=new AtomicReference<>();
  final AtomicBoolean attempted=new AtomicBoolean(),cancelled=new AtomicBoolean();
  TecelClient client;String baseline="";int request=-1;long deadline;
- ProfileTecelCommand(Context c,ProfileWidgetRead.Route route,int index,BooleanSupplier valid){this.postSelection=VehicleProfiles.token(c);this.c=c;this.route=route;this.index=index;this.valid=valid;}
- static Outcome run(Context c,ProfileWidgetRead.Route route,int index,BooleanSupplier valid)throws Exception{
+ ProfileTecelCommand(Context c,ProfileWidgetRead.Route route,int index,BooleanSupplier valid){this(c,route,index,-1,valid);}
+ ProfileTecelCommand(Context c,ProfileWidgetRead.Route route,int index,long prior,BooleanSupplier valid){expectedStart=prior;this.postSelection=VehicleProfiles.token(c);this.c=c;this.route=route;this.index=index;this.valid=valid;}
+ static Outcome run(Context c,ProfileWidgetRead.Route route,int index,long expectedStart,BooleanSupplier valid)throws Exception{
   if(TecelClient.inUse()||ExternalCloudSession.active.get()>0)return new Outcome("Источник занят · повторите позже",false);
   JSONObject credentials=new JSONObject(route.credentials(c));String login=credentials.optString("login",""),password=credentials.optString("password","");credentials.remove("login");credentials.remove("password");
   if(login.isEmpty()||password.isEmpty())return new Outcome("Проверьте подключение Tecel",false);
-  ProfileTecelCommand task=new ProfileTecelCommand(c,route,index,valid);
+  ProfileTecelCommand task=new ProfileTecelCommand(c,route,index,expectedStart,valid);
   WidgetCommand.ui.post(()->task.start(login,password));
   try{task.done.await(36,TimeUnit.SECONDS);Outcome o=task.outcome.get();return o!=null?o:new Outcome(task.attempted.get()?"Результат неизвестен · не повторяйте команду":"Команда отменена до отправки",false);}
   finally{task.cancelled.set(true);WidgetCommand.ui.post(task::close);}
@@ -43,6 +44,7 @@ final class ProfileTecelCommand implements TecelClient.Listener {
   try{client.refresh();WidgetCommand.ui.postDelayed(this,3000);}catch(Exception e){finish("Результат неизвестен · не повторяйте команду",false);}
  }};
  @Override public void devices(JSONArray list){
+  if(!route.current(c))return;TecelStartAttempts.catalog(c,route.id,route.device,list);
   for(int i=0;i<list.length();i++){JSONObject d=list.optJSONObject(i);if(d!=null&&route.device.equals(String.valueOf(d.optLong("device_id",-1))))return;}
   accessRevoked();finish("Автомобиль не найден в Tecel",false);
  }
@@ -65,7 +67,10 @@ final class ProfileTecelCommand implements TecelClient.Listener {
   if(cancelled.get()||outcome.get()!=null||!route.device.equals(id))return;
   if(!route.current(c)){finish(attempted.get()?"Результат неизвестен · не повторяйте команду":"Источник изменился",false);return;}
   try{
-   TecelModel.merge(raw,patch);long now=SystemClock.elapsedRealtime();
+   long elapsed=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();
+   long source=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));
+   long now=TecelModel.elapsedObservation(source,wall,elapsed);
+   TecelStartAttempts.observe(c,route.id,route.device,patch,client.ordinaryManualStream(route.device,elapsed));TecelModel.merge(raw,patch);
    for(String key:new String[]{"guard","rpm","connection"})VehicleSafety.observe(observed,key,patch.has(VehicleSafety.field(key)),now);
    for(String[] m:TecelModel.SENSORS)if(TecelModel.touched(patch,m[1]))observed.put(m[0],now);
    for(String[] m:TecelModel.BINARY)if(TecelModel.touched(patch,m[1]))observed.put(m[0],now);
@@ -83,15 +88,15 @@ final class ProfileTecelCommand implements TecelClient.Listener {
  void trySend(){
   if(cancelled.get()||outcome.get()!=null||attempted.get()||client==null||!client.watchConfirmed)return;
   if(!authorized()){finish("Команда отменена до отправки",false);return;}
-  String key=WidgetCommand.KEYS[index];String evidence=index<2?"guard":VehicleSafety.engineField(observed.getOrDefault("rpm",0L),observed.getOrDefault("engine_running",0L),value("engine_running"));if(WidgetCommand.target(index,VehicleSafety.commandValue(evidence,value(evidence)))){finish("По показаниям Tecel уже в нужном состоянии",true);return;}
+  String key=WidgetCommand.KEYS[index];String evidence=index<2?"guard":VehicleSafety.engineField(observed.getOrDefault("rpm",0L),observed.getOrDefault("engine_running",0L),value("engine_running"));if(index!=AutostartState.START&&WidgetCommand.target(index,VehicleSafety.commandValue(evidence,value(evidence)))){finish("По показаниям Tecel уже в нужном состоянии",true);return;}
   long now=SystemClock.elapsedRealtime(),at=observed.getOrDefault("engine_running",0L),rpmAt=observed.getOrDefault("rpm",0L);
   Boolean running=AutostartState.physical(LinkStatus.observationRecent(at,now)?AutostartState.flag(value("engine_running")):null,at,
     LinkStatus.observationRecent(rpmAt,now)?value("rpm"):"",rpmAt);
-  if(index>=2&&(index!=AutostartState.START||!Boolean.FALSE.equals(running))){finish("Нет подтверждённого состояния автозапуска",false);return;}
-  if(!client.confirmedCommandAvailable(route.device,key)){finish("Tecel не разрешает команду",false);return;}
+  if(index>=2&&(index!=AutostartState.START||Boolean.TRUE.equals(running))){finish("Нет подтверждённого состояния автозапуска",false);return;}
+  if(!client.confirmedCommandAvailable(route.device,key)||index==AutostartState.START&&(!Boolean.FALSE.equals(running)||expectedStart!=0)&&!client.boundHumanStartSupported(route.device)){finish("Tecel не разрешает команду",false);return;}
   synchronized(WidgetCommand.lock){
    if(!authorized()){finish("Команда отменена до отправки",false);return;}
-   if(TecelStartAttempts.blocksWidgetStart(c,route.source,route.id,route.device,index)){
+   if(index==AutostartState.START&&!TecelStartAttempts.reserve(c,route.id,route.device,expectedStart)){
     finish("Нет подтверждённого состояния автозапуска",false);return;
    }
    sentAt=SystemClock.elapsedRealtime();deadline=sentAt+20000;attempted.set(true);
@@ -100,6 +105,7 @@ final class ProfileTecelCommand implements TecelClient.Listener {
   }
  }
  @Override public void completion(int id,boolean ok){if(attempted.get()&&id==request){if(ok){acknowledged=true;checkObservation();}else finish("Результат неизвестен · не повторяйте команду",false);}}
+ @Override public void manualStartRevoked(String id){if(route.current(c)&&route.device.equals(id))TecelStartAttempts.revoked(c,route.id,id);}
  @Override public void accessRevoked(){ProfileWidgetRead.invalidateTelemetry(c,route);}
  @Override public void failure(String reason,boolean credentials){finish(attempted.get()?"Результат неизвестен · не повторяйте команду":reason,false);}
  void finish(String message,boolean confirmed){if(outcome.compareAndSet(null,new Outcome(message,confirmed))){close();done.countDown();}}
