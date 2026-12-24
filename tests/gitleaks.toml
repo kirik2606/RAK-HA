@@ -10,3 +10,25 @@ regexTarget = "secret"
 regexes = ['''^prizrak_gsm_v1$''']
 paths = ['''^app/src/main/java/ru/prizrak/sms/MainActivity\.java$''']
 commits = ["36f6af4fa8f49f96d78eba1395755b5777ed6465"]
+
+# Verified with pinned Gitleaks 8.30.1 on the unfiltered public all-ref history.
+# This literal is only a key labeling a synthetic signed-upgrade test result.
+# It contains no credential and is not an API key. Match must also be exactly
+# the known rule, historical filename, and immutable reviewed commit.
+[[allowlists]]
+description = "Historical synthetic skip-version upgrade proof key in three exact reviewed Full promotion commits"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^api37_from_5_4_21$''']
+paths = ['''^\.github/release-staging/promote_exact_v5423\.py$''']
+commits = ["cb09385553d6ebdb2ccf19beb9e399610e37c6ee", "43282207a765a05f05c9ba15d3e984b88c452df5", "fe9c04367124560e4197d56473f1b33d9e47ddae"]
+
+[[allowlists]]
+description = "Historical synthetic skip-version upgrade proof key in the exact reviewed SE stage commit"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^api37_from_5_4_21$''']
+paths = ['''^\.github/workflows/stage-exact-android-se-v5423\.yml$''']
+commits = ["2820d7aa0a8ed494053a7cc503e13c98719420bb"]

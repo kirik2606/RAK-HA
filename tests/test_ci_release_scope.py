@@ -73,6 +73,10 @@ class ReleaseScopeChecks(unittest.TestCase):
         previous = releases[previous_version]
         source = (ROOT / "app/src/androidTestNoSms/java/ru/rak/ha/StoreIsolationProbe.java").read_text()
         self.assertIn(f'"{previous_version}".equals(p.versionName)&&p.getLongVersionCode()=={previous["version_code"]}', source[source.index('if(seedUpgrade)'):source.index('report.putString("result","PASS: predecessor')])
+        seed = source[source.index("if(seedUpgrade)"):source.index('report.putString("result","PASS: predecessor')]
+        self.assertIn('"5.4.22".equals(predecessor)&&"5.4.22".equals(p.versionName)&&p.getLongVersionCode()==162', seed)
+        self.assertIn(f'"{previous_version}".equals(predecessor)', seed)
+        self.assertIn('args.getString("predecessor","5.4.23")', source)
         self.assertIn(f'"{version}".equals(p.versionName)&&p.getLongVersionCode()=={current["version_code"]}', source)
         workflow = (ROOT / ".github/workflows/store-autostart-availability-verify-v5424.yml").read_text()
         self.assertIn(f"versionCode {previous['version_code']}' app/build.gradle", workflow)

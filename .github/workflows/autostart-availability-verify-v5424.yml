@@ -300,7 +300,7 @@ jobs:
             reviewed_status=0
             scan reviewed-history git --log-opts='--all' --config "$GITHUB_WORKSPACE/tests/gitleaks.toml" . || reviewed_status=$?
             if [ "$reviewed_status" -eq 0 ]; then
-              echo 'All history findings match the narrowly scoped, reviewed non-secret Android Keystore alias.'
+              echo 'All history findings match narrowly scoped, reviewed non-secret identifiers.'
               history_status=0
             fi
           fi
