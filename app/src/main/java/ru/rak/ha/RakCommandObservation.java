@@ -31,7 +31,7 @@ final class RakCommandObservation {
         }
         if(measured!=null&&!measured.isEmpty()){
             Instant physical=parse(measured);
-            if(physical==null||!physical.isAfter(when)||physical.isAfter(now))return false;
+            if(physical==null||!physical.isAfter(when)||physical.isAfter(seen)||physical.isAfter(now))return false;
         }
         return confirmed(key,baseline,observed,VehicleSafety.commandValue(field,value));
     }

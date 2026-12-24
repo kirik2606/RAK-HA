@@ -51,7 +51,7 @@ public final class WidgetCommand extends BroadcastReceiver {
    if(SystemClock.elapsedRealtime()>=deadline||!valid.getAsBoolean())return false;
    publish.accept(fields);String observation="guard".equals(field)?field:RakApiVehicle.engineField(caps,fields);org.json.JSONObject observed=fields.optJSONObject(observation);
    return RakApiVehicle.phaseMatchesCommand(fields,key,System.currentTimeMillis())
-       &&RakCommandObservation.confirmed(key,before,RakApiVehicle.observed(observed),RakApiVehicle.measured(observed),RakApiVehicle.sourcePacket(observed),attemptedWall,observation,RakApiVehicle.value(observation,observed));
+       &&RakApiVehicle.directEvidence(observed)&&RakCommandObservation.confirmed(key,before,RakApiVehicle.observed(observed),RakApiVehicle.proofMeasured(observed),RakApiVehicle.sourcePacket(observed),attemptedWall,observation,RakApiVehicle.value(observation,observed));
   });
  }
  static void execute(Context c,Grant grant,Runnable done){SharedPreferences settings=c.getSharedPreferences("settings",0),cache=c.getSharedPreferences(VehicleWidgets.CACHE,0);

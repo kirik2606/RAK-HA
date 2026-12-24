@@ -32,7 +32,7 @@ final class CloudScreen {
  String serviceOdometerText(){java.math.BigDecimal current=serviceOdometer();if(current!=null)return ServiceScreen.km(current)+" км";ServiceReminders store=new ServiceReminders(a,ServiceReminders.sharedScope(this));java.math.BigDecimal old=store.lastOdometer();return old==null?"Пробег недоступен":ServiceScreen.km(old)+" км · последние данные";}
  void closeHistory(){if(history!=null){HistoryScreen old=history;history=null;old.close();}}
  String historyEntity(String domain,String key){String found="";for(JSONObject e:entities.values()){String[] m=metric(e);if(!belongs(e)||m==null||!domain.equals(m[3])||!key.equals(m[0]))continue;if(!found.isEmpty())return "";found=e.optString("entity_id");}return found;}
- void openSlotHistory(boolean car,int i){if(car&&i==4){HistoryScreen.journal(this);return;}JSONObject e=slotEntity(slotKey(car,i));if(e!=null){String id=e.optString("entity_id");if(CustomSensors.custom(id))CustomSensorScreen.edit(this,id);else if(!RakSensorCatalog.extra(id))HistoryScreen.sensor(this,id);}}
+ void openSlotHistory(boolean car,int i){if(car&&i==4){HistoryScreen.journal(this);return;}JSONObject e=slotEntity(slotKey(car,i));if(e!=null){String id=e.optString("entity_id");if(CustomSensors.custom(id))CustomSensorScreen.edit(this,id);else if(!RakSensorCatalog.extra(id)&&!RakApiVehicle.presentationOnlyId(id))HistoryScreen.sensor(this,id);}}
  final Handler ui=new Handler(Looper.getMainLooper());
  final LinkedHashMap<String,JSONObject> devices=new LinkedHashMap<>(), entities=new LinkedHashMap<>(), states=new LinkedHashMap<>();
  final HashMap<Integer,String> requests=new HashMap<>();
@@ -84,10 +84,40 @@ final class CloudScreen {
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;final ReadRecovery.Manual manualRead=new ReadRecovery.Manual();boolean rakOptionalRecovering,rakProviderManual;int refreshRequest=-1;java.util.function.BiConsumer<Boolean,String> settingsReadResult;
  static final class PendingAction {
-  final String key,device,entity,baseline;final int session;final long deadline;final long started=SystemClock.elapsedRealtime();volatile long sentWall,externalBefore;int request=-1;boolean accepted,manualGuard,rakManualSession,rakRetainedStart,directManualSession;long humanStartAttempt;String rakBaseline="",rakStatus="";
+  final String key,device,entity,baseline;final int session;volatile long deadline;boolean haCommand;java.util.function.BooleanSupplier sameHaBinding;final long started=SystemClock.elapsedRealtime();volatile long sentWall,externalBefore;int request=-1;boolean accepted,manualGuard,rakManualSession,rakRetainedStart,directManualSession;long humanStartAttempt;String rakBaseline="",rakStatus="";
   PendingAction(String k,String d,String e,String b,int s){key=k;device=d;entity=e;baseline=b;session=s;deadline=SystemClock.elapsedRealtime()+ACTION_WAIT_MS;}
  }
  PendingAction pendingAction;
+ final HaObservationRecovery<PendingAction> passiveHa=new HaObservationRecovery<>();
+ void preserveHaObservation(){
+  PendingAction old=pendingAction;
+  if(!retired&&!blocked&&old!=null&&old.haCommand&&old.accepted&&"sent".equals(old.rakStatus))
+   passiveHa.hold(old,old.device,old.sameHaBinding,old.deadline,SystemClock.elapsedRealtime());
+ }
+ boolean haObserveAllowed(PendingAction action){
+  return RakApiVehicle.permitted(rakCaps,"vehicle.read")&&RakApiVehicle.available(rakCaps,"vehicle_data_available")
+      &&(action.rakRetainedStart?RakApiVehicle.permitted(rakCaps,"command.start"):RakApiVehicle.permittedCommand(rakCaps,RakApiVehicle.action(action.key)));
+ }
+ boolean haObserved(PendingAction action,String evidence,JSONObject state){
+  return state!=null&&action.accepted&&haObserveAllowed(action)&&RakApiVehicle.phaseMatchesCommand(rakAutostartFields,action.key,System.currentTimeMillis())
+     &&RakApiVehicle.directEvidence(state)&&RakCommandObservation.confirmed(action.key,action.rakBaseline,state.optString("last_changed",""),
+        RakApiVehicle.proofMeasured(state),RakApiVehicle.sourcePacket(state),action.sentWall,evidence,state.optString("state",""));
+ }
+ void checkRecoveredHa(){
+  long now=SystemClock.elapsedRealtime();PendingAction old=passiveHa.available(selected,active&&!retired&&!blocked&&ready&&!OnlineSettings.direct(p),now);
+  if(old==null)return;
+  if(!haObserveAllowed(old)){passiveHa.clear();return;}
+  if(!a.resumed||a.gate==null||a.gate.locked)return;
+  String id=old.key.startsWith("guard_")?old.entity:confirmationEntity(old.key);
+  String evidence=haEvidenceKey(old.key,id);
+  if((old.rakManualSession||"on".equals(stateOf("binary_sensor","connection")))&&haObserved(old,evidence,states.get(id))){
+   passiveHa.clear();a.banner("Состояние изменилось",RakCommandObservation.label(old.key,evidence)+" · по показаниям HA",true);
+  }else if(rakLive!=null){
+   long left=passiveHa.readFor(gen,now);if(left>0)rakLive.fastReadFor(left);
+  }
+ }
+ static String haEvidenceKey(String key,String entity){return key.startsWith("guard_")?"guard":entity.endsWith("_remote_start")?"remote_start":entity.endsWith("_engine_running")?"engine_running":"rpm";}
+
  // Visual state only. The existing PendingAction remains the authority for real commands.
  String demoWaitingKey="";Runnable demoWaitEnd;long waitingSince,completionAt;int completionGroup=-1;
  static int commandGroup(String key){return ExtraVehicleActions.known(key)?-1:key.startsWith("guard_")?1:0;}
@@ -121,7 +151,9 @@ final class CloudScreen {
  }
  String tecelEngineValue(){String field=tecelEngineField(false);return VehicleSafety.commandValue(field,stateOf("rpm".equals(field)?"sensor":"binary_sensor",field));}
  String confirmationEntity(String key){if(ExtraVehicleActions.known(key))return "";String sensor=key.startsWith("guard_")?"guard":engineEvidence(),domain="rpm".equals(sensor)?"sensor":"binary_sensor";String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+sensor)||id.endsWith("_"+sensor))){if(found!=null)return "";found=id;}}return found==null?"":found;}
- void beginAction(String key){startWaitingVisual();WidgetCommand.appCommand.set(true);String entity=confirmationEntity(key);JSONObject s=states.get(entity);pendingAction=new PendingAction(key,selected,entity,s==null?"":s.optString("last_changed",""),gen);ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,ACTION_WAIT_MS);}
+ void beginAction(String key){passiveHa.clear();startWaitingVisual();WidgetCommand.appCommand.set(true);String entity=confirmationEntity(key);JSONObject s=states.get(entity);pendingAction=new PendingAction(key,selected,entity,s==null?"":s.optString("last_changed",""),gen);
+  if(rakCommand!=null){pendingAction.haCommand=true;pendingAction.deadline=rakCommand.expires;rakCommand.attempt=pendingAction;}
+  ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,Math.max(1,pendingAction.deadline-SystemClock.elapsedRealtime()));}
  void clearAction(){PendingAction old=pendingAction;pendingAction=null;if(old!=null){finishWaitingVisual(old.key);if(rakCommand==null)WidgetCommand.appCommand.set(false);stopBurst();}if(old!=null&&old.session==gen&&old.request>=0&&"command".equals(requests.get(old.request)))requests.remove(old.request);ui.removeCallbacks(actionTimeout);queue();}
  void endAction(boolean success,String title,String detail){if(pendingAction==null)return;long remaining=pendingAction.deadline-SystemClock.elapsedRealtime();clearAction();if(success&&independentTecel()&&rakLive!=null&&remaining>0)rakLive.fastReadFor(remaining);if(active&&a.resumed&&!a.gate.locked)a.banner(title,detail,success);}
  void checkAction(){PendingAction action=pendingAction;if(action!=null&&SystemClock.elapsedRealtime()>=action.deadline){actionTimeout.run();return;}if(action==null||ExtraVehicleActions.known(action.key)||action.session!=gen||!action.device.equals(selected)||!ready||!action.directManualSession&&!action.rakManualSession&&!"on".equals(stateOf("binary_sensor","connection")))return;
@@ -139,7 +171,7 @@ final class CloudScreen {
    }
   }
   String entity=(!OnlineSettings.direct(p)||independentTecel())&&action.key.startsWith("autolaunch_")?confirmationEntity(action.key):action.entity;
-  String evidence=action.key.startsWith("guard_")?"guard":entity.endsWith("_remote_start")?"remote_start":entity.endsWith("_engine_running")?"engine_running":"rpm";
+  String evidence=haEvidenceKey(action.key,entity);
   if(OnlineSettings.direct(p)&&!fieldFresh(evidence))return;
   if(OnlineSettings.direct(p)&&tecel!=null&&tecel.cacheReads.blocksProof(selected,evidence,action.started,action.sentWall))return;
   if(starlineDirect()||OnlineSettings.direct(p)&&"pandora".equals(OnlineSettings.source(p))){
@@ -151,10 +183,7 @@ final class CloudScreen {
   JSONObject state=states.get(entity);if(state==null)return;
   boolean rak=!a.demo()&&!OnlineSettings.direct(p);
   if(rak){
-   if(!(action.rakRetainedStart?RakApiVehicle.permitted(rakCaps,"command.start"):
-        RakApiVehicle.permittedCommand(rakCaps,RakApiVehicle.action(action.key)))||!RakApiVehicle.available(rakCaps,"vehicle_data_available"))return;
-   if(!action.accepted||!RakApiVehicle.phaseMatchesCommand(rakAutostartFields,action.key,System.currentTimeMillis())
-     ||!RakCommandObservation.confirmed(action.key,action.rakBaseline,state.optString("last_changed",""),state.isNull("vehicle_measured_at")?"":state.optString("vehicle_measured_at",""),RakApiVehicle.sourcePacket(state),action.sentWall,evidence,state.optString("state","")))return;
+   if(!haObserved(action,evidence,state))return;
    endAction(true,"Состояние изменилось",RakCommandObservation.label(action.key,evidence)+" · по показаниям HA");return;
   }else if(action.directManualSession){if(!action.accepted||fieldAt(selected,evidence)<=action.started)return;}else if(action.manualGuard){if(!action.accepted||fieldAt(selected,"guard")<=action.started)return;}else{String changed=state.optString("last_changed","");if(action.baseline.isEmpty()||changed.isEmpty()||changed.compareTo(action.baseline)<=0)return;}
   String v=state.optString("state","");boolean target=false;String result="";
@@ -183,7 +212,7 @@ final class CloudScreen {
    else rakProviderRefreshFinished(ticket,admitted);
   }else finishManual(false,rakProviderManual&&ready?"Новых данных пока нет":"Не удалось обновить данные · проверьте соединение");
  };
- void startBurst(){if(a.demo()||!active)return;burstUntil=SystemClock.elapsedRealtime()+BURST_MS;ui.removeCallbacks(burstTick);if(rakLive!=null&&!OnlineSettings.direct(p))rakLive.fastReadFor(20000);else ui.post(burstTick);queue();}
+ void startBurst(){if(a.demo()||!active)return;burstUntil=SystemClock.elapsedRealtime()+BURST_MS;ui.removeCallbacks(burstTick);if(rakLive!=null&&!OnlineSettings.direct(p))rakLive.fastReadFor(pendingAction==null?ACTION_WAIT_MS:Math.max(0,pendingAction.deadline-SystemClock.elapsedRealtime()));else ui.post(burstTick);queue();}
  void stopBurst(){burstUntil=0;ui.removeCallbacks(burstTick);if(rakLive!=null)rakLive.stopFastRead();}
  void finishManual(boolean ok,String error){if(!manualRefresh)return;manualRefresh=false;haVehicleLink.finishManual();manualRead.complete(ok);if(rakProviderManual&&rakLive!=null)rakLive.cancelProviderRefresh();rakProviderManual=false;haManualFeedback.end();if(OnlineSettings.direct(p))refreshRequest=-1;ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);java.util.function.BiConsumer<Boolean,String> result=settingsReadResult;settingsReadResult=null;
   if(result!=null)result.accept(ok,error==null?(ok?a.vehicleConnectionSummary():"Проверка прервана"):error);
@@ -198,7 +227,7 @@ final class CloudScreen {
  void manualUpdate(){if(a.demo()){DemoSession.load(this);queue();return;}if((!attached&&settingsReadResult==null)||!active||manualRefresh)return;checkRoute();clearHaManualFeedback();manualRefresh=true;manualRead.request();
   if(!OnlineSettings.direct(p)&&settingsReadResult==null)haVehicleLink.beginManual(haVehicleScope(),SystemClock.elapsedRealtime());
   if(!OnlineSettings.external(p))startManualFeedback();
-  if(OnlineSettings.external(p)){if(external!=null)external.manualRefresh();else{blocked=false;connect();}return;}if(OnlineSettings.direct(p)){if(ready){readStates();return;}String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){finishManual(false,restriction);return;}if(blocked&&tecelRateLimited){blocked=false;tecelRateLimited=false;}if(blocked){finishManual(false,message);return;}if(tecel==null){ui.removeCallbacks(retry);attempt=0;connect();}return;}
+  if(OnlineSettings.external(p)){if(blocked){finishManual(false,message);return;}if(external!=null){if(external.current())external.manualRefresh();else finishManual(false,"Подключение изменилось");}else connect();return;}if(OnlineSettings.direct(p)){if(ready){readStates();return;}String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){finishManual(false,restriction);return;}if(blocked&&tecelRateLimited){blocked=false;tecelRateLimited=false;}if(blocked){finishManual(false,message);return;}if(tecel==null){ui.removeCallbacks(retry);attempt=0;connect();}return;}
   long ticket=settingsReadResult==null?haManualFeedback.begin(haVehicleScope()):0;
   rakProviderManual=ticket>0;
   if(rakLive!=null){if(rakProviderManual)rakLive.requestProviderRefresh(ticket);else rakLive.refresh();return;}
@@ -249,7 +278,8 @@ final class CloudScreen {
  final Runnable networkWatch=new Runnable(){public void run(){if(!active)return;checkRoute();ensureForegroundConnection();if(ready){String next=(OnlineSettings.direct(p)?tecelFreshnessSignature():"ha")+":"+haRecentSession()+":"+directRecentSession()+":"+manualClosedAction(0)+":"+manualClosedAction(1)+":"+manualClosedAction(2)+":"+manualClosedAction(3);JSONObject speed=slotEntity("speed");if(speed!=null)next+=":"+displayStale(speed.optString("entity_id"));if(!a.demo()&&!OnlineSettings.direct(p)){long wall=System.currentTimeMillis();if(rakAutostartFields.has("rpm"))next+=":rpm:"+currentHaRpm(wall);next+=":vehicle:"+haVehicleView(wall,SystemClock.elapsedRealtime()).phase;}if(!next.equals(freshnessSignature)){freshnessSignature=next;queue();}}ui.postDelayed(this,3000);}};
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"Закрыть","Открыть","Автозапуск","Отменить запуск"};
  boolean retired;
- void retireVehicle(){retired=true;settingsReadResult=null;}
+ boolean canDetachHaCommand(){return pendingAction!=null&&pendingAction.haCommand;}
+ void retireVehicle(){passiveHa.clear();retired=true;settingsReadResult=null;if(canDetachHaCommand()){if(rakCommand!=null){rakCommand.close();rakCommand=null;}clearAction();}}
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
  android.widget.ProgressBar connectionProgress;
  Button connectionHelp;
@@ -321,7 +351,7 @@ final class CloudScreen {
   }
   connect();
  }
- void pause(){resetWaitingVisual();hideConnectionRecovery();pairing.cancel();scenarios.close();closeHistory();ui.removeCallbacks(serviceTick);if(serviceScreen!=null){serviceScreen.close();serviceScreen=null;}if(serviceBanner!=null)serviceBanner.hide();cancelMetricHolds();if(pausedAt<0)pausedAt=SystemClock.elapsedRealtime();if(startup!=null&&!startup.disposed&&!startup.closing)interruptedStartup=true;stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;stopRouteMonitor();clearAction();stopBurst();finishManual(false,null);haVehicleLink.clear();ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
+ void pause(){resetWaitingVisual();preserveHaObservation();hideConnectionRecovery();pairing.cancel();scenarios.close();closeHistory();ui.removeCallbacks(serviceTick);if(serviceScreen!=null){serviceScreen.close();serviceScreen=null;}if(serviceBanner!=null)serviceBanner.hide();cancelMetricHolds();if(pausedAt<0)pausedAt=SystemClock.elapsedRealtime();if(startup!=null&&!startup.disposed&&!startup.closing)interruptedStartup=true;stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;stopRouteMonitor();clearAction();stopBurst();finishManual(false,null);haVehicleLink.clear();ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  Network activeNetwork(){try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);return manager.getActiveNetwork();}catch(Exception e){return null;}}
  final Runnable routeChanged=this::onRouteChanged;
  void onRouteChanged(){if(active&&a.resumed)checkRoute();}
@@ -368,7 +398,7 @@ final class CloudScreen {
   // Do not bypass security, authorization or server rate-limit failures on a network change.
   if(blocked)return;
   attempt=0;ui.removeCallbacks(retry);
-  finishManual(false,null);disconnect(activeNetwork()==null?"Нет сети · ожидание подключения":"Сеть изменилась · переподключение");
+  preserveHaObservation();finishManual(false,null);disconnect(activeNetwork()==null?"Нет сети · ожидание подключения":"Сеть изменилась · переподключение");
   if(activeNetwork()!=null)connect();
  }
  // Recover a skipped first connection even when the network route itself did not change.
@@ -433,7 +463,7 @@ final class CloudScreen {
    if(canRead)haVehicleLink.accept(haVehicleScope(),HaVehicleLinkSnapshot.read(caps,state,received),SystemClock.elapsedRealtime());
    else haVehicleLink.clear();
    if(canRead){
-    for(String key:RakApiVehicle.STATE)if(state.has(key))rakField(key,state.optJSONObject(key));
+    for(String key:RakApiVehicle.presentationKeys(state))rakField(key,state.optJSONObject(key));
     if(state.has("remote_start_session"))rakField("remote_start",state.optJSONObject("remote_start_session"));
    }
    if(RakApiVehicle.available(caps,"location_available"))for(String key:RakApiVehicle.LOCATION)if(location.has(key))rakField(key,location.optJSONObject(key));
@@ -446,7 +476,7 @@ final class CloudScreen {
        ||"autolaunch_on".equals(key)&&(advertised==AutostartState.START||humanOffered)){
     String id="button.rak_v1_"+key;entities.put(id,obj("entity_id",id,"unique_id",id,"device_id",selected,"platform","rak_v1"));states.put(id,obj("entity_id",id,"state","available"));
    }
-   last=received;ready=true;rakOptionalRecovering=false;attempt=0;message="RAK HA · показания HA";syncDisplay();serviceOdometer();checkAction();
+   last=received;ready=true;rakOptionalRecovering=false;attempt=0;message="RAK HA · показания HA";syncDisplay();serviceOdometer();checkAction();checkRecoveredHa();
    if(permissionsChanged)publishWidget();
    if(!rakProviderManual&&(full||RakApiVehicle.available(caps,"vehicle_data_available")))finishManual(RakApiVehicle.available(caps,"vehicle_data_available")||settingsReadResult!=null,null);queue();
   }catch(Exception e){rakFailure("Некорректные данные RAK HA",true,false);}
@@ -458,7 +488,7 @@ final class CloudScreen {
  }
  void rakFailure(String reason,boolean block,boolean revoked){
   blocked=block;
-  if(block||revoked){if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();states.clear();entities.clear();devices.clear();last=0;snapshot.scope="";snapshot.values.clear();snapshot.entities.clear();DashboardSnapshot.clearSource(a,false);ProfileWidgetRead.clear(a,VehicleProfiles.active(p));VehicleWidgets.clear(a);}
+  if(block||revoked){passiveHa.clear();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();states.clear();entities.clear();devices.clear();last=0;snapshot.scope="";snapshot.values.clear();snapshot.entities.clear();DashboardSnapshot.clearSource(a,false);ProfileWidgetRead.clear(a,VehicleProfiles.active(p));VehicleWidgets.clear(a);}
   if(revoked)haVehicleLink.clear();
   failed(revoked?"Нет доступа к данным автомобиля":reason);finishManual(false,reason);
  }
@@ -475,14 +505,14 @@ final class CloudScreen {
   }
   // HA acceptance/unknown delivery is intermediate, not a user-facing outcome.
   if(job.mayHaveExecuted&&!"blocked".equals(job.status)){
-   action.accepted=true;action.rakBaseline=job.baseline;action.rakStatus=job.status;action.sentWall=job.attemptedWall;
+   action.accepted=true;action.rakBaseline=job.baseline;action.sameHaBinding=job.access::current;action.rakStatus=job.status;action.sentWall=job.attemptedWall;
    // Keep both command buttons locked until a new observed target state or the deadline.
    checkAction();if(pendingAction!=null&&rakLive!=null)startBurst();
   }else{endAction(false,"Команда не выполнена",result);}
   queue();
  }
 
- void resetSource(){finishManual(false,null);haVehicleLink.clear();disconnect("Подключение");tecelAuth.clear();tecelRaw.clear();tecelSeen.clear();tecelFields.clear();freshnessSignature="";states.clear();entities.clear();devices.clear();last=0;selected=p.getString("cloud_device","");blocked=false;tecelRateLimited=false;attempt=0;ui.removeCallbacks(retry);}
+ void resetSource(){passiveHa.clear();finishManual(false,null);haVehicleLink.clear();disconnect("Подключение");tecelAuth.clear();tecelRaw.clear();tecelSeen.clear();tecelFields.clear();freshnessSignature="";states.clear();entities.clear();devices.clear();last=0;selected=p.getString("cloud_device","");blocked=false;tecelRateLimited=false;attempt=0;ui.removeCallbacks(retry);}
  String tecelId(String domain,String device,String key){return domain+"."+(OnlineSettings.external(p)?OnlineSettings.source(p):"tecel")+"_"+device+"_"+key;}
  void tecelEntity(String domain,String device,String key)throws JSONException{String id=tecelId(domain,device,key);entities.put(id,obj("entity_id",id,"unique_id",(OnlineSettings.external(p)?OnlineSettings.source(p):"tecel")+"_"+device+"_"+key,"device_id",device,"platform",OnlineSettings.external(p)?"rak_direct":"prizrak"));}
  String tecelTimestamp(){tecelClock=Math.max(System.currentTimeMillis(),tecelClock+1);java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",Locale.US);f.setTimeZone(TimeZone.getTimeZone("UTC"));return f.format(new Date(tecelClock));}
@@ -530,8 +560,11 @@ final class CloudScreen {
   if(noObd){snapshot.load(this);snapshot.values.remove(id);snapshot.entities.remove(id);return;}
   if(!present){snapshot.load(this);snapshot.values.remove(id);snapshot.entities.remove(id);return;}
   tecelEntity(domain,v.id,key);
-  long source=DirectCloudModel.measuredAt(v,provider,sourceKey,wall);
-  fields.put(key,TecelModel.elapsedObservation(source,wall,elapsed));
+  boolean aggregate=RakApiVehicle.presentationOnly(key);
+  long source=DirectCloudModel.measuredAt(v,provider,sourceKey,aggregate?0:wall);
+  // No invented receipt date for an undated aggregate; leave it unavailable.
+  if(aggregate&&(source<=0||source>wall)){source=0;value="unknown";}
+  fields.put(key,aggregate&&source==0?0:TecelModel.elapsedObservation(source,wall,elapsed));
   tecelState(domain,v.id,key,value,unit,source>0?java.time.Instant.ofEpochMilli(source).toString():java.time.Instant.EPOCH.toString());
  }
  void externalSnapshot(DirectCloudModel.Vehicle v){try{
@@ -546,6 +579,11 @@ final class CloudScreen {
    externalMetric(v,m[0],m[1],"binary_sensor",TecelModel.binary(m[0],TecelModel.value(v.state,m[1])),"",fields,wall,elapsed);
   for(String key:new String[]{"remote_start","engine_running"}){
    Object flag=v.state.opt(key);externalMetric(v,key,key,"binary_sensor",flag instanceof Boolean?((Boolean)flag?"on":"off"):"unknown","",fields,wall,elapsed);}
+  // Aggregates are not individual doors or command proof. Read-only cards share provider field clocks.
+  String provider=OnlineSettings.source(p);
+  for(String key:RakApiVehicle.PRESENTATION_ONLY)if("zont".equals(provider)||"starline".equals(provider)&&"doors".equals(key)){
+   Object flag=v.state.opt(key);externalMetric(v,key,key,"binary_sensor",flag instanceof Boolean?((Boolean)flag?"on":"off"):"unknown","",fields,wall,elapsed);
+  }
   // StarLine has separate litres and percent. Pandora reports percent as fuel_level.
   if(v.state.has("fuel_percent")||starlineDirect()&&(DirectCloudModel.starlineFieldKnown(v,"fuel_percent")||v.state.optBoolean("starline_obd_unavailable"))){
    String key=starlineDirect()&&(v.state.has("fuel_level")||v.state.optBoolean("starline_obd_unavailable"))?"fuel_percent":"fuel_level";
@@ -979,6 +1017,8 @@ final class CloudScreen {
   if(rakPresentation()){
    for(String key:RakApiVehicle.STATE)all.add(RakApiVehicle.id(key));
    for(String key:RakApiVehicle.LOCATION)all.add(RakApiVehicle.id(key));
+   // Legacy gateways omit aggregates; don't add unsupported options to their list.
+   for(String key:RakApiVehicle.PRESENTATION_ONLY){String id=RakApiVehicle.id(key);if(entities.containsKey(id))all.add(id);}
    ArrayList<String> extraIds=new ArrayList<>();for(JSONObject e:entities.values())if(belongs(e)&&RakSensorCatalog.extra(e.optString("entity_id")))extraIds.add(e.optString("entity_id"));Collections.sort(extraIds);all.addAll(extraIds);
    for(CustomSensors.Definition d:customSensors.all())all.add(d.id);
   }else{for(JSONObject e:displayEntities())if(slotSensor(e))all.add(e.optString("entity_id"));}
@@ -1369,7 +1409,7 @@ final class CloudScreen {
  {"temperature","Температура салона","1","sensor"},{"outside_temperature","Температура снаружи","1","sensor"},{"engine_temperature","Температура двигателя","1","sensor"},
  {"gsm_level","Уровень сигнала GSM","2","sensor"},{"sim_vendor","Оператор SIM","2","sensor"},{"sim_balance","Баланс SIM","2","sensor"},{"sim_1_vendor","Оператор SIM 1","2","sensor"},{"sim_2_vendor","Оператор SIM 2","2","sensor"},{"sim_1_balance","Баланс SIM 1","2","sensor"},{"sim_2_balance","Баланс SIM 2","2","sensor"},
  {"gps","Координаты GPS","3","binary_sensor"},{"satellites","Спутники","3","sensor"},{"gnss_speed","Скорость GPS","3","sensor"},{"altitude","Высота","3","sensor"},{"azimuth","Азимут","3","sensor"},
- {"driver_door","Дверь водителя","4","binary_sensor"},{"front_pass_door","Передняя правая","4","binary_sensor"},{"rear_left_door","Задняя левая","4","binary_sensor"},{"rear_right_door","Задняя правая","4","binary_sensor"},{"hood","Капот","4","binary_sensor"},{"trunk","Багажник","4","binary_sensor"},{"central_lock","Центральный замок","4","binary_sensor"},{"guard","Охрана","4","binary_sensor"},{"alarm","Тревога","4","binary_sensor"},{"ignition","Зажигание","4","binary_sensor"},{"engine_running","Двигатель работает","4","binary_sensor"},{"parking_brake","Стояночный тормоз","4","binary_sensor"},{"engine_block","Блокировка двигателя","4","binary_sensor"},{"service_mode","Сервисный режим","4","binary_sensor"},{"search","Поиск автомобиля","4","binary_sensor"},
+ {"doors","Двери (общий датчик)","4","binary_sensor"},{"siren","Сирена","4","binary_sensor"},{"driver_door","Дверь водителя","4","binary_sensor"},{"front_pass_door","Передняя правая","4","binary_sensor"},{"rear_left_door","Задняя левая","4","binary_sensor"},{"rear_right_door","Задняя правая","4","binary_sensor"},{"hood","Капот","4","binary_sensor"},{"trunk","Багажник","4","binary_sensor"},{"central_lock","Центральный замок","4","binary_sensor"},{"guard","Охрана","4","binary_sensor"},{"alarm","Тревога","4","binary_sensor"},{"ignition","Зажигание","4","binary_sensor"},{"engine_running","Двигатель работает","4","binary_sensor"},{"parking_brake","Стояночный тормоз","4","binary_sensor"},{"engine_block","Блокировка двигателя","4","binary_sensor"},{"service_mode","Сервисный режим","4","binary_sensor"},{"search","Поиск автомобиля","4","binary_sensor"},
  {"driver_seat_heating","Подогрев водителя","5","sensor"},{"front_pass_seat_heating","Подогрев пассажира","5","sensor"},{"rear_left_seat_heating","Подогрев задний левый","5","sensor"},{"rear_right_seat_heating","Подогрев задний правый","5","sensor"},{"front_window_heating","Обогрев лобового стекла","5","sensor"},{"rear_window_heating","Обогрев заднего стекла","5","sensor"},{"mirror_heating","Обогрев зеркал","5","sensor"},{"wheel_heating","Обогрев руля","5","sensor"},
  {"connection","Связь с автомобилем","6","binary_sensor"},{"last_device_exchange_time","Обмен с автомобилем","6","sensor"},{"last_update","Обновление данных","6","sensor"},{"serial_no","Серийный номер","6","sensor"},{"latitude","Широта","3","sensor"},{"longitude","Долгота","3","sensor"}
  };
@@ -1377,10 +1417,11 @@ final class CloudScreen {
  boolean valid(String s){return s!=null&&!s.trim().isEmpty()&&!"unknown".equalsIgnoreCase(s)&&!"unavailable".equalsIgnoreCase(s)&&!"null".equalsIgnoreCase(s)&&!"none".equalsIgnoreCase(s);}
  String metricValue(JSONObject s,String[] m){String v=s.optString("state","");if(m!=null&&RakApiVehicle.textField(m[0])){if(RakApiVehicle.timeField(m[0]))try{return java.time.OffsetDateTime.parse(v).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss"));}catch(java.time.DateTimeException ignored){}return v;}if(m!=null&&"binary_sensor".equals(m[3])){
   if(!"on".equals(v)&&!"off".equals(v))return v;boolean on="on".equals(v);String k=m[0];
+  if("doors".equals(k))return on?"Открыты":"Закрыты";if("siren".equals(k))return on?"Включена":"Выключена";
   if(k.contains("door")||"hood".equals(k)||"trunk".equals(k)||"central_lock".equals(k))return on?"Открыт":"Закрыт";
   if("connection".equals(k))return independentTecel()?LinkStatus.sessionLabel(v):on?"На связи":"Нет связи";if("gps".equals(k))return on?"Актуальны":"Неактуальны";if("guard".equals(k))return on?"Включена":"Выключена";if("alarm".equals(k))return on?"Тревога":"Нет тревоги";return on?"Вкл.":"Выкл.";
  }JSONObject at=s.optJSONObject("attributes");String u=at==null?"":at.optString("unit_of_measurement","");if(m!=null&&"odometer".equals(m[0])){JSONObject e=entities.get(s.optString("entity_id",""));java.math.BigDecimal km=ServicePolicy.odometer(v,u,e!=null&&"prizrak".equals(e.optString("platform"))&&e.optString("unique_id").matches("prizrak_.+_odometer"));if(km!=null)return SensorPrecisionSettings.withUnit(p,metricScope(),"odometer",km.toPlainString(),"км");}if(m==null||"sensor".equals(m[3])&&!m[0].contains("vendor")&&!m[0].contains("heating"))v=SensorPrecisionSettings.number(p,metricScope(),m==null?s.optString("entity_id",""):m[0],v,u);return v+(valid(u)?" "+u:"");}
- int metricIcon(String[] m){if(m==null)return R.drawable.ic_nav_inbox;String k=m[0];if(k.contains("temperature"))return R.drawable.ic_temperature;if(k.contains("heating"))return R.drawable.ic_heat;if(k.equals("battery_voltage"))return R.drawable.ic_battery;if(k.equals("fuel_level"))return R.drawable.ic_fuel;if(k.equals("gsm_level")||k.equals("connection"))return R.drawable.ic_signal;if(k.contains("door")||k.equals("hood")||k.equals("trunk"))return R.drawable.ic_nav_car;if(k.equals("guard")||k.equals("central_lock"))return R.drawable.ic_lock;if(k.equals("rpm")||k.equals("ignition"))return R.drawable.ic_engine;if(k.equals("gps")||k.equals("latitude")||k.equals("longitude"))return R.drawable.ic_map_pin;if(k.equals("satellites"))return R.drawable.ic_satellite;return R.drawable.ic_gauge;}
+ int metricIcon(String[] m){if(m==null)return R.drawable.ic_nav_inbox;String k=m[0];if(k.contains("temperature"))return R.drawable.ic_temperature;if(k.contains("heating"))return R.drawable.ic_heat;if(k.equals("battery_voltage"))return R.drawable.ic_battery;if(k.equals("fuel_level"))return R.drawable.ic_fuel;if(k.equals("gsm_level")||k.equals("connection"))return R.drawable.ic_signal;if(k.contains("door")||k.equals("hood")||k.equals("trunk"))return R.drawable.ic_nav_car;if(k.equals("guard")||k.equals("central_lock"))return R.drawable.ic_lock;if(k.equals("siren"))return R.drawable.ic_alarm;if(k.equals("rpm")||k.equals("ignition"))return R.drawable.ic_engine;if(k.equals("gps")||k.equals("latitude")||k.equals("longitude"))return R.drawable.ic_map_pin;if(k.equals("satellites"))return R.drawable.ic_satellite;return R.drawable.ic_gauge;}
  final HashMap<String,String> displayedMetrics=new HashMap<>();
  void animateMetric(TextView view,String key,boolean stale){String value=view.getText().toString()+"|"+stale;String before=displayedMetrics.put(key,value);if(before!=null&&!before.equals(value)&&MotionUi.enabled()&&(startup==null||startup.disposed)){view.setAlpha(.65f);view.animate().alpha(1f).setDuration(180).start();}}
  void renderHeroMetrics(){
@@ -1473,7 +1514,7 @@ final class CloudScreen {
     String id=e.optString("entity_id");JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=showAgeWarning(id)||"—".equals(value);
     if(n==0)body=addDashboardGroup(group,count,cardMargin);
     if(n%columns==0){row=new LinearLayout(a);row.setBaselineAligned(false);body.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(DesignTokens.CARD));card.setBackground(bg);card.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));card.setMinimumHeight(a.dp(70));
-    ImageView im=new ImageView(a);im.setImageResource(CustomSensors.custom(id)?slotIcon(id):metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);TextView title=a.text(dashboardLabel(e,s,m),12,MainActivity.MUTED);card.addView(title);dashboardRows.put(id,val);dashboardLabels.put(id,title);dashboardIcons.put(id,im);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);if(CustomSensors.custom(id))card.setOnClickListener(v->CustomSensorScreen.edit(this,id));else if(HistoryScreen.sensorAllowed(this)&&!RakSensorCatalog.extra(id))card.setOnClickListener(v->HistoryScreen.sensor(this,id));n++;
+    ImageView im=new ImageView(a);im.setImageResource(CustomSensors.custom(id)?slotIcon(id):metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);TextView title=a.text(dashboardLabel(e,s,m),12,MainActivity.MUTED);card.addView(title);dashboardRows.put(id,val);dashboardLabels.put(id,title);dashboardIcons.put(id,im);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);if(CustomSensors.custom(id))card.setOnClickListener(v->CustomSensorScreen.edit(this,id));else if(HistoryScreen.sensorAllowed(this)&&!RakSensorCatalog.extra(id)&&!RakApiVehicle.presentationOnlyId(id))card.setOnClickListener(v->HistoryScreen.sensor(this,id));n++;
    }if(n%columns!=0)for(int i=n%columns;i<columns;i++){LinearLayout.LayoutParams filler=new LinearLayout.LayoutParams(0,1,1);int margin=a.dp(DesignTokens.CARD_MARGIN);filler.setMargins(margin,0,margin,0);row.addView(new View(a),filler);}
    visible+=n;if(group==0&&n>0){mapAdded=true;Button map=DashboardButtons.map(a,mapCoordinates()!=null);LinearLayout.LayoutParams mapParams=new LinearLayout.LayoutParams(-1,-2);mapParams.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);body.addView(map,mapParams);map.setOnClickListener(v->{double[] coordinates=mapCoordinates();if(coordinates!=null){if(a.demo())DemoSession.map(a);else VehicleMap.open(a,coordinates);}});}
   }

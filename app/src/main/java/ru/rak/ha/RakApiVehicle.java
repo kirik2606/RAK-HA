@@ -20,9 +20,26 @@ final class RakApiVehicle {
             "front_window_heating","rear_window_heating","mirror_heating","wheel_heating",
             "remote_start_session",REMOTE_PHASE,"remote_start_readiness","remote_start_reason","program_neutral",
             "remote_start_until","remote_start_remaining_seconds","remote_start_remaining_minutes"};
+    // Optional aggregate sensors are display-only: not refresh observation/history/command keys.
+    static final String[] PRESENTATION_ONLY={"doors","siren"};
+    static boolean presentationOnly(String key){return Arrays.asList(PRESENTATION_ONLY).contains(key);}
+    static boolean aggregateClock(JSONObject row){
+        long receipt=VehicleSafety.observedMillis(observed(row));
+        if(receipt<=0||receipt>System.currentTimeMillis())return false;
+        if(row.isNull("vehicle_measured_at"))return true;
+        long measured=VehicleSafety.observedMillis(measured(row));
+        return measured>0&&measured<=receipt;
+    }
+    static boolean presentationOnlyId(String id){return "binary_sensor.rak_v1_doors".equals(id)||"binary_sensor.rak_v1_siren".equals(id);}
+    static java.util.List<String> presentationKeys(JSONObject fields){
+        java.util.ArrayList<String> keys=new java.util.ArrayList<>();
+        for(String key:STATE)if(fields.has(key))keys.add(key);
+        for(String key:PRESENTATION_ONLY)if(fields.optJSONObject(key)!=null)keys.add(key);
+        return keys;
+    }
     static final String[] LOCATION = {"latitude","longitude","gps","gnss_speed","altitude","satellites","azimuth"};
     private static final Set<String> BINARY = new HashSet<>(Arrays.asList("ignition","engine_running","remote_start","remote_start_session","program_neutral","connection","guard","alarm",
-            "driver_door","front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake","gps"));
+            "driver_door","front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake","gps","doors","siren"));
     private static final Set<String> TEXT = new HashSet<>(Arrays.asList("serial_no","sim_vendor",
             "driver_seat_heating","front_pass_seat_heating","rear_left_seat_heating","rear_right_seat_heating",
             "front_window_heating","rear_window_heating","mirror_heating","wheel_heating",
@@ -34,13 +51,14 @@ final class RakApiVehicle {
     private RakApiVehicle() {}
     static String device(RakApiIdentity.Profile p) { return "rak-v1:" + p.clientId; }
     static String id(String field) {
-        if (!Arrays.asList(STATE).contains(field) && !Arrays.asList(LOCATION).contains(field))
+        if (!knownField(field)&&!presentationOnly(field))
             throw new IllegalArgumentException("Invalid logical field");
         return (BINARY.contains(field) ? "binary_sensor." : "sensor.") + "rak_v1_" + field;
     }
     static String field(String id) {
         for (String key : STATE) if (id(key).equals(id)) return key;
         for (String key : LOCATION) if (id(key).equals(id)) return key;
+        for (String key : PRESENTATION_ONLY) if (id(key).equals(id)) return key;
         throw new IllegalArgumentException("Not a RAK v1 field");
     }
     static boolean permitted(JSONObject caps, String permission) {
@@ -52,6 +70,7 @@ final class RakApiVehicle {
     static JSONObject fields(JSONObject response) throws Exception { return response.getJSONObject("fields"); }
     static String value(String key, JSONObject field) {
         if (field == null || !("valid".equals(field.opt("quality")) || "unverified".equals(field.opt("quality")))) return "unknown";
+        if(presentationOnly(key)&&!aggregateClock(field))return "unknown";
         return typedValue(key,field.opt("value"));
     }
     private static String typedValue(String key,Object v){
@@ -378,6 +397,14 @@ final class RakApiVehicle {
         return timestamp(field,"ha_observed_at");
     }
     static String sourcePacket(JSONObject field){return field==null||!field.has("source_packet_at")?"":field.opt("source_packet_at") instanceof String&&!field.optString("source_packet_at").isEmpty()?field.optString("source_packet_at"):"invalid";}
+    // A malformed explicit measurement must not acquire the semantics of an omitted legacy clock.
+    static String proofMeasured(JSONObject row){
+        if(row==null||row.isNull("vehicle_measured_at"))return "";
+        String time=measured(row);return time.isEmpty()?"invalid":time;
+    }
+    static boolean directEvidence(JSONObject row){
+        return row!=null&&!row.optBoolean("assumed_state",false)&&!"derived_from_guard".equals(row.optString("state_source"));
+    }
     static String measured(JSONObject field){return timestamp(field,"vehicle_measured_at");}
     private static String timestamp(JSONObject field,String key){
         Object t = field == null ? null : field.opt(key);
@@ -386,7 +413,8 @@ final class RakApiVehicle {
     }
     // The last-known display channel must never replace state used by commands, history or widgets.
     static String lastKnownValue(String key,JSONObject field){
-        if(field==null||!Arrays.asList(STATE).contains(key)||!"unavailable".equals(field.opt("quality"))||field.opt("value")!=JSONObject.NULL||observed(field).isEmpty())return "unknown";
+        if(field==null||(!Arrays.asList(STATE).contains(key)&&!presentationOnly(key))||!"unavailable".equals(field.opt("quality"))||field.opt("value")!=JSONObject.NULL||observed(field).isEmpty())return "unknown";
+        if(presentationOnly(key)&&!aggregateClock(field))return "unknown";
         return typedValue(key,field.opt("last_known_value"));
     }
     static JSONObject displayProjection(JSONObject live){
@@ -400,7 +428,8 @@ final class RakApiVehicle {
                 .put("attributes",new JSONObject().put("unit_of_measurement",unit(field)))
                 .put("quality", field == null ? "unknown" : field.optString("quality","unknown"))
                 .put("source_packet_at", field==null||!field.has("source_packet_at")?null:field.opt("source_packet_at"))
-                .put("vehicle_measured_at", measured(field).isEmpty()?JSONObject.NULL:measured(field));
+                .put("state_source",field==null?null:field.opt("state_source")).put("assumed_state",field==null?null:field.opt("assumed_state"))
+                .put("vehicle_measured_at", field==null?JSONObject.NULL:field.opt("vehicle_measured_at"));
     }
     static boolean extraAction(String key){return ExtraVehicleActions.known(key);}
     static boolean additionalCatalog(JSONObject caps,String key,boolean requireAvailable){

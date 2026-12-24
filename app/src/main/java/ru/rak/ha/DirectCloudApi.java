@@ -317,7 +317,10 @@ final class DirectCloudApi implements AutoCloseable {
   for(DirectCloudModel.Vehicle v:result.values()){
    if(!closed)zontGps.attach(v,System.currentTimeMillis());
    JSONObject sample=zontVoltageCache.get(v.id);if(sample==null)continue;long at=sample.optLong("at");
-   if(at>0&&now>=at){v.state.put("provider_voltage_at",at);if(sample.has("value")&&now-at<=660000)v.state.put("accum_voltage",sample.get("value"));}
+   if(at>0&&now>=at){v.state.put("provider_voltage_at",at);if(sample.has("value")){
+    if(now-at<=660000)v.state.put("accum_voltage",sample.get("value"));
+    else v.state.put("provider_voltage_expired",true); // age is not a provider withdrawal
+   }}
   }
  }
  static boolean selectedRow(String focused,Object id){return focused==null||focused.isEmpty()||focused.equals(DirectCloudModel.id(id));}

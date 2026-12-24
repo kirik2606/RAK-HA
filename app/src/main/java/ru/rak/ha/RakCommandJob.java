@@ -11,7 +11,10 @@ final class RakCommandJob implements AutoCloseable {
     final int expected;
     final boolean manualSession;
     final NativeCachedAutostart nativeIntent;
-    final long expires=SystemClock.elapsedRealtime()+30000;
+    volatile long expires=SystemClock.elapsedRealtime()+30000;
+    volatile CloudScreen.PendingAction attempt;
+    private final VehicleReadScope scope=new VehicleReadScope();
+    private final VehicleReadScope.Read channel;
     volatile boolean cancelled;
     private volatile RakApiSession session;
     // The pre-execute observation belongs to this authenticated channel, not to the display cache.
@@ -31,7 +34,7 @@ final class RakCommandJob implements AutoCloseable {
             ||!("start".equals(action)&&expected==AutostartState.START||"stop".equals(action)&&expected==AutostartState.STOP)))
             throw new IllegalArgumentException("Invalid cached autostart choice");
         this.nativeIntent=nativeIntent;
-        access=new RakApiVehicle.Access(c.a,c.selected);
+        access=new RakApiVehicle.Access(c.a,c.selected);channel=scope.begin(access.vehicleProfile);
     }
     private boolean nativeChoiceCurrent(){
         return nativeIntent==null||nativeIntent.current(c.rakNativeAutostart,System.currentTimeMillis());
@@ -46,11 +49,20 @@ final class RakCommandJob implements AutoCloseable {
         return "Состояние автозапуска изменилось";
     }
     private void readAfterDispatch(){
-        c.ui.post(()->{if(c.rakCommand==this&&c.pendingAction!=null&&valid()&&c.rakLive!=null)c.startBurst();});
+        c.ui.post(()->{if(c.rakCommand==this&&c.pendingAction==attempt&&valid()&&c.rakLive!=null)c.startBurst();});
+    }
+    private synchronized boolean dispatchWindow(boolean nativeCached){
+        if(!valid()||!nativeChoiceCurrent()||attempt==null||!channel.current())return false;
+        long now=SystemClock.elapsedRealtime();
+        if(now>=expires)return false;
+        attemptedWall=System.currentTimeMillis();
+        if(nativeCached)baseline=java.time.Instant.ofEpochMilli(attemptedWall).toString();
+        attempt.deadline=expires=now+CloudScreen.ACTION_WAIT_MS;
+        mayHaveExecuted=true;status="unknown";return true;
     }
     private void run(){
         String message="Команда отменена до отправки";boolean executing=false;
-        try(RakApiSession s=access.connect()){
+        try(RakApiSession s=access.connect(channel)){
             session=s;if(!valid())return;
             JSONObject caps=s.capabilities();
             boolean retained=nativeIntent!=null&&nativeIntent.retained;
@@ -107,12 +119,8 @@ final class RakCommandJob implements AutoCloseable {
             if(!extra&&!nativeCached)baseline=RakApiVehicle.baseline(expected<2?"guard":RakApiVehicle.engineField(caps,fields),fields);
             // The retained observation authorizes no result. Require a later
             // received remote-phase observation to confirm a cached-route action.
-            executing=true;mayHaveExecuted=true;status="unknown";
-            // Existing ordinary path is unchanged. The fixed native offer
-            // schedules its read-only follow-up only after execute was attempted.
-            if(!nativeCached)readAfterDispatch();
-            attemptedWall=System.currentTimeMillis();
-            if(nativeCached)baseline=java.time.Instant.ofEpochMilli(attemptedWall).toString();
+            if(!dispatchWindow(nativeCached))return;
+            executing=true;readAfterDispatch();
             JSONObject result=s.executeConfirmedCommand(offer,true);
             status=result.optString("status","unknown");
             message=RakApiVehicle.result(result);
@@ -121,10 +129,10 @@ final class RakCommandJob implements AutoCloseable {
             }
         }catch(Exception e){message=executing?"Результат неизвестен · не повторяйте команду":"Команда не отправлена · проверьте подключение";}
         finally{
-            if(executing&&nativeIntent!=null)readAfterDispatch();
+            channel.end();
             session=null;final String result=message;
             c.ui.post(()->c.rakCommandFinished(this,result));
         }
     }
-    @Override public void close(){cancelled=true;RakApiSession s=session;if(s!=null)s.close();}
+    @Override public void close(){synchronized(this){cancelled=true;}scope.cancel(access.vehicleProfile);RakApiSession s=session;if(s!=null)s.close();}
 }

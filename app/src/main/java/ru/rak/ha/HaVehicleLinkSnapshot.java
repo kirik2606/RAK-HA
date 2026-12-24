@@ -5,6 +5,7 @@ import org.json.JSONObject;
 /** Extract only provider-scoped HA evidence already on the dashboard wire. */
 final class HaVehicleLinkSnapshot {
     private static final String[] CORE={"ignition","engine_running","rpm","speed","battery_voltage"};
+    private static final String[] DISPLAY_ONLY={"fuel_percent","fuel_level","remote_start","remote_start_session","remote_start_phase","remote_start_remaining_seconds","remote_start_remaining_minutes","remote_start_until","temperature","outside_temperature","engine_temperature","odometer","guard","alarm","central_lock","parking_brake"};
     private static final String[] DOORS={"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk"};
     private static final String[] NATIVE_ROWS={"engine_running","fuel_percent","remote_start_session","remote_start_phase"};
 
@@ -39,6 +40,9 @@ final class HaVehicleLinkSnapshot {
         if(row==null||row.optBoolean("last_known",false))return 0;
         String value=RakApiVehicle.value(key,row);
         if("unknown".equals(value))return 0;
+        if("fuel_percent".equals(key)){try{double pct=Double.parseDouble(value);if(!Double.isFinite(pct)||pct<0||pct>100)return 0;}catch(NumberFormatException e){return 0;}}
+        if("remote_start_phase".equals(key)&&!java.util.Arrays.asList("on","off","starting").contains(value))return 0;
+        if(!RakApiVehicle.directEvidence(row))return 0;
         if(("rpm".equals(key)||"speed".equals(key)||"battery_voltage".equals(key))&&VehicleSafety.rpm(value)<0)return 0;
         long receipt=VehicleSafety.observedMillis(RakApiVehicle.observed(row));
         if(receipt<=0||receipt>now)return 0;
@@ -59,6 +63,7 @@ final class HaVehicleLinkSnapshot {
         }
         // A newly reported door is real data for that door, not a way to
         // change refresh admission (coreAt), infer engine state or grant a command.
+        for(String key:DISPLAY_ONLY)latestAt=Math.max(latestAt,observedField(fields,key,now));
         for(String key:DOORS)latestAt=Math.max(latestAt,observedField(fields,key,now));
         // A sleeping Tecel session can be closed while its scoped vehicle
         // observations are current. Connection=on is never proof by itself.

@@ -27,6 +27,18 @@ class ReleaseScopeChecks(unittest.TestCase):
         self.assertEqual(len(gateway_matrix(CURRENT)), 12)
         self.assertEqual(len(gateway_matrix(CURRENT, "historical")), 32)
 
+    def test_audit_successor_keeps_release_bounded_and_preserves_old_pair(self):
+        releases = json.loads((ROOT / "COMPATIBILITY.json").read_text())["releases"]
+        current = releases["5.4.23"]
+        self.assertEqual(current["integration"][:-1], CURRENT["integration"])
+        self.assertEqual(current["rak_car"][:-2], CURRENT["rak_car"])
+        self.assertEqual(PAIRS["2.0.14"], "2.0.14")
+        selected = gateway_matrix(current)
+        self.assertEqual({(v["server"],v["car_version"]) for v in selected},
+                         {("2.0.7","2.0.5"),("2.0.14","2.0.16"),("2.0.15","2.0.17")})
+        self.assertEqual(len(selected), 12)
+        self.assertEqual(len(gateway_matrix(current,"historical")), 36)
+
     def test_fourth_gateway_or_removed_boundary_fails(self):
         for selection in (["2.0.7", "2.0.12", "2.0.13", "2.0.14"], ["2.0.13", "2.0.14"],
                           ["2.0.7", "2.0.12", "2.0.14"], ["2.0.7", "2.0.13", "2.0.13"]):

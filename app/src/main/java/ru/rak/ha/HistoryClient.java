@@ -17,6 +17,8 @@ final class HistoryClient {
  static final class Reader implements AutoCloseable {
   final RakApiVehicle.Access access;
   final LinkedHashMap<String,String> fields=new LinkedHashMap<>();
+  private final VehicleReadScope scope=new VehicleReadScope();
+  private final VehicleReadScope.Read channel;
   private volatile boolean closed;
   private volatile RakApiSession session;
   private int requests;
@@ -24,10 +26,11 @@ final class HistoryClient {
   Reader(CloudScreen c,List<String> ids){
    if(c.a.demo()||OnlineSettings.direct(c.p)||!c.attached||c.a.gate.locked||!c.a.resumed||!LegalScreen.accepted(c.p)
      ||!RakApiVehicle.available(c.rakCaps,"history_available"))throw new IllegalStateException();
-   access=new RakApiVehicle.Access(c.a,c.selected);
+   access=new RakApiVehicle.Access(c.a,c.selected);channel=scope.begin(access.vehicleProfile);
    for(String id:ids){
     JSONObject entity=c.entities.get(id);
     if(entity==null||!c.dashboardSensor(entity)&&!(c.history!=null&&c.history.journal&&c.history.journalIds.containsValue(id)&&c.belongs(entity)))throw new IllegalArgumentException();
+    if(RakApiVehicle.presentationOnlyId(id))throw new IllegalArgumentException();
     fields.put(id,RakApiVehicle.field(id));
    }
   }
@@ -43,7 +46,7 @@ final class HistoryClient {
    check();
    if(session!=null&&(requests>=48||android.os.SystemClock.elapsedRealtime()-started>180000)){session.finish();session=null;}
    if(session==null){
-    RakApiSession s=access.connect();session=s;
+    RakApiSession s=access.connect(channel);session=s;
     if(closed){s.close();throw new IOException("History cancelled");}
     started=android.os.SystemClock.elapsedRealtime();requests=0;
     JSONObject caps=s.capabilities();
@@ -90,7 +93,7 @@ final class HistoryClient {
    check();return result;
   }
   private void drop(){RakApiSession s=session;session=null;if(s!=null)s.close();}
-  @Override public void close(){closed=true;drop();}
+  @Override public void close(){closed=true;scope.cancel(access.vehicleProfile);drop();}
  }
  static String errorText(Exception e){
   if(e instanceof TooLarge)return "Архив HA ограничен · полный диапазон недоступен";

@@ -32,6 +32,16 @@ class UpgradePlanChecks(unittest.TestCase):
         return [r["version"] for r in select_baselines(
             self.registry, candidate, self.published if releases is None else releases)]
 
+    def test_successor_can_pin_exact_public_apk_without_rewriting_history(self):
+        registry = json.loads((Path(__file__).resolve().parents[1] / "COMPATIBILITY.json").read_text())
+        r = registry["releases"]
+        signed = "1ecedb227a47cae34ea07180084c13bf8af77953"
+        baseline = [release("5.4.22")]
+        self.assertEqual(select_baselines(registry, "5.4.23", baseline)[0]["revision"], signed)
+        r["5.4.22"]["apk_revision"] = "b" * 40
+        with self.assertRaises(ValueError):
+            select_baselines(registry, "5.4.23", baseline)
+
     def test_only_latest_stable_and_rc(self):
         self.assertEqual(self.versions("5.4.2-rc.20"), ["5.4.1", "5.4.2-rc.19"])
         self.assertEqual(self.versions("5.4.2-rc.19"), ["5.4.1", "5.4.2-rc.14"])

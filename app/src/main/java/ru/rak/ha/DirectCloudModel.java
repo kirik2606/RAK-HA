@@ -106,7 +106,10 @@ final class DirectCloudModel {
    else return null;
    if(next<stamp||next>=4102444800L)return null;
    stamp=next;Object rawValue=pair.opt(1);Double parsed=numeric(rawValue,false);
-   if(stamp*1000L<=now&&(parsed!=null&&parsed>=0||TecelModel.unavailable(rawValue))){acceptedAt=stamp;voltage=parsed;}
+   if(stamp*1000L<=now&&(parsed!=null&&parsed>=0||TecelModel.unavailable(rawValue))){
+    if(stamp>acceptedAt){acceptedAt=stamp;voltage=parsed;}
+    else if(!java.util.Objects.equals(voltage,parsed))voltage=null;
+   }
   }
   if(acceptedAt<=0)return null;
   return voltage!=null?obj("value",voltage,"at",acceptedAt*1000L):obj("at",acceptedAt*1000L);
@@ -131,6 +134,17 @@ final class DirectCloudModel {
    case "connection":return "connection_state";
    default:return field;
   }
+ }
+ // Display-only tie breaker. Do not feed snapshot provenance into command authorization.
+ static int widgetRank(Vehicle v,String provider,String key){
+  if(STARLINE.equals(provider)&&starlineFieldKnown(v,key))
+   return object(v.state,"starline_field_precise").optBoolean(starlineFieldKey(key))?2:1;
+  if("pandora".equals(provider)&&object(v.state,"provider_field_at").has(PandoraStreamState.rawField(key)))
+   return object(v.state,"provider_stream_fields").optBoolean(PandoraStreamState.rawField(key))?2:1;
+  // Voltage collisions at the same provider clock are resolved to a tombstone in
+  // mergeZontVoltage. Only the canonical stamped series may withdraw widget paint.
+  if(ZONT.equals(provider)&&"battery_voltage".equals(key)&&v.state.optLong("provider_voltage_at",0)>0&&!v.state.optBoolean("provider_voltage_expired"))return 1;
+  return 0;
  }
  static boolean starlineFieldKnown(Vehicle v,String field){
   JSONObject ages=v.state.optJSONObject("starline_field_at");

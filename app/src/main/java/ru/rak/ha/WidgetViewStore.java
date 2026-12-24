@@ -14,10 +14,16 @@ final class WidgetViewStore {
   return new WidgetFieldView(r.identity,ProfileWidgetRead.cache(c,r.id).getString(KEY,""));
  }
  static void write(Context c,ProfileWidgetRead.Route r,Map<String,String> values,Map<String,Long> clocks,long received){
+  write(c,r,values,clocks,Collections.emptyMap(),received);
+ }
+ static Map<String,Integer> ranks(DirectCloudModel.Vehicle v,String source){Map<String,Integer> out=new HashMap<>();
+  for(String key:VehicleWidgets.KEYS){int rank=DirectCloudModel.widgetRank(v,source,key);if(rank>0)out.put(key,rank);}return out;
+ }
+ static void write(Context c,ProfileWidgetRead.Route r,Map<String,String> values,Map<String,Long> clocks,Map<String,Integer> ranks,long received){
   synchronized(WidgetCommand.lock){WidgetFieldView previous=read(c,r);if(previous==null||clocks.isEmpty())return;
    try{SharedPreferences p=ProfileWidgetRead.cache(c,r.id);
     for(Map.Entry<String,Long> e:clocks.entrySet())if(values.containsKey(e.getKey()))
-      previous.record(e.getKey(),values.get(e.getKey()),e.getValue(),received);
+      previous.record(e.getKey(),values.get(e.getKey()),e.getValue(),received,ranks.getOrDefault(e.getKey(),0));
     String next=previous.encode();if(!next.equals(p.getString(KEY,"")))p.edit().putString(KEY,next).apply();
    }catch(JSONException ignored){}
   }

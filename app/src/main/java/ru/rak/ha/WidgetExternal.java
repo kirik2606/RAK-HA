@@ -39,7 +39,7 @@ final class WidgetExternal {
   for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,v.commands.contains(key)?key:"");
   for(String[] m:TecelModel.SENSORS)ed.putString("unit_"+m[0],m[2]);
   AutostartState auto=DirectCloudModel.autostart(v,OnlineSettings.source(prefs),received,SystemClock.elapsedRealtime());ed.putInt("autostart_action",auto.action()).putLong("autostart_checked",received).putString("engine_running",auto.running==null?"unknown":auto.running?"on":"off").putString("remote_start",auto.active==null?"unknown":auto.active?"on":"off").putLong("starline_activity",v.activity);ed.apply();
-  WidgetViewStore.write(c,WidgetViewStore.active(c,v.id),WidgetViewStore.values(values),WidgetViewStore.external(v,OnlineSettings.source(prefs)),received);
+  WidgetViewStore.write(c,WidgetViewStore.active(c,v.id),WidgetViewStore.values(values),WidgetViewStore.external(v,OnlineSettings.source(prefs)),WidgetViewStore.ranks(v,OnlineSettings.source(prefs)),received);
   VehicleWidgets.publish(c,v.id,values,!"on".equals(value(v,"connection"))||!fresh(v,OnlineSettings.source(prefs)),received,Collections.emptyMap(),new long[]{known(value(v,"guard"))&&fresh(v,OnlineSettings.source(prefs))?DirectCloudModel.measuredAt(v,OnlineSettings.source(prefs),"guard",received):0,known(engine(v))&&fresh(v,OnlineSettings.source(prefs))?DirectCloudModel.measuredAt(v,OnlineSettings.source(prefs),"rpm",received):0,known(value(v,"connection"))?received:0});
  }
  static void read(Context c,VehicleReadScope.Read read,Consumer<Boolean> callback){

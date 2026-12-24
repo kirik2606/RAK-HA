@@ -4,8 +4,8 @@ trap 'rc=$?; echo "Emulator probe failed at line $LINENO (rc=$rc)"; adb devices 
 bash tests/check_emulator_ready.sh 35
 out="$RUNNER_TEMP/rak-store-evidence"
 # Synthetic foreground only. Never log in to a car, import a profile or dispatch a command.
-curl -fsSL --retry 3 https://github.com/kirik2606/RAK-HA/releases/download/v5.4.21/RAK-HA-v5.4.21.apk -o "$RUNNER_TEMP/full-public.apk"
-echo "47d1a3e1e32f427bd3f31418a4f69ab15ab869e5b752d4603c3f1bf712ab6fdb  $RUNNER_TEMP/full-public.apk" | sha256sum -c
+curl -fsSL --retry 3 https://github.com/kirik2606/RAK-HA/releases/download/v5.4.22/RAK-HA-v5.4.22.apk -o "$RUNNER_TEMP/full-public.apk"
+echo "355c21810e4fcf0ab9cbf5515e027073798f105eacc244f815480c3e58ca7b70  $RUNNER_TEMP/full-public.apk" | sha256sum -c
 adb install "$RUNNER_TEMP/full-public.apk"
 adb install "$RUNNER_TEMP/rak-store-predecessor-debug.apk"
 adb install app/build/outputs/apk/androidTest/noSms/debug/*.apk

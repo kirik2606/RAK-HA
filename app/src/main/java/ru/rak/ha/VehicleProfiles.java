@@ -271,7 +271,7 @@ final class VehicleProfiles {
   if(!(choosing?OnlineSettings.canChooseVehicle(a):OnlineSettings.canSwitch(a)))return;
   if(a.cloud.pairing.permissionInFlight||a.pendingCode!=null||a.smsContactPicking){a.notice("Дождитесь завершения операции");return;}
   boolean ok;String origin=a.page;
-  synchronized(WidgetCommand.lock){if(WidgetCommand.sending.get()||WidgetCommand.appCommand.get()||WidgetCommand.busy(a)){a.notice("Дождитесь завершения команды");return;}
+  synchronized(WidgetCommand.lock){if(WidgetCommand.sending.get()||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()&&!(choosing&&a.cloud.canDetachHaCommand())){a.notice("Дождитесь завершения команды");return;}
    if(!choosing&&WidgetRead.running.get())return;
    if(choosing){String before=token(a.prefs);a.cloud.retireVehicle();WidgetRead.cancelProfile(a,before);ProfileConnectionCheck.reads.cancel(before);}
    a.cloud.pause();a.cloud.detach();a.pendingCode=null;a.pendingLabel=null;a.widgetAction="";a.widgetDevice="";a.widgetTimer.removeCallbacks(a.widgetTimeout);a.clearSmsNotices();a.dismissBanner();

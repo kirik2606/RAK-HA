@@ -34,14 +34,15 @@ final class ExternalCloudSession implements AutoCloseable {
   if(wait>0){c.deferExternalManual(wait,cooldown>0);schedule(wait);return;}
   read(false);
  }
- void manualRefresh(){wake.request();initialPandoraReads=0;if("pandora".equals(provider)){aliveRequested=true;reopenStream=true;}refresh();}
+ void deny(String reason){if(!current())return;latest=null;streamReady=false;close();c.externalAccessDenied(reason);}
+ void manualRefresh(){if(!current()||c.blocked){c.finishManual(false,c.message);return;}wake.request();initialPandoraReads=0;if("pandora".equals(provider)){aliveRequested=true;reopenStream=true;}refresh();}
  void ensureStream(){
   if(!current()||!"pandora".equals(provider)||stream!=null||c.blocked)return;
   try{
    stream=new PandoraLiveSocket(api,c.ui,device,()->current()&&!c.blocked,
     v->{if(!current())return;boolean becameOnline=latest!=null&&"Disconnected".equals(latest.state.optString("connection_state"))&&"Connected".equals(v.state.optString("connection_state"));streamReady=true;latest=v;c.externalSnapshot(v);if(becameOnline){reopenStream=true;schedule(1000);}else if(SystemClock.elapsedRealtime()-lastAlive>=60000&&!busy&&c.pendingAction==null)schedule(1000);},
     ()->{streamReady=false;api.pandoraStreamLost(device);if(current())schedule(1000);},
-    ()->{if(!current())return;streamReady=false;c.blocked=true;c.ready=false;c.message="Требуется повторная авторизация";c.clearAction();c.queue();});
+    ()->{if(!current())return;deny("Требуется повторная авторизация");});
    stream.start();
   }catch(Exception ignored){stream=null;}
  }
@@ -112,7 +113,7 @@ final class ExternalCloudSession implements AutoCloseable {
   catch(Exception e){c.ui.post(()->{
    busy=false;readInFlight=false;if(!current())return;
    String reason=e instanceof DirectCloudApi.Failure?e.getMessage():"Не удалось получить данные";
-   if(e instanceof DirectCloudApi.Failure&&((DirectCloudApi.Failure)e).auth){latest=null;c.externalAccessDenied(reason);return;}
+   if(e instanceof DirectCloudApi.Failure&&((DirectCloudApi.Failure)e).auth){deny(reason);return;}
    boolean limited=e instanceof DirectCloudApi.Failure&&((DirectCloudApi.Failure)e).limited;
    if(!limited||latest==null)c.ready=false;
    c.message=reason;c.finishManual(false,reason);c.queue();next(false);

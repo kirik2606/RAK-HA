@@ -48,7 +48,7 @@ class TecelClient {
  interface HistoryReply{void done(List<VehicleJournal.Event> events,String error);}
  int historyRequest=-1;HistoryReply historyReply;long historyBegin,historyEnd;Runnable historyTimeout;
  boolean historyBusy(){return historyRequest>=0;}
- void clearHistory(){historyRequest=-1;historyReply=null;if(historyTimeout!=null)ui.removeCallbacks(historyTimeout);historyTimeout=null;}
+ void clearHistory(){boolean occupied=historyBusy();historyRequest=-1;historyReply=null;if(historyTimeout!=null)ui.removeCallbacks(historyTimeout);historyTimeout=null;if(occupied&&!closed&&post!=null&&nextRead==null)armPost(post);}
  void cancelHistory(HistoryReply reply){if(historyReply==reply)historyReply=null;}
 
  void history(String device,long begin,long end,HistoryReply reply)throws Exception{

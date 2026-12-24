@@ -10,7 +10,7 @@ final class SensorVisibility {
   "temperature","outside_temperature","engine_temperature","gsm_level","latitude","longitude")));
  static final Set<String> BINARY=Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
   "guard","central_lock","driver_door","front_pass_door","rear_left_door","rear_right_door",
-  "doors","hood","trunk","ignition","engine_running","remote_start","gps","alarm")));
+  "doors","siren","hood","trunk","ignition","engine_running","remote_start","gps","alarm")));
  static boolean defaultVisible(String id){
   if(id==null)return false;
   if(CustomSensors.custom(id))return true;

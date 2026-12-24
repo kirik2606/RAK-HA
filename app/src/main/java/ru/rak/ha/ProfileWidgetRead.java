@@ -75,7 +75,7 @@ public final class ProfileWidgetRead extends Worker {
  static final class DataSnapshot {
   final Map<String,String> values=new HashMap<>();
   final Map<String,String> units=new HashMap<>();
-  final Map<String,Long> displayClock=new HashMap<>();
+  final Map<String,Long> displayClock=new HashMap<>();final Map<String,Integer> displayRanks=new HashMap<>();
   final Set<String> commands=new HashSet<>();
   long guardAt,rpmAt,connectionAt,activity;int autostartAction=AutostartState.NONE;
   String engine="",remote="";
@@ -116,7 +116,7 @@ public final class ProfileWidgetRead extends Worker {
   DataSnapshot out=new DataSnapshot();long now=System.currentTimeMillis();
   for(String k:VehicleWidgets.KEYS)out.values.put(k,WidgetExternal.value(v,k));
   for(String[] m:TecelModel.SENSORS)out.units.put(m[0],m[2]);
-  out.displayClock.putAll(WidgetViewStore.external(v,source));
+  out.displayClock.putAll(WidgetViewStore.external(v,source));out.displayRanks.putAll(WidgetViewStore.ranks(v,source));
   out.commands.addAll(v.commands);AutostartState auto=DirectCloudModel.autostart(v,source,now,android.os.SystemClock.elapsedRealtime());out.autostartAction=auto.action();out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.activity=v.activity;
   out.guardAt=WidgetExternal.known(out.values.get("guard"))&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"guard",now):0;out.rpmAt=WidgetExternal.known(out.engine)&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"rpm",now):0;out.connectionAt=WidgetExternal.known(out.values.get("connection"))?now:0;
   out.stale=!"on".equals(out.values.get("connection"))||!WidgetExternal.fresh(v,source);return out;
@@ -153,7 +153,7 @@ public final class ProfileWidgetRead extends Worker {
    for(String k:VehicleWidgets.KEYS){ed.putString(k,out.values.getOrDefault(k,""));ed.putString("unit_"+k,out.units.getOrDefault(k,""));}
    for(String k:WidgetCommand.KEYS)ed.putString("cmd_"+k,out.commands.contains(k)?k:"");
    if(!ed.commit())return false;
-   WidgetViewStore.write(c,r,out.values,out.displayClock,System.currentTimeMillis());return true;
+   WidgetViewStore.write(c,r,out.values,out.displayClock,out.displayRanks,System.currentTimeMillis());return true;
   }
  }
  static final class Busy extends Exception {}

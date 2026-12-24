@@ -33,7 +33,7 @@ final class OnlineSettings {
  static boolean canChooseVehicle(MainActivity a){return canSwitch(a,true);}
  private static boolean canSwitch(MainActivity a,boolean choosing){
   if(a.tecelSetup!=null||ExternalSettings.busy.get()||a.cloud.pairing.busy.get()||!choosing&&ProfileConnectionCheck.busy.get()){a.notice("Дождитесь завершения проверки подключения");return false;}
-  if(a.cloud.pendingAction!=null||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||a.cloud.rakCommand!=null){a.notice("Дождитесь завершения команды");return false;}
+  if(WidgetCommand.busy(a)||!(choosing&&a.cloud.canDetachHaCommand())&&(a.cloud.pendingAction!=null||WidgetCommand.appCommand.get()||a.cloud.rakCommand!=null)){a.notice("Дождитесь завершения команды");return false;}
   if(!choosing&&(WidgetRead.running.get()||a.cloud.manualRefresh||a.cloud.external!=null&&a.cloud.external.busy)){a.notice("Дождитесь завершения обновления данных");return false;}
   if(a.cloud.scenarios.busy()&&(!choosing||a.cloud.scenarios.mutating)){a.notice("Дождитесь завершения операции со сценарием");return false;}
   return true;

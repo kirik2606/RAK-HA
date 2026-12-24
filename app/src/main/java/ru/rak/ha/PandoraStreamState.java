@@ -108,6 +108,6 @@ final class PandoraStreamState {
   projected.remove("x");projected.remove("y");clocks.remove("x");clocks.remove("y");
   if(fixX!=null&&fixY!=null){projected.put("x",fixX);projected.put("y",fixY);clocks.put("x",fixAt);clocks.put("y",fixAt);}
   DirectCloudModel.Vehicle v=DirectCloudModel.pandora(device,projected,times);
-  if(v!=null){v.state.put("provider_field_at",clocks);if(futureOnReceipt.length()>0)v.state.put("provider_future_on_receipt",new JSONObject(futureOnReceipt.toString()));}return v;
+  if(v!=null){v.state.put("provider_field_at",new JSONObject(clocks.toString()));JSONObject ws=new JSONObject();for(String key:streamFields)ws.put(key,true);v.state.put("provider_stream_fields",ws);if(futureOnReceipt.length()>0)v.state.put("provider_future_on_receipt",new JSONObject(futureOnReceipt.toString()));}return v;
  }
 }

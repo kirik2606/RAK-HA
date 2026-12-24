@@ -51,6 +51,12 @@ def select_baselines(registry, candidate, published):
     plan = []
     for version, entry, release in selected:
         revision = entry.get("apk_revision", "")
+        # A successor may attest its exact predecessor without editing a historical release row.
+        if version == current["previous_apk"] and "previous_apk_revision" in current:
+            pinned = current["previous_apk_revision"]
+            if revision and pinned != revision:
+                raise ValueError(f"Conflicting predecessor revision for {version}")
+            revision = pinned
         if not REVISION.fullmatch(revision):
             raise ValueError(f"Pin published APK tag revision for {version} in COMPATIBILITY.json")
         name = f"RAK-HA-v{version}.apk"
