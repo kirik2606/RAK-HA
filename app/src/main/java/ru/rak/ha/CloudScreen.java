@@ -1446,7 +1446,7 @@ final class CloudScreen {
   String statusBase=link+pendingRead;
   String statusText=a.demo()?"Деморежим · имитация данных":!inlineRefresh.isEmpty()?
           statusBase+" · "+inlineRefresh+(time.isEmpty()?"":" · "+time):
-          statusBase+(time.isEmpty()?"":(haHeader?(vehicleView.phase==HaVehicleLink.Phase.QUIET?" · последние данные авто ":" · данные авто "):" · ")+time)+(lanMissing?" · нет доступа к локальной сети":"");
+          statusBase+(time.isEmpty()?"":(haHeader?(vehicleView.exchange?" · последний обмен с авто ":vehicleView.phase==HaVehicleLink.Phase.QUIET?" · последние данные авто ":" · данные авто "):" · ")+time)+(lanMissing?" · нет доступа к локальной сети":"");
   if(!statusText.contentEquals(status.getText())){
    if(inlineRefresh.isEmpty())status.setText(statusText);
    else{

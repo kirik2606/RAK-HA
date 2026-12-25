@@ -46,6 +46,43 @@ public final class DisplayWireRegressions {
   nativeOdo.put("quality","unverified").put("vehicle_measured_at",at(t-28800000));ck(RakApiVehicle.serviceObservation(RakApiVehicle.presentation("odometer",nativeOdo),true,t+1000)==0,"fresh packet cannot promote known old measurement");
   nativeOdo.put("vehicle_measured_at","not-a-date");ck(RakApiVehicle.serviceObservation(RakApiVehicle.presentation("odometer",nativeOdo),true,t+1000)==0,"malformed explicit measure remains invalid");
   nativeOdo.put("vehicle_measured_at",JSONObject.NULL).put("source_packet_at","not-a-date");ck(RakApiVehicle.serviceObservation(RakApiVehicle.presentation("odometer",nativeOdo),true,t+1000)==0,"malformed packet cannot substitute HA receipt");
+  // Tecel's exact vehicle exchange time is independent of per-field measurement history.
+  JSONObject tecel=new JSONObject().put("tecel_session_independent",true);
+  long markerAt=now-3000;
+  JSONObject exchange=row(at(markerAt),now-1000,JSONObject.NULL);
+  JSONObject partial=new JSONObject().put("last_device_exchange_time",exchange)
+      .put("battery_voltage",row(11.9,now-500,JSONObject.NULL))
+      .put("guard",row(true,now-2000,JSONObject.NULL))
+      .put("last_update",row(at(now),now,JSONObject.NULL));
+  HaVehicleLink link=new HaVehicleLink();
+  HaVehicleLink.Snapshot packet=HaVehicleLinkSnapshot.read(tecel,partial,now);
+  link.accept("car-a",packet,100);
+  ck(packet.coreAt==0,"exchange cannot admit a core-measurement shortcut");
+  ck(link.view("car-a",true,true,now,100).phase==HaVehicleLink.Phase.LIVE,"valid vehicle exchange suppresses the false empty status");
+  ck(link.view("car-a",true,true,now,100).at==markerAt,"use actual vehicle exchange value, never HA receipt");
+  ck(link.view("car-a",true,true,now,100).label().isEmpty()&&link.view("car-a",true,true,now,100).exchange,"no false banner; time is labelled as exchange, not physical measurements");
+  ck(link.view("car-a",true,false,now,100).phase==HaVehicleLink.Phase.HIDDEN,"revoked read hides badge");
+  ck(link.view("car-b",true,true,now,100).phase==HaVehicleLink.Phase.HIDDEN,"foreign scope cannot inherit exchange");
+  link.accept("car-a",HaVehicleLinkSnapshot.read(tecel,partial,now+180000),180100);
+  ck(link.view("car-a",true,true,now+180000,180100).phase==HaVehicleLink.Phase.QUIET,"unchanged reread remains old");
+  ck(link.view("car-a",true,true,now+180000,180100).at==markerAt,"old exchange timestamp is retained exactly");
+  link.accept("car-a",HaVehicleLinkSnapshot.read(tecel,new JSONObject().put("last_device_exchange_time",row(at(markerAt-5000),now,JSONObject.NULL)),now),180101);
+  ck(link.view("car-a",true,true,now+180000,180101).at==markerAt,"out-of-order exchange never rewinds contact");
+  JSONObject measured=new JSONObject(partial.toString()).put("battery_voltage",row(11.9,now-1000,at(now-1500)));
+  link.accept("car-a",HaVehicleLinkSnapshot.read(tecel,measured,now),180102);
+  ck(link.view("car-a",true,true,now,180102).at==now-1500&&!link.view("car-a",true,true,now,180102).exchange,"genuine newer measured time still labelled as data");
+  ck(!link.fieldCurrent("car-a",now-240000,now),"exchange cannot promote old sensor value");
+  link.accept("car-b",HaVehicleLinkSnapshot.read(tecel,new JSONObject(),now),180103);
+  ck(link.view("car-b",true,true,now,180103).at==0,"switch clears exchange and measurements");
+
+  for(JSONObject invalid:new JSONObject[]{row(at(now+1),now,JSONObject.NULL),row(at(now),now-1,JSONObject.NULL),row("not-a-date",now,JSONObject.NULL),row(at(now-4),now+1,JSONObject.NULL),row(at(now-4),now,JSONObject.NULL).put("last_known",true),row(at(now-4),now,JSONObject.NULL).put("quality","unknown"),row(at(now-4),now,JSONObject.NULL).put("quality","unavailable"),row(at(now-4),now,JSONObject.NULL).put("assumed_state",true),row(at(now-4),now,JSONObject.NULL).put("ha_observed_at",JSONObject.NULL)}){
+    HaVehicleLink freshLink=new HaVehicleLink();
+    freshLink.accept("car-a",HaVehicleLinkSnapshot.read(tecel,new JSONObject().put("last_device_exchange_time",invalid),now),100);
+    ck(freshLink.view("car-a",true,true,now,100).at==0,"invalid/retained/untrusted exchange cannot establish contact");
+  }
+  HaVehicleLink legacy=new HaVehicleLink();
+  legacy.accept("car-a",HaVehicleLinkSnapshot.read(new JSONObject(),partial,now),100);
+  ck(legacy.view("car-a",true,true,now,100).at==0,"legacy metadata cannot establish contact");
   System.out.println("Display-only wire/clock regression checks passed");
  }
 }

@@ -57,6 +57,17 @@ final class HaVehicleLinkSnapshot {
         JSONObject row=fields.optJSONObject(key);
         return row!=null&&!row.isNull("vehicle_measured_at")?observedField(fields,key,now):0;
     }
+    /** Tecel's scoped exchange clock establishes contact, not a sensor measurement.
+     * Gate on the exact native provider capability; HA receipt only bounds the value.
+     */
+    private static long tecelExchange(JSONObject caps,JSONObject fields,long now){
+        if(caps==null||!RakApiVehicle.available(caps,"tecel_session_independent"))return 0;
+        JSONObject row=fields.optJSONObject("last_device_exchange_time");
+        if(row==null||row.optBoolean("last_known",false)||!RakApiVehicle.directEvidence(row))return 0;
+        long at=VehicleSafety.observedMillis(RakApiVehicle.value("last_device_exchange_time",row));
+        long received=VehicleSafety.observedMillis(RakApiVehicle.observed(row));
+        return at>0&&at<=received&&received<=now?at:0;
+    }
     static HaVehicleLink.Snapshot read(JSONObject caps,JSONObject fields,long now){
         if(!nativeSource(caps,fields)||fields==null)return new HaVehicleLink.Snapshot(false,0,0);
         long coreAt=0,latestAt=0;
@@ -74,6 +85,6 @@ final class HaVehicleLinkSnapshot {
         boolean independent=caps!=null&&RakApiVehicle.available(caps,"tecel_session_independent");
         long offlineAt=!independent&&"off".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection")))?
             currentField(fields,"connection",now):0;
-        return new HaVehicleLink.Snapshot(true,coreAt,latestAt,offlineAt);
+        return new HaVehicleLink.Snapshot(true,coreAt,latestAt,offlineAt,tecelExchange(caps,fields,now));
     }
 }

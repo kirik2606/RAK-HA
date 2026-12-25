@@ -8,9 +8,11 @@ final class HaVehicleLink {
 
     static final class Snapshot {
         final boolean nativeSource;
-        final long coreAt, latestAt, offlineAt;
+        final long coreAt, latestAt, offlineAt, exchangeAt;
         Snapshot(boolean nativeSource,long coreAt,long offlineAt){this(nativeSource,coreAt,coreAt,offlineAt);}
-        Snapshot(boolean nativeSource,long coreAt,long latestAt,long offlineAt){
+        Snapshot(boolean nativeSource,long coreAt,long latestAt,long offlineAt){this(nativeSource,coreAt,latestAt,offlineAt,0);}
+        Snapshot(boolean nativeSource,long coreAt,long latestAt,long offlineAt,long exchangeAt){
+            this.exchangeAt=nativeSource?Math.max(0,exchangeAt):0;
             this.nativeSource=nativeSource;
             this.coreAt=nativeSource?Math.max(0,coreAt):0;
             this.latestAt=nativeSource?Math.max(0,latestAt):0;
@@ -21,7 +23,9 @@ final class HaVehicleLink {
     static final class View {
         final Phase phase;
         final long at;
-        View(Phase phase,long at){this.phase=phase;this.at=at;}
+        final boolean exchange;
+        View(Phase phase,long at){this(phase,at,false);}
+        View(Phase phase,long at,boolean exchange){this.phase=phase;this.at=at;this.exchange=exchange;}
         private static final View HIDDEN=new View(Phase.HIDDEN,0);
         private static final View CHECKING=new View(Phase.CHECKING,0);
         private static final View OFFLINE=new View(Phase.OFFLINE,0);
@@ -58,22 +62,23 @@ final class HaVehicleLink {
 
     private String scope="",manualScope="";
     // Only the actual offline report establishes a barrier for field presentation.
-    private long opened=-1,manualStarted=-1,latestAt,offlineAt;
+    private long opened=-1,manualStarted=-1,latestAt,offlineAt,exchangeAt;
     private boolean nativeSeen,scopedSnapshot;
 
     boolean matches(String key){return scopedSnapshot&&key!=null&&!key.isEmpty()&&scope.equals(key);}
-    void clear(){scope="";opened=-1;latestAt=offlineAt=0;nativeSeen=scopedSnapshot=false;finishManual();}
+    void clear(){scope="";opened=-1;latestAt=offlineAt=exchangeAt=0;nativeSeen=scopedSnapshot=false;finishManual();}
     /** Hide the badge until the new transport is authenticated to this same vehicle scope. */
     void detach(){scopedSnapshot=false;}
     void accept(String key,Snapshot sample,long elapsed){
         if(key==null||key.isEmpty()||sample==null)return;
         if(!scope.equals(key)){
-            scope=key;opened=elapsed;latestAt=offlineAt=0;nativeSeen=false;
+            scope=key;opened=elapsed;latestAt=offlineAt=exchangeAt=0;nativeSeen=false;
             if(!manualScope.equals(key))finishManual();
         }
         scopedSnapshot=true;
         nativeSeen|=sample.nativeSource;
         latestAt=Math.max(latestAt,sample.latestAt);
+        exchangeAt=Math.max(exchangeAt,sample.exchangeAt);
         offlineAt=Math.max(offlineAt,sample.offlineAt);
     }
     boolean fieldCurrent(String key,long at,long wall){
@@ -91,10 +96,12 @@ final class HaVehicleLink {
 
     View view(String key,boolean haConnected,boolean permitted,long wall,long elapsed){
         if(!haConnected||!permitted||!matches(key))return View.HIDDEN;
-        if(fieldCurrent(key,latestAt,wall))return new View(Phase.LIVE,latestAt);
-        if(offlineAt>=latestAt&&currentStamp(offlineAt,wall))return View.OFFLINE;
+        long contactAt=Math.max(latestAt,exchangeAt);
+        boolean fromExchange=exchangeAt>latestAt;
+        if(fieldCurrent(key,contactAt,wall))return new View(Phase.LIVE,contactAt,fromExchange);
+        if(offlineAt>=contactAt&&currentStamp(offlineAt,wall))return View.OFFLINE;
         // An in-flight read does not replace valid last-known presentation.
-        if(latestAt>0)return new View(Phase.QUIET,latestAt);
+        if(contactAt>0)return new View(Phase.QUIET,contactAt,fromExchange);
         if(within(opened,elapsed,OPEN_GRACE_MS)||(manualScope.equals(key)&&within(manualStarted,elapsed,MANUAL_GRACE_MS)))
             return View.CHECKING;
         return nativeSeen?View.EMPTY:View.UNCONFIRMED;
