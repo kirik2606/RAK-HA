@@ -19,9 +19,12 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Run only on a fresh disposable emulator. No account login, external requests or live commands. */
 public final class StoreIsolationProbe extends Instrumentation {
     private boolean seedUpgrade;
-    private String predecessor="5.4.23";
+    private String expectedVersion, expectedCode;
     @Override public void onCreate(Bundle args) {
-        seedUpgrade=args!=null && "seed".equals(args.getString("upgrade")); if(args!=null)predecessor=args.getString("predecessor","5.4.23"); super.onCreate(args); start();
+        seedUpgrade = args != null && "seed".equals(args.getString("upgrade"));
+        expectedVersion = args == null ? null : args.getString("expectedVersion");
+        expectedCode = args == null ? null : args.getString("expectedCode");
+        super.onCreate(args); start();
     }
     private static void require(boolean value,String name) {
         if(!value) throw new AssertionError(name);
@@ -218,15 +221,14 @@ public final class StoreIsolationProbe extends Instrumentation {
             require("ru.rak.ha.se".equals(pkg),"Distinct application identity");
             PackageInfo p=c.getPackageManager().getPackageInfo(pkg,PackageManager.GET_PERMISSIONS|PackageManager.GET_RECEIVERS|PackageManager.GET_ACTIVITIES|PackageManager.GET_PROVIDERS|PackageManager.GET_SERVICES);
             android.content.SharedPreferences settings=c.getSharedPreferences("settings",Context.MODE_PRIVATE);
+            require(expectedVersion != null && expectedVersion.equals(p.versionName)
+                    && String.valueOf(p.getLongVersionCode()).equals(expectedCode),
+                    seedUpgrade ? "Exact SE predecessor name/code" : "Exact SE candidate name/code");
             if(seedUpgrade){
-                require(("5.4.22".equals(predecessor)&&"5.4.22".equals(p.versionName)&&p.getLongVersionCode()==162)||
-                        ("5.4.23".equals(predecessor)&&"5.4.23".equals(p.versionName)&&p.getLongVersionCode()==163)||
-                        ("5.4.24".equals(predecessor)&&"5.4.24".equals(p.versionName)&&p.getLongVersionCode()==164),"Exact supported SE predecessor");
                 require(settings.edit().putBoolean("hold_to_send",true).putString("store_upgrade_probe","preserved").commit(),"Persist user preference");
                 report.putString("result","PASS: predecessor saved command confirmation preference"); finish(Activity.RESULT_OK,report); return;
             }
             require(settings.getBoolean("hold_to_send",false)&&"preserved".equals(settings.getString("store_upgrade_probe","")),"User settings survived predecessor upgrade");
-            require("5.4.25".equals(p.versionName)&&p.getLongVersionCode()==165,"Version parity");
             SyntheticProviderRouteChecks.run();ExternalCommandClockChecks.run();HaWidgetPollWindowChecks.run();WidgetReadDeadlineChecks.run();ZontGpsChecks.run();
             TecelFieldOrderChecks.run();StarlineFieldMergeTest.run();WidgetFieldViewChecks.run();WidgetAccessChecks.run(c);
             HashSet<String> permissions=new HashSet<>();

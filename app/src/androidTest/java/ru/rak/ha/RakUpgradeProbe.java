@@ -155,7 +155,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(apk.isFile()&&(AppUpdates.signed(AppUpdates.archiveInfo(c,apk))!=disposableSigner()),"new archive parser enforces production signer");
         require(!AppUpdates.verified(c,apk,candidateVersion()),"same version rejected");
         apk.delete();new File(c.getExternalFilesDir(null),"rak-candidate.apk").delete();
-        if("5.4.26".equals(candidateVersion()))updaterLifecycle(c);
+        if(candidateCode()>=166)updaterLifecycle(c);
     }
     /** The same signed-upgrade emulator: real system shade/focus + real UI/prefs;
         WorkManager job is deliberately delayed, completion is synthetic, no APK launch. */

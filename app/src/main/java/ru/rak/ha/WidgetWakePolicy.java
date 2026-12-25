@@ -8,6 +8,7 @@ final class WidgetWakePolicy {
  static boolean fresh(long now,long until){return until>now&&until-now<=LIMIT_MS;}
  static final class Automatic {
   private final Map<String,Long> sent=new HashMap<>();
+  synchronized void release(String scope,long claim){sent.remove(scope,claim);}
   synchronized boolean claim(String identity,long elapsed){
    if(identity==null||identity.isEmpty()||elapsed<0)return false;
    sent.entrySet().removeIf(e->elapsed<e.getValue()||elapsed-e.getValue()>=LIMIT_MS);

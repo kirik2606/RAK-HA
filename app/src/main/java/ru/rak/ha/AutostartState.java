@@ -68,6 +68,17 @@ final class AutostartState {
  static boolean recent(long measured,long now,long maxAge){
   return measured>0&&now>0&&measured-now<=FUTURE_MS&&now-measured<=maxAge;
  }
+ // If Android cannot expose its boot counter, never reuse elapsed time from another process.
+ static final int DISPLAY_PROCESS_EPOCH=-2-new java.util.Random().nextInt(Integer.MAX_VALUE-2);
+ static long displayDeadline(long until,long wall,long elapsed,long previousUntil,long previousAnchor,int boot,int previousBoot){
+  long remaining=until-wall;
+  if(until<=0||wall<=0||elapsed<0||remaining<=0||remaining>86_400_000L)return 0;
+  long candidate=elapsed+remaining;
+  if(until!=previousUntil)return candidate;
+  // Missing boot count is usable within a running process but never re-anchor an expired sample.
+  if(boot!=previousBoot||previousAnchor<=0)return 0;
+  return Math.min(previousAnchor,candidate);
+ }
  static int exactDeadlineSeconds(long deadline,long now){
   long remaining=deadline-now;
   return deadline>now&&now>0&&remaining>0&&remaining<=86400000L?(int)((remaining+999)/1000):-1;

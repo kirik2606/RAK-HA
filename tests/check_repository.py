@@ -15,16 +15,22 @@ assert (root / "THIRD_PARTY_NOTICES.md").read_text().split("MIT License", 1)[1].
 gradle = (app / "build.gradle").read_text()
 version = re.search(r"versionName '([^']+)'", gradle).group(1)
 actual_version = version
-updater_only = actual_version == "5.4.26"
+from release_versions import is_calendar
+calendar_release = is_calendar(actual_version)
+updater_only = actual_version == "5.4.26" or calendar_release
 if updater_only:
-    # Validate the new scoped candidate independently. All existing provider
-    # source/registry contracts below remain those of the unchanged 5.4.25
-    # baseline; its historical workflow is inspected, NOT rerun or claimed
-    # as newly executed release evidence.
+    # v5.4.25 and v5.4.26 workflow contracts below are historical controls,
+    # never evidence that this candidate was built, installed, or tested.
     import json
+    from ci_release_scope import validate_calendar_candidate
     releases = json.loads((root / "COMPATIBILITY.json").read_text())["releases"]
-    prior, patch = releases["5.4.25"], releases[actual_version]
-    assert int(re.search(r"versionCode (\d+)", gradle).group(1)) == patch["version_code"] == 166
+    prior, patch = releases["5.4.25"], releases["5.4.26"]
+    actual_code = int(re.search(r"versionCode (\d+)", gradle).group(1))
+    if calendar_release:
+        validate_calendar_candidate(releases, actual_version, actual_code)
+    else:
+        assert actual_code == patch["version_code"]
+    assert patch["version_code"] == 166
     assert patch["previous_apk"] == "5.4.25" and patch["previous_apk_revision"] == "645c347b2cc1d00ff6a2133b9dc662422b43dcfc"
     assert all(patch[k] == prior[k] for k in ("integration", "rak_car", "android_api", "stable_integration", "release_verification"))
     assert patch["focused_verification"]["scope"] == "full-updater-lifecycle-only"
@@ -43,7 +49,7 @@ if updater_only:
     assert "rak-release-unsigned-" in full_scope and "versionCode='166' versionName='5.4.26'" in full_scope
     assert "RAK-HA-SE-5.4.26-unsigned-check-" in store_scope and "--version-code 166" in store_scope
     assert "assembleRelease " not in store_scope
-    assert 'if("5.4.26".equals(candidateVersion()))updaterLifecycle(c)' in (app / "src/androidTest/java/ru/rak/ha/RakUpgradeProbe.java").read_text()
+    assert 'if(candidateCode()>=166)updaterLifecycle(c)' in (app / "src/androidTest/java/ru/rak/ha/RakUpgradeProbe.java").read_text()
     version = "5.4.25"
 
 legacy_workflow = (root / ".github/workflows/build.yml").read_text()
@@ -921,7 +927,7 @@ assert "STARLINE_CONTROL_TTL_MS" in (java/"DirectCloudApi.java").read_text()
 assert 'return known==6?"Всё закрыто":"";' in cloud
 if is_nonpublishing_full:
     assert 'doorStatusSummary(open,known,!nativeHa&&doorsCached)' in cloud
-    assert "if(nativeHa&&doorOld[i])continue;" in cloud
+    assert "if(doorOld[i])continue;" in cloud  # stale door members never hide a separate, current open one
 else:
     assert 'doorStatusSummary(open,known,doorsCached)' in cloud
 

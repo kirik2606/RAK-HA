@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import re
 
+from release_versions import stable, is_calendar
+
 APIS = ["29", "35", "36", "37.0"]
 MAX_GATEWAYS = 3
 
@@ -15,7 +17,7 @@ def require(condition, message):
 
 
 def version_key(value):
-    require(isinstance(value, str) and re.fullmatch(r"\d+\.\d+\.\d+", value),
+    require(stable(value),
             "Gateway/Car must use an exact stable version")
     return tuple(map(int, value.split(".")))
 
@@ -57,6 +59,24 @@ def gateway_matrix(current, mode="release"):
              "server": gateway, "revision": gateways[gateway], "extra_candidate": True,
              "car_version": pairs[gateway], "car_revision": cars[pairs[gateway]]}
             for gateway in reversed(versions) for api in APIS]
+
+
+def validate_calendar_candidate(releases, name, code):
+    """Check current source metadata, not historic CI runs or future published files."""
+    require(is_calendar(name), "Not a canonical calendar release")
+    row = releases[name]
+    require(row["channel"] == "stable" and row["version_code"] == code, "Wrong calendar release identity")
+    require(code > max(other["version_code"] for v, other in releases.items() if v != name),
+            "versionCode must exceed every already allocated release code")
+    old = row["previous_apk"]
+    require(stable(old) and version_key(old) < version_key(name) and releases[old]["version_code"] < code,
+            "Expected an older registered Full baseline")
+    require(re.fullmatch(r"[a-f0-9]{40}",row["previous_apk_revision"]) and
+            re.fullmatch(r"[a-f0-9]{64}",row["previous_apk_sha256"]),"Missing signed Full baseline identity")
+    se_old = row["paired_store_previous"]
+    require(stable(se_old) and releases[se_old]["version_code"] < code, "Missing signed SE migration baseline")
+    lanes = gateway_matrix(row)
+    require(0 < len(lanes) <= len(APIS)*MAX_GATEWAYS,"Unbounded or empty release matrix")
 
 
 def main():

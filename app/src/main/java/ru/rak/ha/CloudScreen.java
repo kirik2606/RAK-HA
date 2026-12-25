@@ -23,9 +23,12 @@ final class CloudScreen {
  ServiceScreen serviceScreen;ServiceBanner serviceBanner;
  final Runnable serviceTick=new Runnable(){public void run(){if(!attached||!a.resumed)return;if(serviceBanner!=null)serviceBanner.refresh();if(serviceScreen!=null)serviceScreen.refreshOdometer();ui.postDelayed(this,2000);}};
  void closeService(){ui.removeCallbacks(serviceTick);if(serviceScreen!=null){ServiceScreen old=serviceScreen;serviceScreen=null;old.close();}if(serviceBanner!=null)serviceBanner.hide();serviceBanner=null;}
- java.math.BigDecimal serviceOdometer(){if(selected.isEmpty()||!ready)return null;if(!a.demo()&&OnlineSettings.direct(p)&&!fieldFresh("odometer"))return null;JSONObject s=states.get(exactSensor("odometer"));if(s==null)return null;JSONObject entity=entities.get(exactSensor("odometer"));boolean verified=entity!=null&&"prizrak".equals(entity.optString("platform"))&&entity.optString("unique_id").matches("prizrak_.+_odometer");java.math.BigDecimal km=ServicePolicy.odometer(s.optString("state",""),sensorUnit("odometer"),verified);if(km!=null){
+ java.math.BigDecimal serviceOdometer(){if(selected.isEmpty()||!ready)return null;if(!a.demo()&&OnlineSettings.direct(p)&&!fieldFresh("odometer"))return null;JSONObject s=states.get(exactSensor("odometer"));if(s==null)return null;
+  boolean ha=!a.demo()&&!OnlineSettings.direct(p);long haAt=ha?RakApiVehicle.serviceObservation(s,HaVehicleLinkSnapshot.nativeSource(rakCaps,rakAutostartFields),System.currentTimeMillis()):0;
+  if(ha&&haAt==0)return null;JSONObject entity=entities.get(exactSensor("odometer"));boolean verified=entity!=null&&"prizrak".equals(entity.optString("platform"))&&entity.optString("unique_id").matches("prizrak_.+_odometer");java.math.BigDecimal km=ServicePolicy.odometer(s.optString("state",""),sensorUnit("odometer"),verified);if(km!=null){
   long at=0;try{at=java.time.Instant.parse(s.optString("last_updated",s.optString("last_changed"))).toEpochMilli();}catch(RuntimeException ignored){}
   if(!a.demo()&&OnlineSettings.direct(p))at=VehicleSafety.wallTime(fieldAt(selected,"odometer"),SystemClock.elapsedRealtime(),System.currentTimeMillis());
+  if(ha)at=haAt;
   if(at<=0)at=last;new ServiceReminders(a,ServiceReminders.sharedScope(this)).rememberOdometer(km,at);
  }return metricStale()?null:km;}
  java.math.BigDecimal knownServiceOdometer(){java.math.BigDecimal current=serviceOdometer();return current!=null?current:new ServiceReminders(a,ServiceReminders.sharedScope(this)).lastOdometer();}
@@ -58,7 +61,7 @@ final class CloudScreen {
  void tickAutostart(){
   if(!attached||!active||!a.resumed)return;
   boolean before=extendWasEnabled;
-  renderAutostart(autostartStatus());
+  renderAutostart(displayedAutostart());
   boolean scopedPhase=!a.demo()&&(independentTecel()||!OnlineSettings.direct(p)&&RakApiVehicle.reportsAutostartPhase(rakAutostartFields));
   if(before!=extendWasEnabled||scopedPhase&&animatedEngine!=engineCommand())queue();
  }
@@ -722,6 +725,26 @@ final class CloudScreen {
  String command(String key){String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith("button.")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null)return null;found=id;}}return found;}
  boolean available(String id){JSONObject s=states.get(id);return s!=null&&!"unavailable".equals(s.optString("state"));}
  // Guard commands are not independent central-lock commands. Never infer engine operation from ignition alone.
+ // Scope monotonic countdown anchors to a specific profile/vehicle and absolute provider deadline.
+ // This is a display-only wrapper; it is never input to command availability, dispatch or proof.
+ AutostartState displayedAutostart(){
+  AutostartState state=autostartStatus();if(a.demo()||!ready||selected.isEmpty())return state;
+  long now=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime(),until=0;
+  if(!OnlineSettings.direct(p)){
+   state=RakApiVehicle.engineReadout(state,rakAutostartFields);
+   until=RakApiVehicle.zontDisplayDeadline(rakAutostartFields,now);
+  }else if("zont".equals(OnlineSettings.source(p))&&external!=null&&external.latest!=null&&Boolean.TRUE.equals(state.active)&&state.connected){
+   long sec=external.latest.state.optLong("remote_until",0);if(sec>0&&sec<=Long.MAX_VALUE/1000)until=sec*1000;
+  }
+  if(until<=0)return state;
+  String key="display_deadline:"+metricScope();int boot=android.provider.Settings.Global.getInt(a.getContentResolver(),android.provider.Settings.Global.BOOT_COUNT,-1);
+  if(boot<0)boot=AutostartState.DISPLAY_PROCESS_EPOCH;
+  long stored=p.getLong(key+":wall",0),expiry=p.getLong(key+":elapsed",0);int priorBoot=p.getInt(key+":boot",-2);
+  long anchor=AutostartState.displayDeadline(until,now,elapsed,stored,expiry,boot,priorBoot);
+  if(stored!=until||expiry!=anchor||boot!=priorBoot)p.edit().putLong(key+":wall",until).putLong(key+":elapsed",anchor).putInt(key+":boot",boot).apply();
+  int left=AutostartState.exactDeadlineSeconds(anchor,elapsed);
+  return state.withSeconds(left<0?null:left);
+ }
  AutostartState autostartStatus(){
   long now=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
   if(!a.demo()&&OnlineSettings.external(p)){
@@ -1119,7 +1142,16 @@ final class CloudScreen {
  JSONObject slotEntity(String key){JSONObject found=null;for(JSONObject e:displayEntities()){if(!slotSensor(e))continue;String id=e.optString("entity_id");String[] m=metric(e);if(!key.equals(id)&&(m==null||!key.equals(m[0])))continue;if(found!=null)return null;found=e;}return found;}
  String slotOptionKey(JSONObject e){String[] m=metric(e);String id=e.optString("entity_id");JSONObject unique=m==null?null:slotEntity(m[0]);return unique!=null&&id.equals(unique.optString("entity_id"))?m[0]:id;}
  ArrayList<String> slotOptions(){ArrayList<String> out=new ArrayList<>();for(JSONObject e:displayEntities())if(slotSensor(e))out.add(slotOptionKey(e));Collections.sort(out,(x,y)->{String a=slotLabel(x,false),b=slotLabel(y,false);int byName=a.compareToIgnoreCase(b);return byName!=0?byName:x.compareTo(y);});return out;}
- String[] heroDefaults(){if(a.demo())return HERO_DEFAULTS.clone();String[] keys=new String[HERO_COUNT];ArrayList<String> order=new ArrayList<>();for(String k:HERO_DEFAULTS)if(slotEntity(k)!=null)order.add(k);for(String k:HERO_ALTERNATES)if(slotEntity(k)!=null)order.add(k);for(String k:HERO_DEFAULTS)if(!order.contains(k))order.add(k);for(int i=0;i<HERO_COUNT;i++)keys[i]=order.get(i);return keys;}
+ String slotDisplayValue(JSONObject entity){JSONObject s=displayState(entity.optString("entity_id"));return s==null?"":s.optString("state","");}
+ String[] heroDefaults(){if(a.demo())return HERO_DEFAULTS.clone();String[] keys=new String[HERO_COUNT];ArrayList<String> order=new ArrayList<>();for(String preferred:HERO_DEFAULTS){String k=preferred;
+   if("fuel_level".equals(k)&&!OnlineSettings.direct(p)){
+    JSONObject liters=slotEntity(k),percent=slotEntity("fuel_percent");
+    boolean placed=false;
+    for(int pos=0;percent!=null&&pos<HERO_COUNT;pos++){String chosen=p.getString(slotPref(false,pos),"");if("fuel_percent".equals(chosen)||percent.optString("entity_id").equals(chosen))placed=true;}
+    if(!placed&&percent!=null&&valid(slotDisplayValue(percent))&&(liters==null||!valid(slotDisplayValue(liters))))k="fuel_percent";
+   }
+   if(slotEntity(k)!=null)order.add(k);
+  }for(String k:HERO_ALTERNATES)if(slotEntity(k)!=null)order.add(k);for(String k:HERO_DEFAULTS)if(!order.contains(k))order.add(k);for(int i=0;i<HERO_COUNT;i++)keys[i]=order.get(i);return keys;}
  String slotKey(boolean car,int i){String pref=slotPref(car,i),fallback=(car?CAR_DEFAULTS:heroDefaults())[i];String key=p.getString(pref,"");if(!key.isEmpty())return key; // Explicit choice survives missing values and registry changes.
   if(slotEntity(fallback)!=null||!rakPresentation())return fallback;ArrayList<String> options=slotOptions();options.removeIf(CustomSensors::custom);return options.isEmpty()?fallback:options.get(i%options.size());}
  String slotLabel(String key,boolean compact){CustomSensors.Definition custom=customSensors.get(key);if(custom!=null)return customSensors.title(custom,compact);if(compact){switch(key){case "battery_voltage":return "АКБ";case "rpm":return "Обороты";case "temperature":return "Салон";case "engine_temperature":return "Двигатель";case "outside_temperature":return "Улица";case "gsm_level":return "GSM";case "fuel_level":return "Топливо";case "odometer":return "Пробег";case "gps":return "GPS";case "central_lock":return "Замок";}}JSONObject e=slotEntity(key);String[] m=e==null?metricSpec(key):metric(e);if(m!=null)return m[1];if(e!=null)return label(e,displayState(e.optString("entity_id")));return "Датчик";}
@@ -1179,7 +1211,7 @@ final class CloudScreen {
  void publishWidget(){if(VehicleProfiles.drafting(p)||a.demo()||!ready||selected.isEmpty()||last<=0)return;if(OnlineSettings.external(p)){if(external!=null)external.publishWidget();return;}String[] values=new String[VehicleWidgets.KEYS.length];Map<String,String> ids=new HashMap<>();for(int i=0;i<values.length;i++){String key=VehicleWidgets.KEYS[i],domain=i==8||i>=10?"sensor":"binary_sensor";if("sensor".equals(domain)){String entity=exactSensor(key);JSONObject s=states.get(entity);values[i]=OnlineSettings.direct(p)?stateOf(domain,key):s==null?"":s.optString("state","");if(!entity.isEmpty())ids.put(key,entity);continue;}values[i]=stateOf(domain,key);String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null){found="";break;}found=id;}}if(found!=null&&!found.isEmpty())ids.put(key,found);}SharedPreferences.Editor widgetCommands=a.getSharedPreferences(VehicleWidgets.CACHE,0).edit();for(String metric:new String[]{"battery_voltage","rpm","speed","temperature"})widgetCommands.putString("unit_"+metric,sensorUnit(metric));for(String key:KEYS){String id=command(key);widgetCommands.putString("cmd_"+key,id==null?"":OnlineSettings.direct(p)?id:"v1");}widgetCommands.putBoolean("vehicle_refresh_resets_idle",!OnlineSettings.direct(p)&&WidgetTransport.wakeCapable(rakCaps)).putBoolean("tecel_session_independent",independentTecel()).putInt("autostart_action",widgetEngineCommand()).putLong("autostart_checked",last).apply();boolean direct=OnlineSettings.direct(p);String engine=null,remote=null;
  if(direct){if(independentTecel())engine=VehicleSafety.engineState(tecelEngineValue());}
  else{String control=haEngineField();remote="remote_start".equals(control)?stateOf("binary_sensor","remote_start"):"";
-  Boolean physical=autostartStatus().running;engine=physical==null?"unknown":physical?"on":"off";}
+  Boolean physical=displayedAutostart().running;engine=physical==null?"unknown":physical?"on":"off";}
  if(direct){Map<String,Long> clocks=new HashMap<>();for(String key:VehicleWidgets.KEYS){String id=tecelId(Arrays.asList("rpm","last_device_exchange_time","battery_voltage","speed","temperature").contains(key)?"sensor":"binary_sensor",selected,key);JSONObject state=states.get(id);if(state!=null)clocks.put(key,VehicleSafety.observedMillis(state.optString("last_updated")));}WidgetViewStore.write(a,WidgetViewStore.active(a,selected),WidgetViewStore.values(values),clocks,last);}
  VehicleWidgets.publish(a,selected,values,metricStale(),last,ids,direct?criticalTimes():null,engine,remote);}
  int widgetEngineCommand(){
@@ -1194,8 +1226,8 @@ final class CloudScreen {
  }
  // Partial closed telemetry is not proof that the entire vehicle is closed.
  static String doorStatusSummary(List<String> open,int known,boolean cached){
-  if(cached)return "";
   if(!open.isEmpty())return "Открыто: "+android.text.TextUtils.join(", ",open);
+  if(cached)return "";
   return known==6?"Всё закрыто":"";
  }
  String haVehicleScope(){return selected.startsWith("rak-v1:")?VehicleProfiles.active(p)+"\n"+selected:"";}
@@ -1241,12 +1273,12 @@ final class CloudScreen {
    doorOld[i]=nativeHa?offline||!currentNativeDiagramField(keys[i],wall):ha||diagramFieldOld("binary_sensor",keys[i],doors[i]);
    if("on".equals(doors[i])||"off".equals(doors[i])){
     doorsCached|=doorOld[i];
-    if(nativeHa&&doorOld[i])continue;
+    if(doorOld[i])continue;
     known++;
     if("on".equals(doors[i]))open.add(labels[i]);
    }
   }
-  AutostartState independent=autostartStatus();
+  AutostartState independent=displayedAutostart();
   int engineState=!independent.connected||independent.running==null?-1:independent.running?1:0;
   boolean engineOld=engineState<0||offline;
   String engine=engineState<0?"Двигатель: нет данных":engineState==1?"Двигатель работает":"Двигатель заглушён";
@@ -1327,7 +1359,7 @@ final class CloudScreen {
   }
   LinearLayout.LayoutParams d=(LinearLayout.LayoutParams)diagram.getLayoutParams();
   if(changed||d.height!=height){d.width=side?0:-1;d.weight=side?1:0;d.height=height;diagram.setLayoutParams(d);}
-  if(changed)renderAutostart(autostartStatus());
+  if(changed)renderAutostart(displayedAutostart());
  }
  void autostartLabel(TextView view,String title,String full,String compact,boolean live){
   String accessible=title+" · "+full;
@@ -1349,6 +1381,8 @@ final class CloudScreen {
   String timer=phase==AutostartState.Phase.ON?AutostartState.timer(state.seconds,state.minutes):"";
   String remote=phase==AutostartState.Phase.STARTING?"запускается":phase==AutostartState.Phase.ON?
     timer.isEmpty()?"активен · время неизвестно":"активен · "+timer:phase==AutostartState.Phase.OFF?"выключен":"нет данных";
+  boolean estimated=state.connected&&phase==AutostartState.Phase.UNKNOWN&&state.seconds!=null;
+  if(estimated)remote="по расчёту осталось "+AutostartState.timer(state.seconds,null);
   if(state.connected&&state.readiness==AutostartState.Readiness.BLOCKED&&phase!=AutostartState.Phase.ON)remote+=" · запуск недоступен";
   if(state.readiness==AutostartState.Readiness.UNKNOWN&&phase==AutostartState.Phase.OFF)remote+=" · готовность неизвестна";
   if(state.readiness==AutostartState.Readiness.LEGACY&&phase==AutostartState.Phase.OFF&&!a.demo())remote+=" · готовность не передаётся";
@@ -1356,6 +1390,7 @@ final class CloudScreen {
   String remoteShort=phase==AutostartState.Phase.STARTING?"Запускается":phase==AutostartState.Phase.ON?
       (timer.isEmpty()?"Активен · —":timer):phase==AutostartState.Phase.OFF?
       (state.readiness==AutostartState.Readiness.BLOCKED?"Недоступен":"Выключен"):"Нет данных";
+  if(estimated)remoteShort="≈ "+AutostartState.timer(state.seconds,null);
   autostartLabel(ignitionStatus,"Зажигание",key,ignition==null?"Нет данных":ignition?"Вкл.":"Выкл.",ignition!=null);
   autostartLabel(engineStatus,"Двигатель",motor,running==null?"Нет данных":running?"Работает":"Заглушён",running!=null);
   autostartLabel(remoteStatus,"Автозапуск",remote,remoteShort,phase!=AutostartState.Phase.UNKNOWN);
@@ -1568,7 +1603,7 @@ final class CloudScreen {
     String id=e.optString("entity_id");JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=showAgeWarning(id)||"—".equals(value);
     if(n==0)body=addDashboardGroup(group,count,cardMargin);
     if(n%columns==0){row=new LinearLayout(a);row.setBaselineAligned(false);body.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(DesignTokens.CARD));card.setBackground(bg);card.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));card.setMinimumHeight(a.dp(70));
-    ImageView im=new ImageView(a);im.setImageResource(CustomSensors.custom(id)?slotIcon(id):metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);TextView title=a.text(dashboardLabel(e,s,m),12,MainActivity.MUTED);card.addView(title);dashboardRows.put(id,val);dashboardLabels.put(id,title);dashboardIcons.put(id,im);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);if(CustomSensors.custom(id))card.setOnClickListener(v->CustomSensorScreen.edit(this,id));else if(HistoryScreen.sensorAllowed(this)&&!RakSensorCatalog.extra(id)&&!RakApiVehicle.presentationOnlyId(id))card.setOnClickListener(v->HistoryScreen.sensor(this,id));n++;
+    ImageView im=new ImageView(a);im.setImageResource(CustomSensors.custom(id)?slotIcon(id):metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);TextView title=a.text(dashboardLabel(e,s,m),12,MainActivity.MUTED);card.addView(title);dashboardRows.put(id,val);dashboardLabels.put(id,title);dashboardIcons.put(id,im);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);if(CustomSensors.custom(id))card.setOnClickListener(v->CustomSensorScreen.edit(this,id));else if(HistoryScreen.sensorAllowed(this)&&HistoryScreen.sensorField(this,id))card.setOnClickListener(v->HistoryScreen.sensor(this,id));n++;
    }if(n%columns!=0)for(int i=n%columns;i<columns;i++){LinearLayout.LayoutParams filler=new LinearLayout.LayoutParams(0,1,1);int margin=a.dp(DesignTokens.CARD_MARGIN);filler.setMargins(margin,0,margin,0);row.addView(new View(a),filler);}
    visible+=n;if(group==0&&n>0){mapAdded=true;Button map=DashboardButtons.map(a,mapCoordinates()!=null);LinearLayout.LayoutParams mapParams=new LinearLayout.LayoutParams(-1,-2);mapParams.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);body.addView(map,mapParams);map.setOnClickListener(v->{double[] coordinates=mapCoordinates();if(coordinates!=null){if(a.demo())DemoSession.map(a);else VehicleMap.open(a,coordinates);}});}
   }

@@ -32,10 +32,14 @@ final class DashboardSnapshot {
  void sync(CloudScreen c){
   load(c);if(scope.isEmpty()||!c.ready)return;
   // HA registry is permission-bound; direct provider snapshots can omit previously observed sensors.
-  LinkedHashMap<String,JSONObject> next=new LinkedHashMap<>();
+  LinkedHashMap<String,JSONObject> next=new LinkedHashMap<>();JSONObject extraLabels=new JSONObject();
   try{boolean direct=OnlineSettings.direct(c.p);if(direct&&c.devices.containsKey(c.selected))for(JSONObject e:entities.values())if(c.dashboardSensor(e)&&retainDirect(c,e))next.put(e.optString("entity_id"),e);
   for(JSONObject e:c.entities.values())if(c.dashboardSensor(e)){
-   String id=e.optString("entity_id");if(RakSensorCatalog.extra(id))continue;JSONObject clean=c.obj("entity_id",id,"device_id",e.optString("device_id"),"unique_id",e.optString("unique_id"),"platform",e.optString("platform"),"name",e.optString("name",""),"original_name",e.optString("original_name",""));next.put(id,clean);
+   String id=e.optString("entity_id");if(RakSensorCatalog.extra(id)){
+    // Archived settings show labels only, not cached readings or resurrected live entities.
+    String title=e.optString("name","");if(title.isEmpty())title=e.optString("original_name","");
+    if(!title.isEmpty())extraLabels.put(id,title);continue;
+   }JSONObject clean=c.obj("entity_id",id,"device_id",e.optString("device_id"),"unique_id",e.optString("unique_id"),"platform",e.optString("platform"),"name",e.optString("name",""),"original_name",e.optString("original_name",""));next.put(id,clean);
    JSONObject s=c.states.get(id);if("rak_v1".equals(e.optString("platform")))s=RakApiVehicle.displayProjection(s);
    // Only the server-authorized display projection may retain last-known values; no fallback for missing fields.
    if("rak_v1".equals(e.optString("platform"))&&(id.equals(RakApiVehicle.id("serial_no"))||s==null||!c.valid(s.optString("state","")))){values.remove(id);continue;}
@@ -54,7 +58,7 @@ final class DashboardSnapshot {
   }
   entities.clear();entities.putAll(next);values.keySet().retainAll(next.keySet());name=c.display(c.selected);if(c.last>0&&!values.isEmpty())time=c.last;
   JSONArray rows=new JSONArray();for(Map.Entry<String,JSONObject> entry:entities.entrySet()){JSONObject row=c.obj("entity",entry.getValue());JSONObject state=values.get(entry.getKey());if(state!=null)row.put("state",state);rows.put(row);}
-  String json=c.obj("name",name,"time",time,"rows",rows).toString();if(!json.equals(serialized)){serialized=json;prefs(c).edit().putString(scope,json).apply();}
+  String json=c.obj("name",name,"time",time,"rows",rows,"extra_labels",extraLabels).toString();if(!json.equals(serialized)){serialized=json;prefs(c).edit().putString(scope,json).apply();}
   }catch(Exception ignored){}
  }
 }

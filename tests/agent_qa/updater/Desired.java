@@ -26,6 +26,15 @@ final class Desired {
    yes(id(a).isEmpty()&&a.buttons.get(Replay.INSTALL).visibility==View.VISIBLE,"durable READY missing");
    explicitReady(a);yes(a.visibleLaunches==1&&id(a).isEmpty(),"explicit install not launched exactly once");
   });
+  check(tag+"rejected tap keeps accepted manual presentation",()->{
+   for(String second:new String[]{Replay.INSTALL,Replay.CHECK,Replay.LOAD}){
+    MainActivity a=scenario("double-"+second);done(a);
+    a.buttons.get(Replay.INSTALL).click();String owner=id(a);a.buttons.get(second).click();
+    yes(!owner.isEmpty()&&owner.equals(id(a)),"double tap replaced work");
+    WorkManager.wm.info.put(UUID.fromString(owner),new WorkInfo(WorkInfo.State.SUCCEEDED,new Data.Builder().putString("outcome","install_ready").putString("version",Replay.V).build(),Data.EMPTY));
+    Handler.advance(2000);yes(a.visibleLaunches==1,"rejected tap lost presentation: "+second);
+   }
+  });
   check(tag+"auto opt-in respects shade and defers",()->{
    MainActivity a=scenario("opt-in-shade");a.p.edit().putBoolean("auto_open_installer",true).apply();
    a.focused=false;done(a);controls(a);
