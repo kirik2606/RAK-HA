@@ -6,18 +6,24 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from release_versions import LEGACY, stable as stable_version
 
 REPO = "kirik2606/RAK-HA"
 FULL_HISTORY = ["5.4.2-rc.14", "5.4.1"]
-VERSION = re.compile(r"\d+\.\d+\.\d+(?:-rc\.\d+)?")
+
+
 REVISION = re.compile(r"[a-f0-9]{40}")
 DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
+
+
+def upgrade_version(value):
+    return stable_version(value) or bool(re.fullmatch(rf"{LEGACY}-rc\.[0-9]+", value))
 
 
 def select_baselines(registry, candidate, published):
     releases = registry["releases"]
     current = releases[candidate]
-    if current["channel"] not in {"prerelease", "stable"} or not VERSION.fullmatch(candidate):
+    if current["channel"] not in {"prerelease", "stable"} or not upgrade_version(candidate):
         raise ValueError("Upgrade plan requires a registered release version")
     eligible = []
     for release in published:
@@ -25,7 +31,7 @@ def select_baselines(registry, candidate, published):
         if release.get("draft") or not tag.startswith("v"):
             continue
         version = tag[1:]
-        if not VERSION.fullmatch(version) or version not in releases:
+        if not upgrade_version(version) or version not in releases:
             continue
         entry = releases[version]
         if entry["version_code"] >= current["version_code"]:
@@ -103,7 +109,7 @@ def stage(directory):
         raise ValueError("Invalid candidate upgrade baseline count")
     for row in baselines:
         version, revision, digest = row["version"], row["revision"], row["digest"]
-        if not VERSION.fullmatch(version) or not REVISION.fullmatch(revision) or not DIGEST.fullmatch(digest):
+        if not upgrade_version(version) or not REVISION.fullmatch(revision) or not DIGEST.fullmatch(digest):
             raise ValueError("Invalid APK baseline")
         if gh_json(f"repos/{REPO}/commits/v{version}")["sha"] != revision:
             raise ValueError(f"Published tag revision changed: {version}")

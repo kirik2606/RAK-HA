@@ -91,8 +91,8 @@ final class HaVehicleRefresh {
   }
  }
  static final class Sample {
-  final long received,measured;
-  Sample(long received,long measured){this.received=received;this.measured=measured;}
+  final long packet,measured;
+  Sample(long packet,long measured){this.packet=packet;this.measured=measured;}
  }
  static final class Wait {
   private final Map<String,Sample> before;
@@ -106,9 +106,8 @@ final class HaVehicleRefresh {
   boolean observe(Map<String,Sample> readings){
    for(Map.Entry<String,Sample> entry:readings.entrySet()){
     Sample sample=entry.getValue(),old=before.get(entry.getKey());
-    if(sample.received<=0)continue;
-    if(old==null){if(sample.received>=requested&&(sample.measured<=0||sample.measured>=requested))return true;}
-    else if(sample.received>old.received&&(old.measured<=0||sample.measured>old.measured))return true;
+    if(sample.packet>requested&&sample.packet>(old==null?0:old.packet)
+        ||sample.measured>requested&&sample.measured>(old==null?0:old.measured))return true;
    }
    return false;
   }

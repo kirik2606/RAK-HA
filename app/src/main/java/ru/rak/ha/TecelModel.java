@@ -118,8 +118,8 @@ final class TecelModel {
  static boolean secondSimAbsent(JSONObject data){return Boolean.FALSE.equals(data.opt("is_dual_sim"))||Boolean.FALSE.equals(data.opt("sim_2_is_plugged"));}
  static String binary(String key,String value){if(unknown(value))return "unknown";
   switch(key){case "connection":return "Connected".equals(value)?"on":Arrays.asList("Disconnected","ConnectFailed","WaitingForConnect").contains(value)?"off":"unknown";
-   case "guard":return VehicleSafety.guard(value);
-   case "alarm":return "Off".equals(value)?"off":"on";
+   case "guard":return "SafeGuardOnWithEngine".equals(value)?"on":VehicleSafety.guard(value);
+   case "alarm":return "On".equals(value)?"on":"Off".equals(value)?"off":"unknown";
    case "engine_running":return VehicleSafety.tecelEngine(value);
    case "ignition":return "EngineOffNoKey".equals(value)||"EngineOff".equals(value)?"off":"EngineOn".equals(value)||"EngineStarted".equals(value)?"on":"unknown";
    case "parking_brake":return "On".equals(value)?"on":"Off".equals(value)?"off":"unknown";

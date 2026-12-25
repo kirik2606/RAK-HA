@@ -33,9 +33,11 @@ public final class HaVehicleRefreshChecks {
   HaVehicleRefresh.Wait wait=new HaVehicleRefresh.Wait(baseline,220,1_000,0);
   wait.joinManual(1);require(wait.manual==1,"manual pull joins the existing cold request, not another POST");
   require(!wait.observe(baseline),"same cached state is not a new reading");
-  require(!wait.observe(Collections.singletonMap("rpm",new HaVehicleRefresh.Sample(240,100))),"HA receipt advancing alone cannot refresh fixed vehicle-measured timestamp");
+  require(!wait.observe(Collections.singletonMap("rpm",new HaVehicleRefresh.Sample(200,100))),"reprojected fixed source clocks are not evidence");
   require(!wait.observe(Collections.singletonMap("speed",new HaVehicleRefresh.Sample(219,0))),"newly projected cached fields are not evidence");
-  require(wait.observe(Collections.singletonMap("rpm",new HaVehicleRefresh.Sample(250,110))),"both receipts and provider measurement advanced");
+  require(wait.observe(Collections.singletonMap("rpm",new HaVehicleRefresh.Sample(250,110))),"new source packet is evidence even when the retained measurement predates the gesture");
+  require(!wait.observe(Collections.singletonMap("rpm",new HaVehicleRefresh.Sample(219,219))),"a packet newer than baseline but entirely before the gesture does not fulfill the request");
+  require(wait.observe(Collections.singletonMap("rpm",new HaVehicleRefresh.Sample(200,225))),"an independently dated new measurement settles ordinary waiting");
   HaVehicleRefresh.Wait missing=new HaVehicleRefresh.Wait(Collections.emptyMap(),220,1_000,1);
   require(missing.observe(Collections.singletonMap("rpm",new HaVehicleRefresh.Sample(221,0))),"empty first snapshot can later show an actually observed field");
   require(!missing.expired(1_500)&&!missing.expired(6_000)&&!missing.expired(11_000)&&missing.expired(13_000),"two ordinary poll samples only; no extra refresh operation");

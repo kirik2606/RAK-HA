@@ -11,6 +11,7 @@ final class HistoryClient {
  static final class TooLarge extends IOException {TooLarge(){super("Truncated HA history");}}
  static final class Result {
   final Map<String,List<HistoryLogic.Point>> points=new LinkedHashMap<>();
+  final Set<String> matchedAnchors=new HashSet<>();
   boolean limited;
  }
  interface Callback {void completed(Result result,Exception error);}
@@ -30,14 +31,14 @@ final class HistoryClient {
    for(String id:ids){
     JSONObject entity=c.entities.get(id);
     if(entity==null||!c.dashboardSensor(entity)&&!(c.history!=null&&c.history.journal&&c.history.journalIds.containsValue(id)&&c.belongs(entity)))throw new IllegalArgumentException();
-    if(RakApiVehicle.presentationOnlyId(id))throw new IllegalArgumentException();
+    if(!RakApiVehicle.historyId(id))throw new IllegalArgumentException();
     fields.put(id,RakApiVehicle.field(id));
    }
   }
-  void read(long from,long to,boolean first,Callback callback){
+  void read(long from,long to,Map<String,HistoryLogic.Point> anchors,Callback callback){
    new Thread(()->{
     Result result=null;Exception error=null;
-    try{result=load(from,to,first);}catch(Exception e){error=e;drop();}
+    try{result=load(from,to,anchors);}catch(Exception e){error=e;drop();}
     if(!closed)callback.completed(result,error);
    },"rak-history").start();
   }
@@ -54,22 +55,28 @@ final class HistoryClient {
    }
    return session;
   }
-  private Result load(long from,long to,boolean first)throws Exception{
+  private Result load(long from,long to,Map<String,HistoryLogic.Point> anchors)throws Exception{
    Result result=new Result();
    Instant start=Instant.ofEpochMilli(from),end=Instant.ofEpochMilli(to);
-   // Internal chunk boundaries use a 1 ms overlap, because the server range is strictly open.
-   Instant lower=first?start:start.minusMillis(1);
+   // The server range is strictly open. Only actual in-window records are exported.
+   // Where a previous record exists, include that exact row in this same bounded read:
+   // observing it again is evidence about the Recorder row, not vehicle connectivity.
    for(Map.Entry<String,String> item:fields.entrySet()){
     check();String key=item.getValue();ArrayList<HistoryLogic.Point> list=new ArrayList<>();
-    result.points.put(item.getKey(),list);Instant cursor=lower;boolean complete=false;
+    HistoryLogic.Point anchor=anchors.get(item.getKey());
+    Instant anchorTime=anchor==null?null:Instant.ofEpochMilli(anchor.time).plusNanos(anchor.nanosWithinMillis);
+    Instant cursor=(anchorTime==null?start:anchorTime).minusMillis(1);
+    result.points.put(item.getKey(),list);boolean complete=false,matched=false,seenAnchor=false,limited=false;
     for(int page=0;page<12;page++){
      check();JSONObject reply;
      try{RakApiSession s=connection();requests++;reply=s.history(key,cursor,end);}
-     catch(RakApiTransport.Refused refusal){if(refusal.forbidden)throw refusal;result.limited=true;complete=true;break;}
+     catch(RakApiTransport.Refused refusal){if(refusal.forbidden)throw refusal;limited=true;
+      if(!list.isEmpty()){HistoryLogic.Point last=list.get(list.size()-1);list.add(new HistoryLogic.Point(last.time,"unknown",last.unit,true));}
+      complete=true;break;}
      if(!key.equals(reply.opt("field"))||!"ha_state_changes".equals(reply.opt("sample_type"))
        ||!(reply.opt("truncated") instanceof Boolean)||!(reply.opt("range_limited_by_ownership") instanceof Boolean))
         throw new java.security.GeneralSecurityException("Invalid history projection");
-     result.limited|=reply.getBoolean("range_limited_by_ownership");
+     limited|=reply.getBoolean("range_limited_by_ownership");
      JSONArray points=reply.getJSONArray("points");
      if(points.length()>200)throw new java.security.GeneralSecurityException("Invalid history page");
      Instant last=null;
@@ -79,7 +86,10 @@ final class HistoryClient {
       if(!at.isAfter(cursor)||!at.isBefore(end)||last!=null&&at.isBefore(last))
        throw new java.security.GeneralSecurityException("Invalid history timestamps");
       last=at;
-      if(!at.isBefore(start))list.add(new HistoryLogic.Point(at.toEpochMilli(),RakApiVehicle.value(key,point),RakApiVehicle.unit(point),false,RakApiVehicle.textField(key)));
+      HistoryLogic.Point value=new HistoryLogic.Point(at.toEpochMilli(),RakApiVehicle.value(key,point),RakApiVehicle.unit(point),false,RakApiVehicle.textField(key),at.getNano()%1000000);
+      if(!at.isBefore(start))list.add(value);
+      else if(at.equals(anchorTime)){matched=!seenAnchor&&HistoryLogic.sameState(anchor,value);seenAnchor=true;}
+      else if(seenAnchor)matched=false;
      }
      if(!reply.getBoolean("truncated")){complete=true;break;}
      Object next=reply.opt("next_start");
@@ -89,6 +99,7 @@ final class HistoryClient {
      cursor=nextCursor;
     }
     if(!complete)throw new TooLarge();
+    result.limited|=limited;if(matched&&!limited)result.matchedAnchors.add(item.getKey());
    }
    check();return result;
   }

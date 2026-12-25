@@ -183,6 +183,19 @@ final class DirectCloudModel {
  }
  // Independent provider values are ordered by their own clock. A same-time detailed measurement
  // has precedence over an account activity projection; equal conflicting replay cannot replace it.
+ static boolean sameProjection(Object a,Object b){
+  if(a==b)return true;
+  if(a instanceof JSONObject&&b instanceof JSONObject){
+   JSONObject x=(JSONObject)a,y=(JSONObject)b;if(x.length()!=y.length())return false;
+   Iterator<String> i=x.keys();while(i.hasNext()){String k=i.next();if(!y.has(k)||!sameProjection(x.opt(k),y.opt(k)))return false;}return true;
+  }
+  if(a instanceof JSONArray&&b instanceof JSONArray){
+   JSONArray x=(JSONArray)a,y=(JSONArray)b;if(x.length()!=y.length())return false;
+   for(int i=0;i<x.length();i++)if(!sameProjection(x.opt(i),y.opt(i)))return false;return true;
+  }
+  if(a instanceof Number&&b instanceof Number)try{return new java.math.BigDecimal(a.toString()).compareTo(new java.math.BigDecimal(b.toString()))==0;}catch(NumberFormatException invalid){return false;}
+  return Objects.equals(a,b);
+ }
  static JSONObject mergeStarlineFields(JSONObject before,JSONObject patch)throws JSONException{
   JSONObject out=new JSONObject(before.toString());
   JSONObject ages=patch.optJSONObject("starline_field_at"),precise=patch.optJSONObject("starline_field_precise");
@@ -193,7 +206,7 @@ final class DirectCloudModel {
     boolean known=object(out,"starline_field_at").has(key),exact=precise!=null&&precise.optBoolean(key,false),
       oldExact=object(out,"starline_field_precise").optBoolean(key,false);
     Object value=patch.opt(key),previous=out.opt(key);
-    boolean same=Objects.equals(value,previous);
+    boolean same=sameProjection(value,previous);
     // ts_activity is a proxy for account row ordering, not a physical field measurement.
     // Repeated identical account reads cannot renew the clock of the retained observation.
     boolean timerDecrease="starline_timer_raw".equals(key)&&exact&&oldExact&&value instanceof Integer&&previous instanceof Integer&&
@@ -306,14 +319,19 @@ final class DirectCloudModel {
   Map<String,String> controls=starlineControls(raw,owned);commands.addAll(controls.keySet());
   return new Vehicle(id,name(raw,"alias","Автомобиль StarLine"),state,commands,controls,activity);
  }
+ static Boolean starlineBit(Object value){
+  if("0".equals(value))return Boolean.FALSE;
+  if("1".equals(value))return Boolean.TRUE;
+  return bool(value);
+ }
  static void starlineEngineBits(JSONObject state,JSONObject car)throws JSONException{
-  toggle(state,"ignition_switch",bool(car.opt("run")),"EngineOn","EngineOff");
+  toggle(state,"ignition_switch",starlineBit(car.opt("run")),"EngineOn","EngineOff");
   for(String[] pair:new String[][]{{"ign","engine_running"},{"r_start","remote_start"},{"neutral","program_neutral"}}){
-   Boolean value=bool(car.opt(pair[0]));if(value!=null)state.put(pair[1],value);
+   Boolean value=starlineBit(car.opt(pair[0]));if(value!=null)state.put(pair[1],value);
   }
  }
  static void starlineStateProjection(JSONObject state,JSONObject car,long stamp,boolean precise)throws JSONException{
-  starlineEngineBits(state,car);guard(state,bool(car.opt("arm")));
+  starlineEngineBits(state,car);guard(state,starlineBit(car.opt("arm")));
   toggle(state,"hood",bool(car.opt("hood")),"Open","Close");toggle(state,"trunk",bool(car.opt("trunk")),"Open","Close");
   toggle(state,"alarm",bool(car.opt("alarm")),"On","Off");toggle(state,"parking_brake",bool(car.opt("hbrake")),"On","Off");
   if(car.opt("door") instanceof Boolean)state.put("doors",car.opt("door"));

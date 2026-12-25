@@ -137,6 +137,7 @@ public final class ProfileWidgetRead extends Worker {
    try(RakApiSession s=RakApiSession.connectReadOnly(c,p,read)){session=s;if(isStopped()||!read.current())throw new IllegalStateException();JSONObject caps=s.capabilities();
     if(!RakApiVehicle.available(caps,"vehicle_data_available")||!RakApiVehicle.permitted(caps,"vehicle.read"))throw new VehicleRemoved();
     if(WidgetTransport.wakeProvider(s,caps,()->!isStopped()&&read.current()&&r.current(c)&&wake.getAsBoolean(),autoScope))admitted.run();
+    if(isStopped()||!read.current()||!r.current(c))throw new IllegalStateException();
     DataSnapshot out=haSnapshot(RakApiVehicle.fields(s.state()),caps);
     if(isStopped()||!read.current()||!r.current(c))throw new IllegalStateException();
     budget.accept();return out;
@@ -156,7 +157,7 @@ public final class ProfileWidgetRead extends Worker {
   DataSnapshot out=new DataSnapshot();
   for(String k:VehicleWidgets.KEYS){JSONObject field=fields.optJSONObject(k);out.values.put(k,RakApiVehicle.value(k,field));out.units.put(k,RakApiVehicle.unit(field));}
   for(String key:WidgetCommand.KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key)))out.commands.add(key);
-  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");out.wakeCapable=WidgetTransport.wakeCapable(caps);AutostartState auto=RakApiVehicle.autostart(fields,caps,System.currentTimeMillis());out.autostartAction=RakApiVehicle.autostartAction(fields,caps,System.currentTimeMillis());out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
+  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");out.wakeCapable=WidgetTransport.wakeCapable(caps);AutostartState auto=RakApiVehicle.engineReadout(RakApiVehicle.autostart(fields,caps,System.currentTimeMillis()),fields);out.autostartAction=RakApiVehicle.autostartAction(fields,caps,System.currentTimeMillis());out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
  }
  static DataSnapshot directSnapshot(DirectCloudModel.Vehicle v,String source){
   DataSnapshot out=new DataSnapshot();long now=System.currentTimeMillis();

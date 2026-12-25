@@ -14,7 +14,11 @@ final class HistoryScreen {
  final LinearLayout body;final ListView records;final ArrayList<Row> rows=new ArrayList<>();final BaseAdapter adapter;final Button[] periods=new Button[3];Dialog dialog;HistoryClient.Reader reader;boolean reading;int request,days=1,filter,periodMode;long start,end;Map<String,List<HistoryLogic.Point>> data;final Map<String,HistoryLogic.Batch> cache=new LinkedHashMap<>();final Map<String,String> journalIds=new LinkedHashMap<>();final Map<String,List<VehicleJournal.Event>> eventCache=new LinkedHashMap<>();List<VehicleJournal.Event> tecelEvents;final boolean direct;TecelClient historyClient;TecelClient.HistoryReply historyReply;HistoryRange range;java.time.LocalDate customFirst,customLast;Dialog calendar;TextView rangeLabel;HistoryLogic.Batch batch;TextView progressLabel;ProgressBar progress;Button retry;long selectedBucket=Long.MIN_VALUE;
  static boolean allowed(CloudScreen c){return c.attached&&c.a.resumed&&!c.a.gate.locked&&"cloud".equals(c.a.page)&&!c.selected.isEmpty()&&LegalScreen.accepted(c.p);}
  static boolean sensorAllowed(CloudScreen c){return allowed(c)&&(c.a.demo()||!OnlineSettings.direct(c.p)&&c.ready&&RakApiVehicle.available(c.rakCaps,"history_available"));}
- static void sensor(CloudScreen c,String id){if(!sensorAllowed(c)||id==null||id.isEmpty()||RakSensorCatalog.extra(id)||RakApiVehicle.presentationOnlyId(id))return;JSONObject e=c.entities.get(id);if(e==null||!c.dashboardSensor(e))return;JSONObject s=c.states.get(id);String[] m=c.metric(e);String label=m==null?c.label(e,s):m[1];new HistoryScreen(c,Collections.singletonList(id),false,label,s==null?"—":c.dashboardValue(e,s,m)).show();}
+ static boolean sensorField(CloudScreen c,String id){
+  if(id==null||id.isEmpty()||RakSensorCatalog.extra(id)||CustomSensors.custom(id)||RakApiVehicle.presentationOnlyId(id))return false;
+  return c.a.demo()||RakApiVehicle.historyId(id);
+ }
+ static void sensor(CloudScreen c,String id){if(!sensorAllowed(c)||!sensorField(c,id))return;JSONObject e=c.entities.get(id);if(e==null||!c.dashboardSensor(e))return;JSONObject s=c.states.get(id);String[] m=c.metric(e);String label=m==null?c.label(e,s):m[1];new HistoryScreen(c,Collections.singletonList(id),false,label,s==null?"—":c.dashboardValue(e,s,m)).show();}
  static void journal(CloudScreen c){if(!allowed(c))return;if(OnlineSettings.external(c.p)){c.a.notice("История этого облака пока не поддерживается");return;}if(!c.a.demo()&&!OnlineSettings.direct(c.p)&&!sensorAllowed(c)){c.a.notice("История RAK HA недоступна · проверьте разрешение в HA");return;}Map<String,String> keys=new LinkedHashMap<>();if(c.a.demo()||!OnlineSettings.direct(c.p)){
   String[] names={"guard","rpm","speed","gnss","gps","ignition","connection","exchange","update","launch","stop"};String[] sensors={c.historyEntity("binary_sensor","guard"),c.exactSensor("rpm"),c.exactSensor("speed"),c.exactSensor("gnss_speed"),c.historyEntity("binary_sensor","gps"),c.historyEntity("binary_sensor","ignition"),c.historyEntity("binary_sensor","connection"),c.exactSensor("last_device_exchange_time"),c.exactSensor("last_update"),c.command("autolaunch_on"),c.command("autolaunch_off")};
   for(int i=0;i<names.length;i++)if(sensors[i]!=null&&!sensors[i].isEmpty()&&(c.a.demo()||!sensors[i].startsWith("button.")))keys.put(names[i],sensors[i]);if(keys.isEmpty()){c.a.notice("Нет датчиков для журнала автомобиля");return;}
@@ -63,11 +67,11 @@ final class HistoryScreen {
   try{
    if(reader==null)reader=new HistoryClient.Reader(c,ids);
    reading=true;
-   reader.read(from,to,from==batch.start,(result,error)->a.runOnUiThread(()->{
+   reader.read(from,to,batch.anchors(),(result,error)->a.runOnUiThread(()->{
     if(seq!=request||!valid())return;reading=false;
     if(error!=null){chunkFailed(seq,attempt,error);return;}
     batch.limited|=result.limited;
-    if(!batch.accept(result.points,from,to)){stopLoading(seq,"Достигнут лимит истории в памяти");return;}
+    if(!batch.accept(result.points,from,to,result.matchedAnchors)){stopLoading(seq,"Достигнут лимит истории в памяти");return;}
     render();if(batch.complete()){historyComplete();return;}
     showProgress("Загрузка истории · "+batch.percent()+"%",true);fetchNext(seq,0);
    }));
@@ -92,7 +96,8 @@ final class HistoryScreen {
   JSONObject entity=c.entities.get(ids.get(0));String[] spec=entity==null?null:c.metric(entity);String fallback=spec!=null&&entity!=null&&"prizrak".equals(entity.optString("platform"))&&entity.optString("unique_id").startsWith("prizrak_")?HistoryLogic.nativeUnit(spec[0]):"";if(!fallback.isEmpty()){list=new ArrayList<>(original.size());for(HistoryLogic.Point point:original)list.add(point.unit.isEmpty()?new HistoryLogic.Point(point.time,point.state,fallback,point.synthetic,point.textual):point);}
   boolean numeric=false,nonNumeric=false;Set<String> units=new HashSet<>();for(HistoryLogic.Point point:list)if(point.known()){if(point.number()!=null){numeric=true;units.add(point.unit);}else nonNumeric=true;}
   if(numeric&&!nonNumeric&&units.size()==1&&ids.get(0).startsWith("sensor.")&&(spec==null||!RakApiVehicle.textField(spec[0]))){
-   String unit=units.iterator().next();TextView stats=a.text("",12,MainActivity.TEXT);stats.setGravity(Gravity.CENTER);stats.setSingleLine(true);stats.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);stats.setBackground(a.panel(DesignTokens.tint(MainActivity.PANEL,MainActivity.ACCENT,8),DesignTokens.CARD));body.addView(stats,new LinearLayout.LayoutParams(-1,a.dp(32)));
+   String unit=units.iterator().next();if(!direct&&!demo)body.addView(a.text("Между записями показано последнее состояние в HA, а не новые измерения. Непрерывная связь с автомобилем не подтверждается.",12,MainActivity.MUTED));
+   TextView stats=a.text("",12,MainActivity.TEXT);stats.setGravity(Gravity.CENTER);stats.setSingleLine(true);stats.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);stats.setBackground(a.panel(DesignTokens.tint(MainActivity.PANEL,MainActivity.ACCENT,8),DesignTokens.CARD));body.addView(stats,new LinearLayout.LayoutParams(-1,a.dp(32)));
    body.addView(new HistoryChart(a,list,start,end,batch==null?end:batch.cursor,days,spec==null?ids.get(0):spec[0],unit,stats,selectedBucket,t->selectedBucket=t),new LinearLayout.LayoutParams(-1,a.dp(Math.max(72,Math.min(220,a.getResources().getConfiguration().screenHeightDp/4)))));
   }else if(numeric&&units.size()>1)body.addView(a.text("Единица измерения менялась · показан список значений",12,MainActivity.MUTED));
   body.addView(a.text(!direct&&!demo?"История наблюдений HA · не физическое время измерения":"История показаний",16,MainActivity.TEXT));appendHistory(list,list.size()-1,day,entity,spec);finishRows();

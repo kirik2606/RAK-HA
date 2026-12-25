@@ -7,10 +7,11 @@ import java.util.*;
 final class HistoryLogic {
  static String nativeUnit(String key){switch(key){case "odometer":return "km";case "battery_voltage":return "V";case "fuel_level":return "L";case "rpm":return "RPM";case "temperature":case "outside_temperature":case "engine_temperature":return "°C";case "speed":case "gnss_speed":return "km/h";case "gsm_level":return "%";case "altitude":return "m";case "latitude":case "longitude":case "azimuth":return "°";default:return "";}}
  static final class Point {
-  final long time; final String state,unit;final boolean synthetic,textual;
+  final long time; final int nanosWithinMillis; final String state,unit;final boolean synthetic,textual;
   Point(long t,String s,String u){this(t,s,u,false);}
   Point(long t,String s,String u,boolean synthetic){this(t,s,u,synthetic,false);}
-  Point(long t,String s,String u,boolean synthetic,boolean textual){time=t;state=s==null?"":s;unit=u==null?"":u;this.synthetic=synthetic;this.textual=textual;}
+  Point(long t,String s,String u,boolean synthetic,boolean textual){this(t,s,u,synthetic,textual,0);}
+  Point(long t,String s,String u,boolean synthetic,boolean textual,int nanos){time=t;nanosWithinMillis=nanos;state=s==null?"":s;unit=u==null?"":u;this.synthetic=synthetic;this.textual=textual;}
   BigDecimal number(){if(textual)return null;try{BigDecimal n=new BigDecimal(state);return Double.isFinite(n.doubleValue())?n:null;}catch(RuntimeException e){return null;}}
   boolean known(){return !state.isEmpty()&&!Arrays.asList("unknown","unavailable","null").contains(state.toLowerCase(Locale.ROOT));}
  }
@@ -64,12 +65,20 @@ final class HistoryLogic {
   boolean complete(){return cursor>=end;}
   int percent(){return (int)Math.min(100,(cursor-start)*100/Math.max(1,end-start));}
   boolean split(){if(next()-cursor<=MIN_CHUNK)return false;chunk=Math.max(MIN_CHUNK,(next()-cursor)/2);return true;}
-  boolean accept(Map<String,List<Point>> part,long from,long to){
+  Map<String,Point> anchors(){
+   Map<String,Point> result=new LinkedHashMap<>();
+   for(Map.Entry<String,List<Point>> e:data.entrySet())if(!e.getValue().isEmpty()){
+    Point p=e.getValue().get(e.getValue().size()-1);if(!p.synthetic&&p.known()&&p.time<cursor)result.put(e.getKey(),p);
+   }
+   return result;
+  }
+  boolean accept(Map<String,List<Point>> part,long from,long to){return accept(part,from,to,Collections.emptySet());}
+  boolean accept(Map<String,List<Point>> part,long from,long to,Set<String> matchedAnchors){
    if(from!=cursor||to<=from||to>end)return false;
    Map<String,List<Point>> pending=new LinkedHashMap<>();int added=0;
    for(Map.Entry<String,List<Point>> entry:data.entrySet()){
     List<Point> current=entry.getValue(),incoming=part.getOrDefault(entry.getKey(),Collections.emptyList());ArrayList<Point> extra=new ArrayList<>();Point prev=current.isEmpty()?null:current.get(current.size()-1);
-    if(from!=start&&!incoming.isEmpty()&&incoming.get(0).time>from&&prev!=null&&prev.known()){prev=new Point(from,"unknown",prev.unit,true);extra.add(prev);}
+    if(from!=start&&prev!=null&&prev.known()&&prev.time<from&&!matchedAnchors.contains(entry.getKey())){prev=new Point(from,"unknown",prev.unit,true);extra.add(prev);}
     // Initial state supplied by Recorder establishes continuity, but is not a new event.
     for(Point point:incoming){
      if(point.time>to)continue;
@@ -77,9 +86,8 @@ final class HistoryLogic {
      if(prev!=null&&(point.time<prev.time||sameState(prev,point)&&(point.time==prev.time||point.time==from&&from!=start)))continue;
      extra.add(point);prev=point;
     }
-    // A successful empty range must not create an invented continuation from earlier data.
-    // Recorder normally supplies an initial state; when it does not, cut coverage here.
-    if(incoming.isEmpty()&&prev!=null&&prev.known())extra.add(new Point(from,"unknown",prev.unit,true));
+    // Matching the previous archive row joins the recorded HA state, never a new observation.
+    // Empty/unavailable windows with no matching row keep the gap inserted above.
     added+=extra.size();if(size+added>LIMIT)return false;pending.put(entry.getKey(),extra);
    }
    for(Map.Entry<String,List<Point>> e:pending.entrySet())data.get(e.getKey()).addAll(e.getValue());size+=added;cursor=to;return true;

@@ -125,6 +125,12 @@ final class CustomSensors {
                     if(!c.ready||!numeric(c,e))return Result.missing("Нет данных "+variable);
                     JSONObject s=c.states.get(b.id);
                     if(!c.a.demo()&&!OnlineSettings.direct(c.p))s=RakApiVehicle.displayProjection(s);
+                    else if(!c.a.demo()&&s!=null){
+                        c.snapshot.load(c);
+                        JSONObject remembered=c.snapshot.values.get(b.id);
+                        // Respect the same withdrawal watermark as the card, but never invent a missing live input.
+                        if(DisplayFieldOrder.older(s,remembered))s=remembered;
+                    }
                     if(s==null)return Result.missing("Нет данных "+variable);
                     if(!b.unit.equals(unit(s)))return Result.missing("Изменилась единица "+variable);
                     String q=s.optString("quality","valid");

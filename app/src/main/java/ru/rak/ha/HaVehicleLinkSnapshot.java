@@ -53,18 +53,22 @@ final class HaVehicleLinkSnapshot {
         return measured>0&&measured<=receipt?measured:0;
     }
 
+    private static long measuredField(JSONObject fields,String key,long now){
+        JSONObject row=fields.optJSONObject(key);
+        return row!=null&&!row.isNull("vehicle_measured_at")?observedField(fields,key,now):0;
+    }
     static HaVehicleLink.Snapshot read(JSONObject caps,JSONObject fields,long now){
         if(!nativeSource(caps,fields)||fields==null)return new HaVehicleLink.Snapshot(false,0,0);
         long coreAt=0,latestAt=0;
         for(String key:CORE){
-            long at=observedField(fields,key,now);
+            long at=measuredField(fields,key,now);
             latestAt=Math.max(latestAt,at);
             if(HaVehicleLink.currentStamp(at,now))coreAt=Math.max(coreAt,at);
         }
         // A newly reported door is real data for that door, not a way to
         // change refresh admission (coreAt), infer engine state or grant a command.
-        for(String key:DISPLAY_ONLY)latestAt=Math.max(latestAt,observedField(fields,key,now));
-        for(String key:DOORS)latestAt=Math.max(latestAt,observedField(fields,key,now));
+        for(String key:DISPLAY_ONLY)latestAt=Math.max(latestAt,measuredField(fields,key,now));
+        for(String key:DOORS)latestAt=Math.max(latestAt,measuredField(fields,key,now));
         // A sleeping Tecel session can be closed while its scoped vehicle
         // observations are current. Connection=on is never proof by itself.
         boolean independent=caps!=null&&RakApiVehicle.available(caps,"tecel_session_independent");

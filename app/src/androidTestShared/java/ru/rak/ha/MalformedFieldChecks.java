@@ -9,11 +9,15 @@ final class MalformedFieldChecks {
  static void run()throws Exception{
   long t=System.currentTimeMillis()/1000-60;JSONObject bad=o("wrong",0);
   PandoraStreamState p=new PandoraStreamState(o("id",17,"type","alarm"));
-  state(p,t+1,"bit_state_1",0,"x",51,"y",37,"voltage",12,"fuel",50,"engine_remains",20);
+  state(p,t+1,"bit_state_1",20,"x",51,"y",37,"voltage",12,"fuel",50,"engine_remains",20);
   state(p,t+4,"bit_state_1",bad,"x",199,"voltage",bad,"fuel",105,"out_temp",-6,"engine_remains",-1);
-  state(p,t+3,"bit_state_1",1,"x",53,"y",38,"voltage",13.4,"fuel",49,"engine_remains",18);
+  state(p,t+3,"bit_state_1",21,"x",53,"y",38,"voltage",13.4,"fuel",49,"engine_remains",18);
   JSONObject s=p.vehicle().state;
-  ok("SafeGuardOn".equals(s.opt("guard"))&&s.getDouble("accum_voltage")==13.4&&s.getJSONObject("geo").getDouble("lat")==53&&s.getDouble("fuel_percent")==49&&s.getInt("remote_start_remaining_minutes")==18&&s.getDouble("outside_temp")==-6,"Pandora typed leaves, independent and WS state timestamp");
+  ok(Boolean.TRUE.equals(s.opt("remote_start"))&&"SafeGuardOn".equals(s.opt("guard"))&&s.getDouble("accum_voltage")==13.4&&s.getJSONObject("geo").getDouble("lat")==53&&s.getDouble("fuel_percent")==49&&s.getInt("remote_start_remaining_minutes")==18&&s.getDouble("outside_temp")==-6,"Pandora typed leaves, independent and WS state timestamp");
+  PandoraStreamState stopped=new PandoraStreamState(o("id",17,"type","alarm"));
+  state(stopped,t+1,"bit_state_1",0,"engine_remains",20);
+  state(stopped,t+3,"bit_state_1",1,"engine_remains",18);
+  ok(Boolean.FALSE.equals(stopped.vehicle().state.opt("remote_start"))&&!stopped.vehicle().state.has("remote_start_remaining_minutes"),"Explicit OFF must not retain old minutes");
   p.seed(o("state_utc",t+6,"voltage",JSONObject.NULL),null);state(p,t+5,"voltage",13.5);
   ok(!p.vehicle().state.has("accum_voltage"),"Pandora older value cannot resurrect newer explicit null");
   long now=(t+60)*1000;JSONObject z=DirectCloudModel.mergeZontVoltage(null,volt(t+1,12),now);

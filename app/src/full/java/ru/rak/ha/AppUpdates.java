@@ -240,9 +240,10 @@ public final class AppUpdates extends Worker {
   if(Build.VERSION.SDK_INT>=33&&a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){Button permission=a.button("Разрешить уведомления об обновлениях",false);a.root.addView(permission);permission.setOnClickListener(v->a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},91));}
   final Handler handler=new Handler(Looper.getMainLooper());
   final String[] installRequest={""};final boolean[] autoRequest={false};
-  check.setOnClickListener(v->{installRequest[0]="";check(a,false);});
-  load.setOnClickListener(v->{installRequest[0]="";check(a,true);});
-  install.setOnClickListener(v->{autoRequest[0]=false;installRequest[0]=install(a);});
+  // Admission, not a second click before the next repaint, transfers presentation ownership.
+  check.setOnClickListener(v->{if(!start(a,false,"").isEmpty())installRequest[0]="";});
+  load.setOnClickListener(v->{if(!start(a,true,"").isEmpty())installRequest[0]="";});
+  install.setOnClickListener(v->{String request=install(a);if(!request.isEmpty()){autoRequest[0]=false;installRequest[0]=request;}});
   stop.setOnClickListener(v->{installRequest[0]="";String ready=p.getString("ready_version","");if(UpdatePolicy.version(ready))p.edit().putBoolean("install_deferred_"+ready,true).apply();String id=p.getString("manual_work_id","");if(!id.isEmpty())cancel(a,id,"Обновление отменено.");else{AppUpdates dailyWorker=active;if(dailyWorker!=null&&!dailyWorker.manual()){dailyWorker.abort();p.edit().putString("status","Фоновое обновление отменено.").apply();}}});
   class UpdateScreen implements Runnable {
    String observed="";int missing=0;long queryAt,lastQueryAt;WorkInfo info;com.google.common.util.concurrent.ListenableFuture<WorkInfo> query;

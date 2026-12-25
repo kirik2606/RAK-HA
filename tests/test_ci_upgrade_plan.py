@@ -46,6 +46,15 @@ class UpgradePlanChecks(unittest.TestCase):
         wake = select_baselines(registry, "5.4.25", [release("5.4.24")])
         self.assertEqual(wake[0]["revision"], "ae0201c48514947adf6be3ea980dca7c2dbfd52f")
 
+    def test_calendar_candidate_and_signed_predecessor(self):
+        last = "5.4.26"
+        rows = {last:entry(166,"stable")}
+        for code, new in enumerate(("26.12.25.1","26.12.25.2","26.12.25.10","27.01.01.1"),167):
+            rows[new] = entry(code,"stable",last)
+            selected = select_baselines({"releases":rows},new,[release(v) for v in rows])
+            self.assertEqual([x["version"] for x in selected],[last])
+            last = new
+
     def test_only_latest_stable_and_rc(self):
         self.assertEqual(self.versions("5.4.2-rc.20"), ["5.4.1", "5.4.2-rc.19"])
         self.assertEqual(self.versions("5.4.2-rc.19"), ["5.4.1", "5.4.2-rc.14"])
