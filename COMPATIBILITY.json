@@ -3458,6 +3458,185 @@
       "previous_apk_revision": "69e8ad8cafde4d118fd00b594d2116db97293996",
       "previous_apk_sha256": "515f073d074244398f9fb4f81617cc782ab856e3f4af54f7ebc44a87820eec9e",
       "paired_store_previous": "5.4.22"
+    },
+    "26.12.25.3": {
+      "integration": [
+        {
+          "version": "2.0.7",
+          "revision": "bbeee693090ecaadf8ed94c8e935512bb23e8ab3"
+        },
+        {
+          "version": "2.0.8",
+          "revision": "5f0434f351eb89299a2145618d87f22e16c4783a"
+        },
+        {
+          "version": "2.0.9",
+          "revision": "171993666f8726875fd38fd8e599791e90a40337"
+        },
+        {
+          "version": "2.0.10",
+          "revision": "35c5570d0d4d4f38040db6538c6e0763ef31ad26"
+        },
+        {
+          "version": "2.0.11",
+          "revision": "64649504dd9752e916ddca28f3f403209c1c2acc"
+        },
+        {
+          "version": "2.0.12",
+          "revision": "fa4e0c8305a3b344c302753fe6942665beae9eac"
+        },
+        {
+          "version": "2.0.13",
+          "revision": "eb46bbaa8c35e9adea39109a93acd18bf2084c84"
+        },
+        {
+          "version": "2.0.14",
+          "revision": "979adcd4bd32a0731dcc4b51bf61a19993c11366"
+        },
+        {
+          "version": "2.0.15",
+          "revision": "44e1941ca462fff08e650b1388d8b6001add415b"
+        },
+        {
+          "version": "2.0.16",
+          "revision": "bfd851a1ce24d7f95431eb32658a9b69bc2db67a"
+        },
+        {
+          "version": "2.0.17",
+          "revision": "e812808e99f7a09bdc150a50e03c07ebd45d9f75"
+        },
+        {
+          "version": "26.12.25.1",
+          "revision": "358a2c1c6d0acdab4a100d6fb1988eeaa20037fc"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "rak_car": [
+        {
+          "version": "2.0.5",
+          "revision": "0dd3c27c3d7d8b17e452d773012a6a6d574a44e2",
+          "verification": "Published previous Car paired with its stable gateway."
+        },
+        {
+          "version": "2.0.6",
+          "revision": "9cf1de55d5340f4edeff4912756a5085790248c4",
+          "verification": "Exact native Tecel and ZONT model, verified with isolated source-to-Android phase tests."
+        },
+        {
+          "version": "2.0.7",
+          "revision": "410d41a2618b6f725a0e8c7732fc108dc8cadfb1",
+          "verification": "Pinned paired Car source for the Gateway 2.0.10 end-to-end protocol matrix."
+        },
+        {
+          "version": "2.0.8",
+          "revision": "38ec6f9f24266bcaa590b3df373e56e5bb42d497",
+          "verification": "Exact co-versioned Car source for Gateway 2.0.11 across the Android matrix."
+        },
+        {
+          "version": "2.0.9",
+          "revision": "b2564b6db9db27ebd58b0ca6320597f817478064",
+          "verification": "Exact candidate Car source for Gateway 2.0.12 in the Android matrix."
+        },
+        {
+          "version": "2.0.10",
+          "revision": "bfb95fcab4c15057c2a80ad135caf6342864458e",
+          "verification": "Same exact Car source paired with Gateway 2.0.13 in Android tests and in the real-code synthetic bridge check."
+        },
+        {
+          "version": "2.0.11",
+          "revision": "4fc7568c20d33fc7d01fb0bc41507ef26b9eef41",
+          "verification": "Current Gateway 2.0.13 pair, ZONT GNSS projection and TECEL economy with unchanged timer/command semantics. Synthetic transport only."
+        },
+        {
+          "version": "2.0.12",
+          "revision": "fc5f2ce7585b20dec8da1d5e6b477df5f1c4f503",
+          "verification": "Selected-device Tecel cloud snapshot, independent telemetry and passive push; offline tests only."
+        },
+        {
+          "version": "2.0.13",
+          "revision": "61279942824810b2a7b5119ab13373ddb5d6b300",
+          "verification": "Paired Tecel 5/15 post-command state reads; Gateway 2.0.13 unchanged."
+        },
+        {
+          "version": "2.0.14",
+          "revision": "134a837cae35c762d6879c0a59e394295e2e1a0a",
+          "verification": "Exact paired Car source for field-consistency and Android integration matrix. Synthetic provider inputs, no live commands."
+        },
+        {
+          "version": "2.0.16",
+          "revision": "86950a370d0fdb0ee0d908d83625d435e952b143",
+          "verification": "Previous public Car paired with Gateway 2.0.14 for this release."
+        },
+        {
+          "version": "2.0.17",
+          "revision": "25e0e50329cf34dd58cb1acf3b2eff48b95f2d69",
+          "verification": "New audited Car source paired with Gateway 2.0.15; synthetic test scope only."
+        },
+        {
+          "version": "2.0.18",
+          "revision": "a59414133fc3d9b9a84d0e94355b0eeb0f0f6614",
+          "verification": "Published standalone Car Tecel subscription fix; no additional automatic release matrix lane."
+        },
+        {
+          "version": "2.0.19",
+          "revision": "7a9b8db052e893700286262932bba87b4d0797ff",
+          "verification": "Exact release target for Gateway 2.0.16; synthetic tests only."
+        },
+        {
+          "version": "2.0.20",
+          "revision": "935c026f02adcdb6130a08f4bc0e335cd7bd29a7",
+          "verification": "Exact release target for Gateway 2.0.17; synthetic tests only."
+        },
+        {
+          "version": "26.12.25.1",
+          "revision": "5143efde2331ccbbd66496f5319b40624817b59a"
+        }
+      ],
+      "version_code": 169,
+      "channel": "stable",
+      "previous_apk": "26.12.25.2",
+      "stable_integration": {
+        "version": "26.12.25.1",
+        "revision": "358a2c1c6d0acdab4a100d6fb1988eeaa20037fc"
+      },
+      "release_verification": {
+        "gateway_versions": [
+          "2.0.7",
+          "2.0.17",
+          "26.12.25.1"
+        ],
+        "android_api": [
+          "29",
+          "35",
+          "36",
+          "37.0"
+        ],
+        "max_gateway_versions": 3,
+        "historical_audit": "manual-only",
+        "gateway_car_pairs": {
+          "2.0.7": "2.0.5",
+          "2.0.8": "2.0.6",
+          "2.0.9": "2.0.6",
+          "2.0.10": "2.0.7",
+          "2.0.11": "2.0.8",
+          "2.0.12": "2.0.9",
+          "2.0.13": "2.0.13",
+          "2.0.14": "2.0.16",
+          "2.0.15": "2.0.17",
+          "2.0.16": "2.0.19",
+          "2.0.17": "2.0.20",
+          "26.12.25.1": "26.12.25.1"
+        }
+      },
+      "backward_compatibility": "Android-only hold confirmation correction; same supported Gateway/Car pairs; paired Full/SE; SE store publication manual.",
+      "previous_apk_revision": "4199d8852aaabde1a9d28763790865f783b1fa84",
+      "previous_apk_sha256": "1b40a3e6b5c9ec4e60f2323c07ecd84a81a185c5aa5d8916ed9c617e999e206b",
+      "paired_store_previous": "5.4.22"
     }
   }
 }
