@@ -69,6 +69,7 @@ final class RakApiSession implements AutoCloseable {
         }
     }
 
+    boolean openForRead(){return !closed;}
     boolean external() { return transport.external; }
     void telemetryDiagnostic(JSONObject summary){transport.trace.telemetry(summary);}
     void finish() { try { call("session.close",null); } catch (Exception ignored) {} finally { close(); } }

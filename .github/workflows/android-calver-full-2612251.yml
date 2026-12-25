@@ -1,0 +1,107 @@
+# DRAFT: replace release/calver-26.12.25.1-v2 with the owner-approved candidate branch.
+name: RAK HA v26.12.25.1 – common Full unsigned verification
+on:
+  push:
+    branches: ['release/calver-26.12.25.1-v2']
+permissions:
+  contents: read
+concurrency:
+  group: rak-calendar-full-v2612251-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  full:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/release/calver-26.12.25.1-v2' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with: {gradle-version: '9.3.1', cache-disabled: true}
+      - name: Verify exact reviewed candidate and registered release identities
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse v5.4.26^{commit})" = fd257512e719b7e172909b4a55cc26b5b2182825
+          git merge-base --is-ancestor fd257512e719b7e172909b4a55cc26b5b2182825 HEAD
+          # Closure over the reviewed candidate commit/tree is established in exact stage promotion.
+          # The workflow cannot pin a hash containing itself; verify the checkout and workflow agree.
+          python3 -B tests/store/release_pair.py source | jq -e --arg sha "$GITHUB_SHA" --arg tree "$(git rev-parse HEAD^{tree})" '.source==$sha and .tree==$tree and .version=="26.12.25.1" and .version_code==167'
+          python3 -B tests/ci_release_scope.py --registry COMPATIBILITY.json --version 26.12.25.1 | jq -e 'length>0 and length<=12' >/dev/null
+          python3 -B - <<'PYTHON'
+          import json, sys
+          sys.path.insert(0,"tests")
+          from ci_release_scope import validate_calendar_candidate
+          validate_calendar_candidate(json.load(open("COMPATIBILITY.json"))["releases"],"26.12.25.1",167)
+          PYTHON
+      - name: Repository and common offline regressions (history and lifecycle)
+        run: |
+          set -euo pipefail
+          bash tests/test_gradle_ci.sh
+          python3 -B tests/check_repository.py
+          python3 -B tests/test_ci_scope.py
+          python3 -B tests/test_ci_upgrade_plan.py
+          python3 -B tests/test_ux_audit_contract.py
+          python3 -B tests/test_ci_release_scope.py
+          python3 -B tests/agent_qa/verify_updater.py
+          mkdir -p "$RUNNER_TEMP/rak-tests"
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
+          # Existing targeted checks, not another emulator/install or test matrix.
+          javac -cp "$RUNNER_TEMP/rak-tests" -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{AutostartState,AutostartLayout,HaVehicleRefresh}.java tests/{AutostartChecks,TecelDirectTimerChecks,HaVehicleRefreshChecks}.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.AutostartChecks
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.TecelDirectTimerChecks
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.HaVehicleRefreshChecks
+      - name: Ordinary data and request regression against shared source (synthetic only)
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/json-20250517.jar"
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o "$jar"
+          printf '%s  %s\n' 3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796 "$jar" | sha256sum -c
+          python3 -B tests/agent_qa/verify_display.py "$jar"
+          python3 -B tests/agent_qa/verify_requests.py "$jar"
+          python3 -B tests/agent_qa/verify_ha_start.py "$jar"
+      - name: Build and lint unsigned Full, compile signed-upgrade probe
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
+          bash tests/gradle_ci.sh :app:lintRelease :app:assembleRelease
+          bash tests/gradle_ci.sh -PrakUpgradeTest=true :app:assembleReleaseAndroidTest
+      - name: Package exact unsigned release and inventory
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import json, pathlib, zipfile, os
+          root=pathlib.Path(".")
+          report=root/"app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md"
+          bom=json.loads((root/"app/build/reports/rak/sbom.json").read_text())
+          assert bom["bomFormat"]=="CycloneDX" and bom["components"]
+          assert bom["metadata"]["component"]["version"]=="26.12.25.1"
+          assert "REVIEW REQUIRED" not in report.read_text()
+          with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
+              assert "assets/rak_provider_config.json" not in apk.namelist()
+              assert apk.read("assets/DEPENDENCY_NOTICES.md")==report.read_bytes()
+              assert ('revision: "'+os.environ["GITHUB_SHA"]+'"').encode() in apk.read("META-INF/version-control-info.textproto")
+              for name in ("DISCLAIMER.md","PRIVACY.md","SECURITY.md"):
+                  assert apk.read("assets/"+name)==(root/name).read_bytes()
+          PYTHON
+          out="$RUNNER_TEMP/rak-build/release"
+          mkdir -p "$out"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$out/candidate.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$out/candidate.apk" | grep -F "package: name='ru.rak.ha' versionCode='167' versionName='26.12.25.1'"
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md "$out/RAK-HA-v26.12.25.1-licenses.md"
+          cp app/build/reports/rak/sbom.json "$out/RAK-HA-v26.12.25.1-sbom.json"
+          printf '%s\n' "$GITHUB_SHA" > "$out/source-sha"
+          (cd "$out"; sha256sum candidate.apk RAK-HA-v26.12.25.1-licenses.md RAK-HA-v26.12.25.1-sbom.json source-sha > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rak-release-unsigned-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-build/release/
+          if-no-files-found: error
+          retention-days: 7

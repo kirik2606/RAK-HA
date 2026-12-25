@@ -17,7 +17,8 @@ import zipfile
 
 HEX40 = re.compile(r"[a-f0-9]{40}")
 HEX64 = re.compile(r"[a-f0-9]{64}")
-VERSION = re.compile(r"\d+\.\d+\.\d+")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from release_versions import STABLE, stable
 ARTIFACTS = ("full", "se_apk", "se_aab")
 
 
@@ -29,7 +30,7 @@ def require(ok, message):
 def version_from_gradle(text):
     codes = re.findall(r"\bversionCode\s+(\d+)\b", text)
     versions = re.findall(r"\bversionName\s+['\"]([^'\"]+)['\"]", text)
-    require(len(codes) == len(versions) == 1 and VERSION.fullmatch(versions[0]),
+    require(len(codes) == len(versions) == 1 and stable(versions[0]),
             "Exactly one shared stable versionName/versionCode is required")
     require(int(codes[0]) > 0, "Invalid shared versionCode")
     return versions[0], int(codes[0])
@@ -90,8 +91,8 @@ def signed_receipt(info, hashes, signer, provenance, migration):
             "SE stage provenance differs from exact candidate or approved signer")
     require(re.fullmatch(r"\d+/1", p.get("ci", "")) and HEX64.fullmatch(p.get("evidence", "")), "Missing exact SE CI proof")
     m = fields(migration)
-    label = re.match(r"^PASS: exact signed Full (\d+\.\d+\.\d+) and SE (\d+\.\d+\.\d+)-to-(\d+\.\d+\.\d+) migrate(?:;|$)", migration)
-    require(label and label[1] == label[3] == info["version"] and tuple(map(int, label[2].split("."))) < tuple(map(int, info["version"].split("."))),
+    label = re.match(rf"^PASS: exact signed Full ({STABLE}) and SE ({STABLE})-to-({STABLE}) migrate(?:;|$)", migration)
+    require(label and all(stable(v) for v in label.groups()) and label[1] == label[3] == info["version"] and tuple(map(int, label[2].split("."))) < tuple(map(int, info["version"].split("."))),
             "Missing real signed previous-to-current SE migration/coexistence proof")
     require(m.get("full_apk_sha256") == hashes["full"] and m.get("tested_new_se_apk_sha256") == hashes["se_apk"] and m.get("signer_sha256") == signer,
             "SE migration did not install the exact signed APK pair")

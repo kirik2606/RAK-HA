@@ -65,29 +65,49 @@ class ReleaseScopeChecks(unittest.TestCase):
                 if "2.0.14" in values:
                     modern.append(values)
         self.assertEqual(len(modern), 6)  # admission, extra, cache offers, GPS, refresh, phase
+        # These are explicit allowlists for synthetic test routes, not a way
+        # of silently treating arbitrary future server versions as compatible.
+        exact_versions={latest,"26.12.25.1"}
         for values in modern:
-            self.assertIn(latest, values)
+            self.assertTrue(exact_versions <= values)
+        # Widget-wake integration is a separate single-version branch and
+        # must not silently disappear in the calendar-version lane.
+        wake=[n for n in ast.walk(driver) if isinstance(n,ast.If) and
+              any(isinstance(c,ast.Constant) and c.value=="bind_widget_wake_fixture" for c in ast.walk(n))]
+        self.assertTrue(any(exact_versions <= {c.value for c in ast.walk(n.test)
+                            if isinstance(c,ast.Constant) and isinstance(c.value,str)} for n in wake))
         native = ROOT / "app/src/androidTest/java/ru/rak/ha"
         for filename, variable in (("RakSensorChecks.java", "expectedServer"), ("RakCarReadProbe.java", "server")):
             source = (native / filename).read_text()
-            self.assertIn(f'"{latest}".equals({variable})', source)
+            for v in exact_versions:
+                self.assertIn(f'"{v}".equals({variable})', source)
 
     def test_store_upgrade_probe_matches_exact_candidate_and_predecessor(self):
-        releases = json.loads((ROOT / "COMPATIBILITY.json").read_text())["releases"]
-        version = "5.4.25"
-        current = releases[version]
-        previous_version = current["previous_apk"]
-        previous = releases[previous_version]
+        # Both invocations must pass the version AND code. The instrumented
+        # comparison checks the installed package, not the command-line alone.
         source = (ROOT / "app/src/androidTestNoSms/java/ru/rak/ha/StoreIsolationProbe.java").read_text()
-        self.assertIn(f'"{previous_version}".equals(p.versionName)&&p.getLongVersionCode()=={previous["version_code"]}', source[source.index('if(seedUpgrade)'):source.index('report.putString("result","PASS: predecessor')])
-        seed = source[source.index("if(seedUpgrade)"):source.index('report.putString("result","PASS: predecessor')]
-        self.assertIn('"5.4.22".equals(predecessor)&&"5.4.22".equals(p.versionName)&&p.getLongVersionCode()==162', seed)
-        self.assertIn(f'"{previous_version}".equals(predecessor)', seed)
-        self.assertIn('args.getString("predecessor","5.4.23")', source)
-        self.assertIn(f'"{version}".equals(p.versionName)&&p.getLongVersionCode()=={current["version_code"]}', source)
-        workflow = (ROOT / ".github/workflows/store-tecel-idle-wake-verify-v5425.yml").read_text()
-        self.assertIn(f"versionCode {previous['version_code']}' app/build.gradle", workflow)
-        self.assertIn(f"code-{previous['version_code']} predecessor", workflow)
+        smoke = (ROOT / "tests/store/device_smoke.sh").read_text()
+        self.assertIn('expectedVersion.equals(p.versionName)', source)
+        self.assertIn('String.valueOf(p.getLongVersionCode()).equals(expectedCode)', source)
+        self.assertIn('expectedVersion != null', source)
+        self.assertIn('args.getString("expectedVersion")', source)
+        self.assertIn('args.getString("expectedCode")', source)
+        self.assertIn('tests/store/smoke_metadata.py', smoke)
+        self.assertIn('-e upgrade seed -e expectedVersion "$previous" -e expectedCode "$previous_code"', smoke)
+        self.assertIn('-e expectedVersion "$candidate" -e expectedCode "$candidate_code"', smoke)
+        self.assertIn('sha256sum -c', smoke)
+
+    def test_calendar_pair_numeric_selection_and_legacy_history(self):
+        altered=copy.deepcopy(CURRENT)
+        for new in ("26.12.25.2", "26.12.25.10"):
+            for key in ("integration","rak_car"):
+                altered[key].append(dict(version=new,revision="a"*40))
+            altered["release_verification"]["gateway_car_pairs"][new]=new
+        altered["stable_integration"]=altered["integration"][-1]
+        altered["release_verification"]["gateway_versions"]=["2.0.7","26.12.25.2","26.12.25.10"]
+        matrix=gateway_matrix(altered)
+        self.assertEqual(len(matrix),12)
+        self.assertEqual([row["server"] for row in matrix[::4]],["26.12.25.10","26.12.25.2","2.0.7"])
 
     def test_fourth_gateway_or_removed_boundary_fails(self):
         for selection in (["2.0.7", "2.0.12", "2.0.13", "2.0.14"], ["2.0.13", "2.0.14"],

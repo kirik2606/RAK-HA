@@ -14,7 +14,14 @@ final class ArchivedSensorSettings {
  String label(String key){String name=labels.get(key);if(name!=null)return name;for(String[] m:CloudScreen.METRICS)if(key.equals(m[0]))return m[1];return key;}
  void load(){
   String snapshot=DashboardSnapshot.keyForProfile(a.prefs,id);
-  try{JSONArray rows=new JSONObject(a.getSharedPreferences("dashboard_snapshot",0).getString(snapshot,"{}")).getJSONArray("rows");
+  try{JSONArray definitions=new JSONArray(a.prefs.getString(CustomSensors.PREF+scope,"[]"));
+   if(definitions.length()<=CustomSensors.LIMIT)for(int i=0;i<definitions.length();i++){try{CustomSensors.Definition d=CustomSensors.Definition.read(definitions.getJSONObject(i));labels.put(d.id,d.name);entities.put(d.id,d.name);}catch(Exception ignored){}}
+  }catch(JSONException ignored){}
+  if(snapshot.isEmpty())return;
+  try{JSONObject root=new JSONObject(a.getSharedPreferences("dashboard_snapshot",0).getString(snapshot,"{}"));
+   JSONObject catalog=root.optJSONObject("extra_labels");
+   if(catalog!=null)for(Iterator<String> it=catalog.keys();it.hasNext();){String key=it.next();Object name=catalog.opt(key);if(RakSensorCatalog.extra(key)&&name instanceof String&&!((String)name).isEmpty()){labels.put(key,(String)name);entities.put(key,(String)name);}}
+   JSONArray rows=root.getJSONArray("rows");
    for(int i=0;i<rows.length();i++){JSONObject e=rows.getJSONObject(i).getJSONObject("entity");String key=e.optString("entity_id","");if(key.isEmpty()||!key.startsWith("sensor.")&&!key.startsWith("binary_sensor.")&&!key.startsWith("device_tracker."))continue;
     String title=e.optString("name",e.optString("original_name",""));if(title.isEmpty())title=e.optString("original_name","");if(title.isEmpty())title=key;
     if("ha".equals(route.source)&&!RakSensorCatalog.extra(key)){String field=RakApiVehicle.field(key);for(String[] m:CloudScreen.METRICS)if(m[0].equals(field))title=m[1];}

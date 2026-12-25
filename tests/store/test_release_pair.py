@@ -2,6 +2,7 @@ import pathlib
 import tempfile
 import unittest
 import zipfile
+from smoke_metadata import metadata
 from release_pair import pair_sources, signed_receipt, version_from_gradle
 
 SOURCE = "1" * 40
@@ -38,6 +39,33 @@ class ReleasePairChecks(unittest.TestCase):
         self.assertEqual(version_from_gradle("defaultConfig { versionCode 162; versionName '5.4.22' }"), ('5.4.22', 162))
         for bad in ("versionCode 162", "versionCode 162; versionName '5.4.22'; versionCode 163", "versionCode 162; versionName 'latest'"):
             with self.assertRaises(ValueError): version_from_gradle(bad)
+
+    def test_stable_calendar_receipt_and_invalid_aliases(self):
+        for old, new in (("5.4.22","26.12.25.1"), ("26.12.25.2","26.12.25.10"),
+                         ("26.12.31.10","27.01.01.1"), ("99.12.31.1","100.01.01.1")):
+            self.assertEqual(version_from_gradle(f"versionCode 167; versionName '{new}'"), (new,167))
+            signed_receipt(dict(INFO,version=new),self.hashes,SIGNER,self.provenance,
+                           self.migration.replace("5.4.22",new).replace("5.4.21",old))
+        for bad in ("26.12.25.0","26.12.25.01","26.2.25.1","26.02.29.1","26.12.25.1-rc.2"):
+            with self.assertRaises(ValueError):
+                version_from_gradle(f"versionCode 167; versionName '{bad}'")
+            with self.assertRaises(ValueError):
+                signed_receipt(dict(INFO,version="27.01.01.1"),self.hashes,SIGNER,self.provenance,
+                               self.migration.replace("5.4.22","27.01.01.1").replace("5.4.21",bad))
+
+    def test_smoke_checks_independently_pinned_predecessor(self):
+        candidate = "versionCode 167; versionName '26.12.25.1'"
+        old = "versionCode 166; versionName '5.4.26'"
+        key = "26.12.25.1"
+        registry = {"releases": {key:dict(channel="stable",version_code=167,previous_apk="5.4.26",
+                                 previous_apk_revision=SOURCE, previous_apk_sha256="b"*64),
+                                 "5.4.26":dict(version_code=166)}}
+        self.assertEqual(metadata(candidate,old,SOURCE,"b"*64,registry)[:4],(key,167,"5.4.26",166))
+        for a,b,rev,digest in ((candidate,old.replace("166","165"),SOURCE,"b"*64),
+                                (candidate,old,TREE,"b"*64),(candidate,old,SOURCE,"a"*64),
+                                (candidate.replace("167","166"),old,SOURCE,"b"*64)):
+            with self.assertRaises(ValueError):
+                metadata(a,b,rev,digest,registry)
 
     def test_all_artifacts_required(self):
         with self.assertRaises(ValueError): pair_sources(INFO, dict(full=self.paths['full'], se_apk=self.paths['se_apk']))

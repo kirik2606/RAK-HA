@@ -66,6 +66,13 @@ final class RakApiVehicle {
         if (values != null) for (int i=0;i<values.length();i++) if (permission.equals(values.opt(i))) return true;
         return false;
     }
+    // Gateway vehicle.history reads DISPLAY_FIELDS + LOCATION, not the live autostart projection.
+    static final Set<String> HISTORY_FIELDS=java.util.Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "speed","rpm","battery_voltage","fuel_level","fuel_percent","temperature","outside_temperature","engine_temperature","odometer","gsm_level",
+            "ignition","engine_running","connection","guard","alarm","driver_door","front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake",
+            "serial_no","last_update","last_device_exchange_time","sim_vendor","sim_balance","driver_seat_heating","front_pass_seat_heating","rear_left_seat_heating","rear_right_seat_heating",
+            "front_window_heating","rear_window_heating","mirror_heating","wheel_heating")));
+    static boolean historyId(String id){try{String key=field(id);return HISTORY_FIELDS.contains(key)||Arrays.asList(LOCATION).contains(key);}catch(IllegalArgumentException unknown){return false;}}
     static boolean available(JSONObject caps, String key) { return Boolean.TRUE.equals(caps.opt(key)); }
     static JSONObject fields(JSONObject response) throws Exception { return response.getJSONObject("fields"); }
     static String value(String key, JSONObject field) {
@@ -294,6 +301,28 @@ final class RakApiVehicle {
         else readiness=AutostartState.readiness(reportedReadiness,fields.has(read));
         return new AutostartState(ignition,running,active,neutral,phase,readiness,online,typed||fields.has(remote),seconds,minutes);
     }
+    static AutostartState engineReadout(AutostartState baseline,JSONObject fields){
+        JSONObject engine=fields.optJSONObject("engine_running"),rpm=fields.optJSONObject("rpm");
+        if(engine==null||!Boolean.TRUE.equals(engine.opt("measurement_conflict"))||!"unknown".equals(value("engine_running",engine)))return baseline;
+        // Gateway's conflict origin is a source packet clock, not a local receipt or physical field clock.
+        // Compare Instants without truncating sub-millisecond wire timestamps.
+        try{
+            java.time.Instant origin=java.time.Instant.parse(engine.optString("measurement_conflict_at",""));
+            if(java.time.Instant.parse(sourcePacket(rpm)).isAfter(origin))return baseline;
+        }catch(java.time.DateTimeException unknownOrder){/* Conflict is explicit; ordering is not. */}
+        return new AutostartState(baseline.ignition,null,baseline.active,baseline.neutral,baseline.phase,baseline.readiness,baseline.connected,baseline.sessionReported,baseline.seconds,baseline.minutes);
+    }
+    /** The native adapter attests only this deadline; it never confirms physical running or the current phase. */
+    static long zontDisplayDeadline(JSONObject fields,long now){
+        JSONObject row=fields.optJSONObject("remote_start_until");
+        if(row==null||!Boolean.TRUE.equals(row.opt("zont_active_deadline"))||!"on".equals(value("connection",fields.optJSONObject("connection"))))return 0;
+        JSONObject phase=fields.optJSONObject(REMOTE_PHASE),session=fields.optJSONObject("remote_start_session");
+        boolean quiet=clearedPhaseRow(phase)&&clearedPhaseRow(session);
+        if(!quiet&&pairedRemotePhase(fields,now)!=AutostartState.Phase.ON)return 0;
+        long source=VehicleSafety.observedMillis(evidenceTime(row)),received=VehicleSafety.observedMillis(observed(row));
+        long until=VehicleSafety.observedMillis(value("remote_start_until",row));
+        return source>0&&source<=received&&received<=now&&until>source&&until-source<=86_400_000L?until:0;
+    }
     static boolean hasTecelStartUiPermission(JSONObject caps){
         return available(caps,"tecel_session_independent")&&available(caps,"vehicle_data_available")
             &&permitted(caps,"vehicle.read")&&caps.has("manual_command_actions")&&explicitManualAction(caps,"start");
@@ -436,6 +465,19 @@ final class RakApiVehicle {
         Object unit = field == null ? null : field.opt("unit");
         return unit instanceof String ? (String)unit : "";
     }
+    static long serviceObservation(JSONObject row,boolean nativeSource,long now){
+        if(row==null||Boolean.TRUE.equals(row.opt("last_known"))||!("unverified".equals(row.opt("quality"))||"valid".equals(row.opt("quality"))))return 0;
+        long source=VehicleSafety.observedMillis(row.optString("vehicle_measured_at",""));
+        long received=VehicleSafety.observedMillis(row.optString("last_updated",""));
+        // Native Tecel may provide only the individual odometer's provider packet time.
+        // Use it as the observation of that reading, not a physical measurement clock.
+        // An explicitly old/malformed measurement can never be promoted by a newer packet.
+        if(nativeSource&&row.isNull("vehicle_measured_at"))source=VehicleSafety.observedMillis(sourcePacket(row));
+        // Legacy Prizrak does not supply a vehicle measurement time. Its ordinary HA state.last_updated
+        // is the observation of this entity, not the current dashboard/network read time.
+        if(!nativeSource&&row.isNull("vehicle_measured_at")&&!row.has("source_packet_at"))source=received;
+        return source>0&&source<=received&&received<=now&&HaVehicleLink.currentStamp(source,now)?source:0;
+    }
     static String observed(JSONObject field) {
         return timestamp(field,"ha_observed_at");
     }
@@ -471,6 +513,7 @@ final class RakApiVehicle {
         String proof=proofMeasured(field);
         return new JSONObject().put("entity_id", id(key)).put("state", value(key,field)).put("display_state",lastKnownValue(key,field))
                 .put("last_updated", observed(field)).put("last_changed", observed(field))
+                .put("last_known",field!=null&&Boolean.TRUE.equals(field.opt("last_known"))?Boolean.TRUE:null)
                 .put("attributes",new JSONObject().put("unit_of_measurement",unit(field)))
                 .put("quality", field == null ? "unknown" : field.optString("quality","unknown"))
                 .put("source_packet_at", field==null||!field.has("source_packet_at")?null:field.opt("source_packet_at"))

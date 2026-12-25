@@ -633,7 +633,7 @@ final class RakPresentationProbe {
                     AtomicReference<Exception> error=new AtomicReference<>();
                     CountDownLatch finished=new CountDownLatch(1);
                     long end=System.currentTimeMillis();
-                    r.read(end-300000,end,true,(data,failure)->{result.set(data);error.set(failure);finished.countDown();});
+                    r.read(end-300000,end,Collections.emptyMap(),(data,failure)->{result.set(data);error.set(failure);finished.countDown();});
                     require(finished.await(25,TimeUnit.SECONDS),"history completion");
                     require(error.get()==null&&result.get()!=null&&result.get().points.containsKey(RakApiVehicle.id("speed")),"logical history reader");
                 }

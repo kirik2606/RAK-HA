@@ -6,6 +6,7 @@ import java.util.*;
 final class PandoraStreamState {
  private JSONObject device;
  private final JSONObject values=new JSONObject(),ages=new JSONObject(),times=new JSONObject();
+ private long remoteStoppedAt;
  private long fixAt;private Double fixX,fixY;private boolean fixInvalid;
  private final Set<String> streamFields=new HashSet<>();
  private final JSONObject futureOnReceipt=new JSONObject();
@@ -50,7 +51,7 @@ final class PandoraStreamState {
   if(stamp>now+30000)return;
   Set<String> accepted=new HashSet<>();
   for(String key:FIELDS)if(patch.has(key)){
-   if("engine_remains".equals(key)&&stamp==0)continue;
+   if("engine_remains".equals(key)&&(stamp==0||stamp<=remoteStoppedAt))continue;
    long prior=ages.optLong(key,0);
    Object incoming=patch.opt(key),previous=values.opt(key);
    if(!validField(key,incoming)&&(!TecelModel.unavailable(incoming)||stamp<=0))continue;
@@ -60,6 +61,15 @@ final class PandoraStreamState {
     if(stamp>now)futureOnReceipt.put(key,true);else if(stamp>prior)futureOnReceipt.remove(key);
     values.put(key,incoming);ages.put(key,stamp);accepted.add(key);
     if(ws)streamFields.add(key);else streamFields.remove(key);
+   }
+  }
+  if(accepted.contains("bit_state_1")){
+   Long mask=DirectCloudModel.bits(values.opt("bit_state_1"));
+   if(mask!=null&&!DirectCloudModel.bit(mask,4)&&stamp>0){
+    remoteStoppedAt=Math.max(remoteStoppedAt,stamp);
+    if(ages.optLong("engine_remains",0)<=remoteStoppedAt){
+     values.remove("engine_remains");streamFields.remove("engine_remains");futureOnReceipt.remove("engine_remains");
+    }
    }
   }
   // Keep the last complete fix until both axes of a new fix are observed.

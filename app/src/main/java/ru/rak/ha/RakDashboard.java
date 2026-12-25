@@ -61,15 +61,17 @@ final class RakDashboard implements AutoCloseable {
     static Map<String,HaVehicleRefresh.Sample> observations(JSONObject state,long now,boolean currentOnly){
         Map<String,HaVehicleRefresh.Sample> readings=new HashMap<>();
         for(String key:RakApiVehicle.STATE){
-            // Metadata alone is not vehicle telemetry and cannot finish a refresh.
-            if("connection".equals(key)||"serial_no".equals(key)||"last_update".equals(key)||"last_device_exchange_time".equals(key))continue;
-            JSONObject field=state.optJSONObject(key);if(field==null)continue;
+            if("connection".equals(key)||"serial_no".equals(key)||"last_update".equals(key))continue;
+            JSONObject field=state.optJSONObject(key);
+            if(field==null||Boolean.TRUE.equals(field.opt("last_known"))||"unknown".equals(RakApiVehicle.value(key,field))||!RakApiVehicle.directEvidence(field))continue;
             long received=VehicleSafety.observedMillis(RakApiVehicle.observed(field));
-            long measured=VehicleSafety.observedMillis(RakApiVehicle.measured(field));
-            if(received<=0||currentOnly&&("unknown".equals(RakApiVehicle.value(key,field))||
-                !AutostartState.recent(received,now,AutostartState.SAMPLE_MS)||
-                (measured>0&&!AutostartState.recent(measured,now,AutostartState.SAMPLE_MS))))continue;
-            readings.put(key,new HaVehicleRefresh.Sample(received,measured));
+            if(received<=0||received>now)continue;
+            boolean marker="last_device_exchange_time".equals(key);
+            long packet=VehicleSafety.observedMillis(marker?RakApiVehicle.value(key,field):RakApiVehicle.sourcePacket(field));
+            long measured=marker?0:VehicleSafety.observedMillis(RakApiVehicle.measured(field));
+            // The HA receipt bounds credible source clocks but is never evidence by itself.
+            readings.put(key,new HaVehicleRefresh.Sample(packet>0&&packet<=received?packet:0,
+                    measured>0&&measured<=received?measured:0));
         }
         return readings;
     }
@@ -97,7 +99,7 @@ final class RakDashboard implements AutoCloseable {
         if(providerWait!=null){
             if(manual>0){providerWait.joinManual(manual);if(supported)admitProvider(manual,providerStatus);}
             boolean expired=providerWait.expired(mono);
-            boolean observed=supported&&providerWait.observe(observations(state,wall,true));
+            boolean observed=!expired&&supported&&providerWait.observe(observations(state,wall,true));
             if(observed||expired||!supported||providerWait.pollLimitReached()){
                 HaVehicleRefresh.Outcome outcome=!canRead?HaVehicleRefresh.Outcome.NO_READ:
                         !supported?HaVehicleRefresh.Outcome.UNAVAILABLE:
