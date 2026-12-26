@@ -1,0 +1,73 @@
+# Only the separately reviewed direct child contains these promotion files.
+name: Promote exact signed Android pair 26.12.26.1 stable (Full only; SE manual store delivery)
+on:
+  push:
+    branches: ['promotion/26.12.26.1-exact-signed-pair']
+permissions:
+  contents: read
+  actions: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+concurrency:
+  group: rak-26.12.26.1-exact-pair-promotion
+  cancel-in-progress: false
+
+jobs:
+  verify-pair:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/promotion/26.12.26.1-exact-signed-pair' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: product
+          ref: 'bbfa7aa8c62b57e3fd547e185e06750e8575cca1'
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare exact artifact policy verifier dependencies
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          curl --retry 3 --fail --location --silent --show-error https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$RUNNER_TEMP/bundletool.jar"
+          printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$RUNNER_TEMP/bundletool.jar" | sha256sum --check
+      - name: Verify the exact signed pair and public companions without publication rights
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/release-staging/promote_exact_v2612261.py
+  publish-full:
+    needs: verify-pair
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/promotion/26.12.26.1-exact-signed-pair' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: product
+          ref: 'bbfa7aa8c62b57e3fd547e185e06750e8575cca1'
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare exact artifact policy verifier dependencies
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          curl --retry 3 --fail --location --silent --show-error https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$RUNNER_TEMP/bundletool.jar"
+          printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$RUNNER_TEMP/bundletool.jar" | sha256sum --check
+      - name: Reverify both signed editions, private draft byte readback and sole stable promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/release-staging/promote_exact_v2612261.py --publish
