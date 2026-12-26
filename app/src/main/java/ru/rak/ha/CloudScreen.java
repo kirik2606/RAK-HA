@@ -88,7 +88,7 @@ final class CloudScreen {
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;final ReadRecovery.Manual manualRead=new ReadRecovery.Manual();boolean rakOptionalRecovering,rakProviderManual;int refreshRequest=-1;java.util.function.BiConsumer<Boolean,String> settingsReadResult;
  static final class PendingAction {
-  final String key,device,entity,baseline;final int session;volatile long deadline;boolean haCommand;java.util.function.BooleanSupplier sameHaBinding;final long started=SystemClock.elapsedRealtime();volatile long sentWall,externalBefore;int request=-1;boolean accepted,manualGuard,rakManualSession,rakRetainedStart,directManualSession;long humanStartAttempt;String rakBaseline="",rakStatus="";
+  final String key,device,entity,baseline;final int session;volatile long deadline;boolean haCommand;java.util.function.BooleanSupplier sameHaBinding;final long started=SystemClock.elapsedRealtime();volatile long sentWall,externalBefore,pandoraDispatch;boolean pandoraNeutralReported;int request=-1;boolean accepted,manualGuard,rakManualSession,rakRetainedStart,directManualSession;long humanStartAttempt;String rakBaseline="",rakStatus="";
   PendingAction(String k,String d,String e,String b,int s){key=k;device=d;entity=e;baseline=b;session=s;deadline=SystemClock.elapsedRealtime()+ACTION_WAIT_MS;}
  }
  PendingAction pendingAction;
@@ -138,7 +138,7 @@ final class CloudScreen {
  }
  final Runnable actionTimeout=this::onActionTimeout;
  void onActionTimeout(){expireAction(SystemClock.elapsedRealtime());}
- void expireAction(long now){if(pendingAction==null)return;long remaining=pendingAction.deadline-now;if(remaining>0){ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,remaining);return;}if(rakCommand!=null)rakCommand.close();clearAction();if(active&&a.resumed&&!a.gate.locked)a.banner("Выполнение не подтверждено","Проверьте автомобиль перед повторной командой.",false);}
+ void expireAction(long now){if(pendingAction==null)return;long remaining=pendingAction.deadline-now;if(remaining>0){ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,remaining);return;}if(rakCommand!=null)rakCommand.close();String detail=pendingAction.pandoraNeutralReported&&external!=null&&external.current()&&pendingAction.session==gen&&selected.equals(pendingAction.device)?PandoraNeutralNotice.WAIT_DETAIL:"Проверьте автомобиль перед повторной командой.";clearAction();if(active&&a.resumed&&!a.gate.locked)a.banner("Выполнение не подтверждено",detail,false);}
  boolean starlineDirect(){return !a.demo()&&"starline".equals(OnlineSettings.source(p));}
  String engineEvidence(){if(!a.demo()&&!OnlineSettings.direct(p))return haEngineField();if(independentTecel())return tecelEngineField(false);return OnlineSettings.external(p)&&states.containsKey(tecelId("binary_sensor",selected,"remote_start"))?"remote_start":OnlineSettings.external(p)&&fieldFresh("engine_running")?"engine_running":"rpm";}
  String haEngineField(){

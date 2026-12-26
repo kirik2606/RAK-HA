@@ -67,11 +67,13 @@ final class DirectCloudApi implements AutoCloseable {
   if(body!=null)request.post(body);else request.get();
   return request(request.build());
  }
- Reply request(Request request)throws Exception{
+ Reply request(Request request)throws Exception{return request(request,null);}
+ Reply request(Request request,Runnable beforeDispatch)throws Exception{
   if(closed)throw new Failure("Подключение закрыто",false,false);
   if(cooldown(provider)>0)throw new Failure("Ограничение частоты запросов",false,true);
   Call call=transport.newCall(request);active=call;
   if(closed){call.cancel();throw new Failure("Подключение закрыто",false,false);}
+  if(beforeDispatch!=null)beforeDispatch.run();
   try(Response response=call.execute()){
    int code=response.code();
    if(code==429){limit(retryAfter(response.header("Retry-After")));throw new Failure("Сервис ограничил запросы",false,true);}
@@ -423,7 +425,8 @@ final class DirectCloudApi implements AutoCloseable {
   return current;
  }
  /** The selected device must have been observed in this session. Acknowledgement isn't execution. */
- boolean send(String id,String action)throws Exception{
+ boolean send(String id,String action)throws Exception{return send(id,action,null);}
+ boolean send(String id,String action,java.util.function.LongConsumer pandoraStartDispatch)throws Exception{
   DirectCloudModel.Vehicle v=vehicles.get(id);
   boolean explicitStart="autolaunch_on".equals(action);
   if(v==null||!v.commands.contains(action)||!explicitStart&&!"Connected".equals(v.state.opt("connection_state")))throw new Failure("Команда недоступна",false,false);
@@ -443,7 +446,12 @@ final class DirectCloudApi implements AutoCloseable {
    return starAsync(id,starAsyncPayload(DirectCloudModel.starlineCommand(v,action)));
   }
   if(DirectCloudModel.ZONT.equals(provider)){zont("set_io_port","autolaunch_extend".equals(action)?DirectCloudModel.zontExtension(v,System.currentTimeMillis()):action.startsWith("heater_")?DirectCloudModel.zontHeaterCommand(v,action):action.startsWith("siren_")||"autolaunch_combined".equals(action)?DirectCloudModel.zontExtraCommand(v,action):DirectCloudModel.zontCommand(id,action));return false; }
-  JSONObject reply=request(url(PANDORA_API,"api/devices/command"),form("id",id,"command",String.valueOf(DirectCloudModel.pandoraCommand(action)),"access_token",secret(credentials,"token")),Collections.emptyMap()).object();
+  HttpUrl route=url(PANDORA_API,"api/devices/command");
+  RequestBody body=form("id",id,"command",String.valueOf(DirectCloudModel.pandoraCommand(action)),"access_token",secret(credentials,"token"));
+  JSONObject reply=pandoraStartDispatch!=null&&explicitStart
+      ?request(new Request.Builder().url(route).header("Accept","application/json").post(body).build(),()->pandoraStartDispatch.accept(SystemClock.elapsedRealtime())).object()
+      :request(route,body,Collections.emptyMap()).object();
+  if(PandoraNeutralNotice.explicitPostRefusal(reply,id,action))throw new PandoraNeutralNotice.Refusal();
   return pandoraCommandAck(reply,id);
  }
  @Override public void close(){closed=true;zontGps.clear();Call call=active;if(call!=null)call.cancel();}

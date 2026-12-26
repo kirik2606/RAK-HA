@@ -42,9 +42,15 @@ final class ExternalCloudSession implements AutoCloseable {
    stream=new PandoraLiveSocket(api,c.ui,device,()->current()&&!c.blocked,
     v->{if(!current())return;boolean becameOnline=latest!=null&&"Disconnected".equals(latest.state.optString("connection_state"))&&"Connected".equals(v.state.optString("connection_state"));streamReady=true;latest=v;c.externalSnapshot(v);if(becameOnline){reopenStream=true;schedule(1000);}else if(SystemClock.elapsedRealtime()-lastAlive>=60000&&!busy&&c.pendingAction==null)schedule(1000);},
     ()->{streamReady=false;api.pandoraStreamLost(device);if(current())schedule(1000);},
-    ()->{if(!current())return;deny("Требуется повторная авторизация");});
+    ()->{if(!current())return;deny("Требуется повторная авторизация");},
+    this::pandoraNeutralReport);
    stream.start();
   }catch(Exception ignored){stream=null;}
+ }
+ void pandoraNeutralReport(long received){
+  CloudScreen.PendingAction pending=c.pendingAction;
+  if(current()&&!c.blocked&&pending!=null&&PandoraNeutralNotice.withinStart(pending.key,pending.device,device,pending.session,generation,pending.pandoraDispatch,received,SystemClock.elapsedRealtime(),pending.deadline))
+   pending.pandoraNeutralReported=true;
  }
  long reservePandoraWake(){
   // Persist the cooldown across app restarts/updates; no token or vehicle command is stored.
@@ -133,15 +139,20 @@ final class ExternalCloudSession implements AutoCloseable {
   schedule("pandora".equals(provider)&&streamReady?300000:"zont".equals(provider)||"starline".equals(provider)?300000:120000);}
  void command(String id,String key){if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}busy=true;c.ui.removeCallbacks(poll);c.ui.removeCallbacks(commandPoll);commandReadUntil=0;
   CloudScreen.PendingAction pending=c.pendingAction;
-  new Thread(()->{boolean executed=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;if(pending!=null){
+  new Thread(()->{boolean executed=false,neutralRefused=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;if(pending!=null){
     String field=key.startsWith("guard_")?"guard":pending.entity.endsWith("_remote_start")?"remote_start":
       pending.entity.endsWith("_engine_running")?"engine_running":"rpm";
     if(latest!=null&&id.equals(latest.id))pending.externalBefore=DirectCloudModel.externalProofAt(latest,provider,field);
     pending.sentWall=System.currentTimeMillis();
-   }executed=api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
+   }executed=api.send(id,key,at->{if(pending!=null)pending.pandoraDispatch=at;});}
+   catch(PandoraNeutralNotice.Refusal e){neutralRefused=true;}
+   catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
+   final boolean refusal=neutralRefused;
    final boolean confirmed=executed&&"starline".equals(provider)&&!key.startsWith("autolaunch_");
    c.ui.post(()->{busy=false;if(!current())return;
-    if(confirmed&&pending!=null&&c.pendingAction==pending)c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");
+    if(refusal&&pending!=null&&c.pendingAction==pending&&pending.session==generation&&device.equals(pending.device)&&SystemClock.elapsedRealtime()<pending.deadline){
+     c.endAction(false,"Команда отклонена",PandoraNeutralNotice.HTTP_DETAIL);
+    }else if(confirmed&&pending!=null&&c.pendingAction==pending)c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");
     startCommandReads();
    });}},"external-command").start();
  }

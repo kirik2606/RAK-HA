@@ -60,7 +60,7 @@ final class WidgetExternal {
     synchronized(WidgetCommand.lock){if(!w.authorized(grant,ticket))return;deadline=System.currentTimeMillis()+20000;w.c.getSharedPreferences(VehicleWidgets.CACHE,0).edit().putLong("command_until",deadline).putString("command_action",grant.action).putString("command_device",w.device).putBoolean("command_sent",true).apply();sent=true;}
     message="Результат неизвестен · не повторяйте команду";long limit=SystemClock.elapsedRealtime()+20000;
     long attemptedWall=System.currentTimeMillis();
-    try{if(api.send(w.device,key)&&"starline".equals(w.provider)&&i<2){message="StarLine подтвердил выполнение команды";success=true;return;}}catch(Exception ignored){/* no replay */}
+    try{if(api.send(w.device,key)&&"starline".equals(w.provider)&&i<2){message="StarLine подтвердил выполнение команды";success=true;return;}}catch(PandoraNeutralNotice.Refusal refused){if(SystemClock.elapsedRealtime()<limit)message=PandoraNeutralNotice.HTTP_DETAIL;return;}catch(Exception ignored){/* no replay */}
     while(w.current()&&SystemClock.elapsedRealtime()+5000<limit&&DirectCloudApi.cooldown(w.provider)==0){
      Thread.sleep(5000);if(!w.current()||SystemClock.elapsedRealtime()>=limit)break;
      DirectCloudModel.Vehicle detail="starline".equals(w.provider)&&i>=2?api.readStarlineSelected(w.device):null;

@@ -1,0 +1,80 @@
+name: RAK HA SE v26.12.26.1 – paired variant isolation (unsigned)
+on:
+  push:
+    branches: ['release/calver-26.12.26.1']
+permissions:
+  contents: read
+concurrency:
+  group: rak-calendar-store-v2612261-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  store:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/release/calver-26.12.26.1' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with: {gradle-version: '9.3.1', cache-disabled: true}
+      - name: Verify exact source and SE isolation policy
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse v26.12.25.3^{commit})" = ed3ebf6551e22067d36d7dc269872d761d945a08
+          git merge-base --is-ancestor ed3ebf6551e22067d36d7dc269872d761d945a08 HEAD
+          test "$(git log -1 --format=%P)" = dbaf01a0ad60582d6994581c346e4a7ee164c984
+          # Closure over the reviewed candidate commit/tree is established in exact stage promotion.
+          # The workflow cannot pin a hash containing itself; verify the checkout and workflow agree.
+          python3 -B tests/store/release_pair.py source | jq -e --arg sha "$GITHUB_SHA" --arg tree "$(git rev-parse HEAD^{tree})" '.source==$sha and .tree==$tree and .version=="26.12.26.1" and .version_code==170'
+          python3 -B tests/ci_release_scope.py --registry COMPATIBILITY.json --version 26.12.26.1 | jq -e 'length>0 and length<=12' >/dev/null
+          python3 -B - <<'PYTHON'
+          import json, sys
+          sys.path.insert(0,"tests")
+          from ci_release_scope import validate_calendar_candidate
+          validate_calendar_candidate(json.load(open("COMPATIBILITY.json"))["releases"],"26.12.26.1",170)
+          PYTHON
+          python3 -B tests/store/test_verify_artifacts.py
+          python3 -B tests/store/test_release_pair.py
+      - name: Compile SE APK/AAB and lint only the SE variant
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
+          bash tests/gradle_ci.sh -PrakStoreEdition=true :app:lintNoSmsRelease :app:assembleNoSmsRelease :app:bundleNoSmsRelease
+          out="$RUNNER_TEMP/rak-store-evidence"
+          mkdir -p "$out"
+          cp app/build/outputs/apk/noSms/release/*unsigned.apk "$out/RAK-HA-SE-26.12.26.1-unsigned.apk"
+          cp app/build/outputs/bundle/noSmsRelease/*.aab "$out/RAK-HA-SE-26.12.26.1-unsigned.aab"
+          printf '%s\n' "$GITHUB_SHA" > "$out/source-sha"
+          (cd "$out"; sha256sum RAK-HA-SE-26.12.26.1-unsigned.apk RAK-HA-SE-26.12.26.1-unsigned.aab source-sha > SHA256SUMS)
+      - name: Verify exact unsigned SE manifests and DEX
+        run: |
+          set -euo pipefail
+          # Record the exact common source embedded by AGP in BOTH unsigned artifacts.
+          python3 -B - <<'PYTHON'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0,"tests/store")
+          from release_pair import artifact_source
+          out=Path(os.environ["RUNNER_TEMP"])/"rak-store-evidence"
+          source=os.environ["GITHUB_SHA"]
+          assert artifact_source(out/"RAK-HA-SE-26.12.26.1-unsigned.apk",False,source,False) is None
+          assert artifact_source(out/"RAK-HA-SE-26.12.26.1-unsigned.aab",True,source,False) is None
+          PYTHON
+          cd "$RUNNER_TEMP/rak-store-evidence"
+          curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$RUNNER_TEMP/bundletool.jar"
+          printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$RUNNER_TEMP/bundletool.jar" | sha256sum -c
+          python3 "$GITHUB_WORKSPACE/tests/store/verify_artifacts.py" --unsigned --version 26.12.26.1 --version-code 170 --apk RAK-HA-SE-26.12.26.1-unsigned.apk --aab RAK-HA-SE-26.12.26.1-unsigned.aab --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" --bundletool "$RUNNER_TEMP/bundletool.jar" | tee artifacts.txt
+          printf '%s\n' 'NOT RUN: no emulator/migration in unsigned candidate. The single exact signed SE migration and Full coexistence are required in production staging.' > device.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RAK-HA-SE-26.12.26.1-unsigned-check-${{ github.sha }}
+          path: ${{ runner.temp }}/rak-store-evidence/
+          retention-days: 7
+          if-no-files-found: error

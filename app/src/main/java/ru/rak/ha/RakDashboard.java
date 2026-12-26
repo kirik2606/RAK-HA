@@ -153,9 +153,10 @@ final class RakDashboard implements AutoCloseable {
     private void run(){
         try{
             long optionalRetryAfter=0;
+            boolean quickLocationRenewUsed=false;
             while(current()){
                 refresh.set(false);
-                boolean renewAfterOptional=false;
+                boolean renewAfterOptional=false,renewImmediately=false;
                 try(RakApiSession s=access.connect(read)){
                     session=s;check();
                     long until=SystemClock.elapsedRealtime()+780000;
@@ -177,7 +178,7 @@ final class RakDashboard implements AutoCloseable {
                             JSONObject location=new JSONObject();
                             if(locationAllowed&&SystemClock.elapsedRealtime()>=optionalRetryAfter){
                                 requests++;
-                                try{location=RakApiVehicle.fields(s.location());}
+                                try{location=RakApiVehicle.fields(s.location());quickLocationRenewUsed=false;}
                                 catch(Exception problem){
                                     ReadRecovery.OptionalOutcome recover=optionalFailure(stateAllowed,problem);
                                     if(recover==ReadRecovery.OptionalOutcome.FAIL)throw problem;
@@ -186,6 +187,9 @@ final class RakDashboard implements AutoCloseable {
                                     if(recover==ReadRecovery.OptionalOutcome.RENEW){
                                         post(caps,state,cachedLocation,stateReply,s.external(),true);
                                         renewAfterOptional=true;
+                                        // A valid primary read preceded this optional failure. Reauthenticate
+                                        // once without the idle delay; keep the GPS cooldown and all scopes.
+                                        renewImmediately=!quickLocationRenewUsed;quickLocationRenewUsed=true;
                                         c.ui.post(()->{if(current()&&c.rakLive==this)c.rakOptionalInterrupted();});
                                         break;
                                     }
@@ -207,7 +211,7 @@ final class RakDashboard implements AutoCloseable {
                     }
                     if(current()&&!renewAfterOptional)s.finish();
                 }finally{session=null;}
-                if(renewAfterOptional)for(int n=0;n<20&&current()&&!refresh.get()&&providerManual.isEmpty();n++)Thread.sleep(250);
+                if(renewAfterOptional&&!renewImmediately)for(int n=0;n<20&&current()&&!refresh.get()&&providerManual.isEmpty();n++)Thread.sleep(250);
             }
         }catch(Exception e){
             if(!current())return;

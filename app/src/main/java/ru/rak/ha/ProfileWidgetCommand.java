@@ -78,8 +78,8 @@ final class ProfileWidgetCommand {
       if(WidgetExternal.target(index,initial)){message="По данным облака уже в нужном состоянии";confirmed=true;return;}
       if(!valid.getAsBoolean()||ExternalCloudSession.active.get()>0||TecelClient.inUse())return;
       attempted=true;message="Результат неизвестен · не повторяйте команду";
-      long attemptedWall=System.currentTimeMillis();
-      try{if(api.send(route.device,key)&&"starline".equals(route.source)&&index<2){message="StarLine подтвердил выполнение команды";confirmed=true;return;}}catch(Exception ignored){/* no replay */}
+      long attemptedWall=System.currentTimeMillis(),refusalDeadline=SystemClock.elapsedRealtime()+20000;
+      try{if(api.send(route.device,key)&&"starline".equals(route.source)&&index<2){message="StarLine подтвердил выполнение команды";confirmed=true;return;}}catch(PandoraNeutralNotice.Refusal refused){if(SystemClock.elapsedRealtime()<refusalDeadline)message=PandoraNeutralNotice.HTTP_DETAIL;return;}catch(Exception ignored){/* no replay */}
       long limit=SystemClock.elapsedRealtime()+20000;
       while(route.current(c)&&SystemClock.elapsedRealtime()+5000<limit&&DirectCloudApi.cooldown(route.source)==0&&ExternalCloudSession.active.get()==0){
        Thread.sleep(5000);if(!route.current(c)||SystemClock.elapsedRealtime()>=limit)break;

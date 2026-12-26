@@ -7,7 +7,7 @@ android {
  testBuildType upgradeTest ? 'release' : 'debug'
  namespace 'ru.rak.ha'
  compileSdk 37
- defaultConfig { applicationId 'ru.rak.ha'; minSdk 29; targetSdk 37; versionCode 169; versionName '26.12.25.3'; testInstrumentationRunner (upgradeTest ? 'ru.rak.ha.RakUpgradeProbe' : 'ru.rak.ha.RakApiProbe') }
+ defaultConfig { applicationId 'ru.rak.ha'; minSdk 29; targetSdk 37; versionCode 170; versionName '26.12.26.1'; testInstrumentationRunner (upgradeTest ? 'ru.rak.ha.RakUpgradeProbe' : 'ru.rak.ha.RakApiProbe') }
  if (storeEdition) {
   flavorDimensions += 'distribution'
   productFlavors {
