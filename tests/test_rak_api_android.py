@@ -249,7 +249,9 @@ def exercise_native_phase(admin, counts, provider, widget_id):
             row = expect("GET", path, 200, token=admin)
             expect("POST", path, 200, token=admin, body={
                 "state": value, "attributes": {**row["attributes"], "quality": "unverified",
-                                               "last_known": False, "field_observed_at": stamp},
+                                               "last_known": False, "field_observed_at": stamp,
+                                               "vehicle_measured_at": stamp if key in ("engine_running", "ignition", "rpm")
+                                               and value not in ("unknown", "unavailable") else None},
             })
         run("native_phase_state", provider=provider, phase_stage=stage)
 
