@@ -1,0 +1,48 @@
+name: Record post-release SE verification 26.12.28.1
+on:
+  push:
+    branches: ['metadata/se-2612281-postverification']
+permissions:
+  contents: write
+jobs:
+  release-notes:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/metadata/se-2612281-postverification' && github.event_name == 'push' && github.actor == 'kirik2606' && github.triggering_actor == 'kirik2606' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Append verified post-release note only; confirm tag and assets unchanged
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+          REPO='kirik2606/RAK-HA'
+          TAG='v26.12.28.1'
+          SOURCE='8e8213773a5c5a0e2123a2d795de8171ed57738b'
+          RID=500985694
+          ORIGINAL="# 26.12.28.1\\n\\n- Tecel: обычное обновление и повторное обращение используют события статуса от WatchDevice; если необходимых полей нет, остаётся ограниченный резервный RequestCachedState. Существующее подтверждение команды и восстановление связи не менялись.\\n- Full и SE собраны из одного исходника, versionCode 171. RAK Car 26.12.28.1; RAK HA Integration 26.12.25.1.\\n- Проверка обновления подписанного Full 26.12.26.1 → 26.12.28.1 прошла на API37. Для SE по согласованному исключению проверены точные подпись, пакет, рост versionCode и ограничения; установка поверх предыдущего SE и совместная установка с Full на эмуляторе не выполнялись. SE передаётся владельцу для ручной публикации.\\n"
+          NOTE="\n\n**Дополнение после публикации (28.12.2026).** На эмуляторе API35 фактически проверено обновление точного подписанного APK SE 26.12.26.1 (170) → 26.12.28.1 (171) поверх установленной версии: PASS, UID и дата первой установки сохранены. Совместная установка точных подписанных Full и SE: PASS, отдельные package ID и UID. Сохранение пользовательских настроек и специализированный RakUpgradeProbe не проверялись (NOT RUN). Публикация SE в RuStore остаётся ручной."
+          ASSETS=[[958929409,"RAK-HA-v26.12.28.1-licenses.md","sha256:2955bfed2e2f4d7824744da7b56cf4175f9abbb41f180413c9270dd35feb008d",24399],[958929474,"RAK-HA-v26.12.28.1-sbom.json","sha256:23c24aa1e5b5c4afa8ddbf8bb9cec910a1923c7dd8cf26c934efa37c0c2a9553",41668],[958929312,"RAK-HA-v26.12.28.1-SHA256SUMS","sha256:f1e9499824eff4197b9b6a173c7f8b6e8122bcb7eeebaf9a25c66e2b803dea82",281],[958929561,"RAK-HA-v26.12.28.1.apk","sha256:43dc229fbe972623dee475f1b1113edc52b043db72125c8e3e55141f6f8dcb1f",10035941]]
+          def get(path):
+              return json.loads(subprocess.check_output(['gh','api',f'repos/{REPO}/{path}']))
+          def need(ok,msg):
+              if not ok: raise RuntimeError(msg)
+          def signature(r): return sorted([a['id'],a['name'],a.get('digest'),a['size']] for a in r['assets'])
+          def confirm(r,body):
+              need(r['id']==RID and r['tag_name']==TAG and r['target_commitish']==SOURCE and not r['draft'] and not r['prerelease'],'release identity mismatch')
+              need(r['body']==body,'unexpected release body; refuse to overwrite')
+              need(signature(r)==sorted(ASSETS),'release assets changed')
+              need(get('git/ref/tags/'+TAG)['object']['sha']==SOURCE,'tag mismatch')
+          need(os.environ['GITHUB_SHA']==os.environ['GITHUB_WORKFLOW_SHA'],'wrong workflow revision')
+          revision=get('commits/'+os.environ['GITHUB_SHA'])
+          need([p['sha'] for p in revision['parents']]==[SOURCE] and [(f['filename'],f['status']) for f in revision['files']]==[('.github/workflows/note-se-postverification-v2612281.yml','added')],'not a metadata-only child')
+          main=get('git/ref/heads/main')['object']['sha']
+          release=get('releases/'+str(RID))
+          confirm(release,ORIGINAL)
+          new=ORIGINAL+NOTE
+          subprocess.run(['gh','api','--method','PATCH',f'repos/{REPO}/releases/{RID}','--input','-'],input=json.dumps({'body':new}).encode(),stdout=subprocess.DEVNULL,check=True)
+          confirm(get('releases/'+str(RID)),new)
+          need(get('git/ref/heads/main')['object']['sha']==main,'main moved')
+          print('PASS appended post-release verification note; tag, main and exact assets unchanged')
+          PY
