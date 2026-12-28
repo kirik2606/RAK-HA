@@ -50,7 +50,8 @@ final class RakManualTecelDashboardProbe {
     private static void refreshOnly(MainActivity a)throws Exception{
         CloudScreen c=a.cloud;
         long measured=System.currentTimeMillis()-180_000;
-        JSONObject sensor=new JSONObject().put("battery_voltage",fields(13.1,measured));
+        JSONObject sensor=new JSONObject().put("battery_voltage",fields(13.1,measured)
+            .put("vehicle_measured_at",Instant.ofEpochMilli(measured).toString()));
         JSONObject support=manualCaps(true).put("vehicle_refresh_available",true);
         c.haVehicleLink.clear();
         snapshot(a,support,sensor);
