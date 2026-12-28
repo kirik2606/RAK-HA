@@ -13,6 +13,7 @@ final class HaVehicleLinkProbe {
             .put("ha_observed_at",time(receipt)).put("vehicle_measured_at",measurement);
     }
     private static JSONObject current(Object value)throws Exception{return row(value,NOW-2000,JSONObject.NULL);}
+    private static JSONObject measuredCurrent(Object value)throws Exception{return row(value,NOW-1000,time(NOW-2000));}
     private static HaVehicleLink.Snapshot read(JSONObject caps,JSONObject fields){return HaVehicleLinkSnapshot.read(caps,fields,NOW);}
     static void run(){
         try{
@@ -20,8 +21,16 @@ final class HaVehicleLinkProbe {
             JSONObject tecel=new JSONObject().put("tecel_session_independent",true);
             JSONObject tecelFields=new JSONObject().put("connection",current(false)).put("battery_voltage",current(14.6));
             HaVehicleLink.Snapshot tecelView=read(tecel,tecelFields);
-            require(tecelView.nativeSource&&tecelView.coreAt==NOW-2000&&tecelView.offlineAt==0,
-                    "Tecel closed session and one current vehicle voltage");
+            require(tecelView.nativeSource&&tecelView.coreAt==0&&tecelView.latestAt==0&&tecelView.offlineAt==0,
+                    "Tecel closed session is not an explicit provider outage; receipt-only voltage cannot attest contact");
+            tecelFields.put("battery_voltage",measuredCurrent(14.6));
+            tecelView=read(tecel,tecelFields);
+            require(tecelView.nativeSource&&tecelView.coreAt==NOW-2000&&tecelView.latestAt==NOW-2000&&tecelView.offlineAt==0,
+                    "Tecel closed session and current native measured voltage; use measurement time, not later receipt");
+            JSONObject exchange=new JSONObject().put("last_device_exchange_time",row(time(NOW-3000),NOW-1000,JSONObject.NULL));
+            HaVehicleLink.Snapshot exchangeView=read(tecel,exchange);
+            require(exchangeView.coreAt==0&&exchangeView.latestAt==0&&exchangeView.exchangeAt==NOW-3000,
+                    "Tecel scoped exchange independently confirms contact, not a sensor measurement");
             JSONObject tecelNoCore=new JSONObject().put("connection",current(true))
                 .put("remote_start_phase",current("on")).put("remote_start_remaining_minutes",current(18))
                 .put("guard",current(true)).put("central_lock",current(false)).put("last_update",current(time(NOW)))
@@ -35,15 +44,22 @@ final class HaVehicleLinkProbe {
             require(star.nativeSource&&star.coreAt==NOW-5000&&star.offlineAt==NOW-1000,
                     "StarLine prefers measured ignition and reports a separately current explicit outage marker");
             JSONObject pandora=new JSONObject().put("engine_running",current(true)).put("speed",current(0));
+            require(read(noMarker,pandora).nativeSource&&read(noMarker,pandora).coreAt==0&&read(noMarker,pandora).latestAt==0,
+                    "Pandora native receipt alone does not date vehicle observations");
+            pandora.put("engine_running",measuredCurrent(true));
             require(read(noMarker,pandora).nativeSource&&read(noMarker,pandora).coreAt==NOW-2000,
                     "Pandora native measured state, no optional data");
             JSONObject zont=new JSONObject().put("remote_start_phase",current("starting"))
                 .put("remote_start_session",current(JSONObject.NULL)).put("ignition",current(false));
+            require(read(noMarker,zont).nativeSource&&read(noMarker,zont).coreAt==0,
+                    "ZONT receipt-only ignition and transition do not date a physical observation");
+            zont.put("ignition",measuredCurrent(false));
             require(read(noMarker,zont).nativeSource&&read(noMarker,zont).coreAt==NOW-2000,
-                    "ZONT recognizes exact native proof and uses actual ignition, not transition/timer");
+                    "ZONT recognizes exact native proof and uses measured ignition, not transition/timer");
             JSONObject oldCarGateway=new JSONObject().put("engine_running",current(JSONObject.NULL)).put("rpm",current(1200));
-            require(read(noMarker,oldCarGateway).nativeSource&&read(noMarker,oldCarGateway).coreAt==NOW-2000,
-                    "Gateway 2.0.7 registered native binding can use original receipt without optional measurements");
+            require(read(noMarker,oldCarGateway).nativeSource&&read(noMarker,oldCarGateway).coreAt==0
+                    &&HaVehicleLinkSnapshot.currentField(oldCarGateway,"rpm",NOW)==NOW-2000,
+                    "older native Gateway keeps original receipt-only RPM for permitted field display, never physical contact time");
             JSONObject legacy=new JSONObject().put("connection",current(true)).put("rpm",current(1850))
                 .put("last_update",current(time(NOW)));
             require(!read(noMarker,legacy).nativeSource&&read(noMarker,legacy).coreAt==0,
@@ -67,7 +83,7 @@ final class HaVehicleLinkProbe {
             require(HaVehicleLinkSnapshot.currentField(doors,"driver_door",NOW)==NOW-2000&&
                 HaVehicleLinkSnapshot.currentField(doors,"front_pass_door",NOW)==0,
                 "doors read per-field existing source freshness; an old one must not become currently all closed");
-            JSONObject partial=new JSONObject(doors.toString()).put("driver_door",current(true)).put("last_update",current(time(NOW)));
+            JSONObject partial=new JSONObject(doors.toString()).put("driver_door",measuredCurrent(true)).put("last_update",current(time(NOW)));
             HaVehicleLink.Snapshot partialSnapshot=read(tecel,partial);
             require(partialSnapshot.latestAt==NOW-2000&&partialSnapshot.coreAt==0,
                     "the real door delta is display evidence, not core or refresh authority");

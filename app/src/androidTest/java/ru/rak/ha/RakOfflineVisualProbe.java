@@ -444,7 +444,7 @@ final class RakOfflineVisualProbe {
             String now=java.time.Instant.now().minusSeconds(1).toString(),
                 old=java.time.Instant.now().minusSeconds(180).toString();
             org.json.JSONObject staleRpm=new org.json.JSONObject().put("value",1850).put("quality","unverified")
-                .put("unit","об/мин").put("ha_observed_at",old).put("vehicle_measured_at",org.json.JSONObject.NULL);
+                .put("unit","об/мин").put("ha_observed_at",old).put("vehicle_measured_at",old);
             org.json.JSONObject metadata=new org.json.JSONObject().put("value",now).put("quality","unverified")
                 .put("ha_observed_at",now).put("vehicle_measured_at",org.json.JSONObject.NULL);
             org.json.JSONObject state=new org.json.JSONObject().put("rpm",staleRpm).put("last_update",metadata);
@@ -477,10 +477,13 @@ final class RakOfflineVisualProbe {
                     &&!cloud.doorSummary.getText().toString().contains("Всё закрыто"));
             require(cloud.engineCommand()==AutostartState.NONE&&cloud.guardCommand()==existingGuard
                 &&cloud.usableCommand(existingGuard)==existingGuardEnabled);
-            // Same bound vehicle: a genuinely observed, current voltage is enough
+            // Receipt-only door evidence updates that door display, not the physical contact clock.
+            HaVehicleLink.View doorReceiptOnly=cloud.haVehicleView(System.currentTimeMillis(),SystemClock.elapsedRealtime());
+            require(doorReceiptOnly.phase==HaVehicleLink.Phase.QUIET&&doorReceiptOnly.at==java.time.Instant.parse(old).toEpochMilli());
+            // Same bound vehicle: a genuinely measured, current voltage is enough
             // to remove the badge without inventing engine, ignition or start.
             org.json.JSONObject voltage=new org.json.JSONObject().put("value",14.6).put("quality","unverified")
-                .put("unit","V").put("ha_observed_at",now).put("vehicle_measured_at",org.json.JSONObject.NULL);
+                .put("unit","V").put("ha_observed_at",now).put("vehicle_measured_at",now);
             state.put("battery_voltage",voltage);
             cloud.rakSnapshot(caps,state,new org.json.JSONObject(),false,System.currentTimeMillis(),true);
             cloud.render();
