@@ -8,14 +8,14 @@ final class TecelPostCommandProbe {
  static void check(boolean b,String why){if(!b)throw new AssertionError(why);}
  static final class Listener implements TecelClient.Listener {
   String current="42";JSONObject last=new JSONObject();int ack;Wire watching;boolean eligible=true;
-  public void subscriptionConfirmed(){if(watching!=null)watching.initialSnapshot(current,eligible);}
+  public void subscriptionConfirmed(){if(watching!=null)watching.initialSnapshot(current,()->eligible);}
   public void devices(JSONArray d){}public void failure(String s,boolean b){}
   public void event(String d,JSONObject p){if(current.equals(d))try{TecelModel.merge(last,p);}catch(Exception e){throw new AssertionError(e);}}
   public void completion(int id,boolean ok){if(ok)ack++;}
   public boolean postReadCurrent(String d){return d.equals(current);}
  }
  static final class Wire extends TecelClient {
-  long now=100000,wall=1700000000000L;Runnable scheduled;long at;
+  long now=100000,wall=1700000000000L;Runnable scheduled;long at,initialAt;
   final List<String> sent=new ArrayList<>();final List<Long> readAt=new ArrayList<>();Consumer<JSONObject> reply;
   Wire(Context c,TecelClient.Listener l,String d,boolean pinned)throws Exception{
    super(c,new AuthCache(),l,d,pinned?"fixture":null,pinned?"fixture":null,true,pinned?()->true:null);
@@ -24,6 +24,7 @@ final class TecelPostCommandProbe {
   }
   long postNow(){return now;}long postWall(){return wall+now-100000;}
   boolean hubConnected(){return !closed;}
+  void scheduleInitial(Runnable r){initialAt=now+LinkStatus.InitialObservation.PUSH_GRACE_MS;}
   void postLater(Runnable r,long wait){scheduled=r;at=now+wait;}
   void invokeAsync(String cmd,JSONObject p,Consumer<JSONObject> ok,Consumer<Throwable> fail){
    JSONArray ids=p.optJSONArray("device_ids");
@@ -31,7 +32,7 @@ final class TecelPostCommandProbe {
   }
   boolean invokeCache(String d,long id,long at,Post p){sent.add("read:"+id);readAt.add(now);return true;}
   void subscribe(TecelPostCommandProbe.Listener l)throws Exception{l.watching=this;watchConfirmed=false;refresh();}
-  void tick(long n){now=n;Runnable r=scheduled;if(r!=null&&at<=now){scheduled=null;r.run();}}
+  void tick(long n){now=n;if(initialRecovery!=null&&now>=initialAt)initialRecovery.run();Runnable r=scheduled;if(r!=null&&at<=now){scheduled=null;r.run();}}
   void ack(boolean ok)throws Exception{reply.accept(new JSONObject().put("success",ok));}
   void field(String d,String key,String value,int source)throws Exception{
    JSONObject p=new JSONObject().put(key,value);
@@ -39,35 +40,48 @@ final class TecelPostCommandProbe {
    eventObject(new JSONObject().put("device_id",Long.parseLong(d)).put("device_state",p));}
  }
  static void cold(Context c)throws Exception{
-  // Exercise the real WatchDevice acceptance callback with a synthetic wire.
+  // Real Watch ACK, scoped EventObject handling and scheduler; no sockets.
   Listener l=new Listener();Wire a=new Wire(c,l,"42",false);a.subscribe(l);
-  check(a.sent.equals(Arrays.asList("WatchDevice:42")),"read before Watch ACK");
-  a.field("43","rpm","850",0);a.field("42","connection_state","Connected",0);a.field("42","rpm","unknown",0);
-  a.ack(true);check(a.sent.equals(Arrays.asList("WatchDevice:42","read:42")),"connected-only/foreign/invalid must read at ACK");
-  check(a.refreshSnapshot("42")&&!a.initialSnapshot("42",true)&&a.sent.size()==2,"manual joins initial cache, no second automatic read");
-  a.tick(102000);a.field("42","accum_voltage","14.2",2);a.tick(103000);a.field("42","accum_voltage","11.0",1);
+  a.field("43","guard","SafeGuardOff",0);a.field("42","connection_state","Connected",0);a.field("42","rpm","unknown",0);
+  a.ack(true);a.tick(104999);check(a.sent.equals(Arrays.asList("WatchDevice:42")),"ACK/connected are not telemetry; allow push grace");
+  a.tick(105000);a.tick(119999);check(a.sent.equals(Arrays.asList("WatchDevice:42","read:42")),"one fallback, none for foreign vehicle");a.close();
+  // Even before ACK, an undated replay from Watch must not overwrite already dated data.
+  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);l.eligible=false;
+  a.field("42","accum_voltage","13.9",0);a.tick(111000);
   a.field("42","accum_voltage","10.0",Integer.MIN_VALUE);
-  check("14.2".equals(l.last.optString("accum_voltage")),"earlier startup cache rolled back newer voltage push");
-  a.field("42","engine_temp","33",Integer.MIN_VALUE);check("33".equals(l.last.optString("engine_temp")),"unrelated new field lost");
-  a.tick(106000);check(a.sent.size()==2,"unexpected delayed startup read");
-  check(a.cacheReads.complete("42",100000,false)&&!a.refreshSnapshot("42"),"failed startup not retried on swipe within cooldown");
+  check("13.9".equals(l.last.optString("accum_voltage")),"pre-ACK late undated replay cannot overwrite dated value");
+  a.ack(true);a.tick(115000);a.field("42","accum_voltage","10.1",Integer.MIN_VALUE);
+  check("13.9".equals(l.last.optString("accum_voltage"))&&a.readAt.isEmpty(),"late ACK correctly resets replay protection, no fallback on busy");
   a.close();
-  // Voltage-only before ACK is useful but not a full snapshot; with no later push the read still happens.
-  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.field("42","accum_voltage","13.9",0);
-  check("13.9".equals(l.last.optString("accum_voltage"))&&a.readAt.isEmpty(),"partial push must be shown immediately");
-  a.tick(101000);a.ack(true);a.tick(107000);check(a.readAt.equals(Arrays.asList(101000L)),"pre-ACK voltage-only must trigger exactly one read without later push");
+  // Valid guard and engine may arrive in different frames, on either side of the ACK.
+  for(int ordering=0;ordering<3;ordering++){
+   l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);
+   if(ordering<2)a.field("42","guard","SafeGuardOff",0);
+   if(ordering==0)a.field("42","ignition_switch","EngineOffNoKey",0);
+   a.ack(true);if(ordering==2)a.field("42","guard","SafeGuardOn",0);
+   if(ordering>0)a.field("42","ignition_switch","EngineStarted",0);
+   a.tick(105000);a.tick(120000);
+   check(a.sent.equals(Arrays.asList("WatchDevice:42")),"no duplicate for valid current dashboard fields, order "+ordering);a.close();
+  }
+  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.field("42","accum_voltage","13.9",0);a.ack(true);
+  check("13.9".equals(l.last.optString("accum_voltage"))&&a.readAt.isEmpty(),"partial push shown immediately");
+  a.field("42","guard","SafeGuardOff",0);a.field("42","ignition_switch","unknown",0);a.field("43","ignition_switch","EngineStarted",0);
+  a.tick(105000);a.tick(108000);check(a.readAt.equals(Arrays.asList(105000L)),"partial/foreign/invalid engine does not suppress recovery");
   a.field("42","accum_voltage","11.0",Integer.MIN_VALUE);a.field("42","accum_voltage","10.9",-1);
-  check("13.9".equals(l.last.optString("accum_voltage")),"undated/dated older cache must not overwrite pre-ACK voltage");
-  a.field("42","guard","SafeGuardOff",0);check("SafeGuardOff".equals(l.last.optString("guard")),"cached unseen field fills card");a.close();
-  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.field("42","guard","SafeGuardOff",0);a.field("42","accum_voltage","13.9",0);a.ack(true);
-  check(a.sent.equals(Arrays.asList("WatchDevice:42","read:42")),"ordinary partial fields have no complete marker");a.close();
-  l=new Listener();l.eligible=false;a=new Wire(c,l,"42",false);a.subscribe(l);a.ack(true);a.tick(106000);
-  check(a.sent.size()==1&&!a.initialSnapshot("42",true),"denied/busy never causes delayed traffic");a.close();
-  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.ack(false);check(a.sent.size()==1,"rejected Watch must not read");a.close();
-  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);l.current="43";a.ack(true);check(a.sent.size()==1,"retired target cannot issue read for another vehicle");a.close();
-  l=new Listener();l.current="43";a=new Wire(c,l,"43",false);a.subscribe(l);a.ack(true);check(a.sent.equals(Arrays.asList("WatchDevice:43","read:43")),"new selected car has its own cooldown");a.close();
-  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.ack(true);a.tick(101000);a.command("42","guard_on");a.ack(true);a.tick(106000);a.tick(110000);a.tick(116000);a.tick(120000);a.tick(126000);
-  check(a.sent.equals(Arrays.asList("WatchDevice:42","read:42","GuardOn:42","read:42","read:42"))&&a.readAt.equals(Arrays.asList(100000L,110000L,120000L)),"cold +0, single command +1, reads +10/+20 = +9/+19 after dispatch");a.close();
+  check("13.9".equals(l.last.optString("accum_voltage")),"older/undated cache must not overwrite voltage");a.close();
+  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.ack(true);a.tick(101000);
+  check(a.refreshSnapshot("42"),"explicit swipe");a.tick(119000);
+  check(a.readAt.equals(Arrays.asList(101000L)),"even a late scheduler does not duplicate manual cache read");a.close();
+  for(int reason=0;reason<5;reason++){
+   l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);l.eligible=reason!=0;a.ack(reason!=1);
+   if(reason==2)l.current="43";if(reason==3)a.close();if(reason==4)l.eligible=false;
+   a.tick(105000);check(a.sent.size()==1,"no delayed read if rejected, busy, retired or closed "+reason);a.close();
+  }
+  l=new Listener();a=new Wire(c,l,"43",false);l.current="43";a.subscribe(l);a.ack(true);a.tick(105000);
+  check(a.sent.equals(Arrays.asList("WatchDevice:43","read:43")),"new selected car has independent recovery");a.close();
+  l=new Listener();a=new Wire(c,l,"42",false);a.subscribe(l);a.ack(true);a.tick(101000);a.command("42","guard_on");a.ack(true);
+  a.tick(105000);a.tick(106000);a.tick(116000);a.tick(126000);
+  check(a.sent.equals(Arrays.asList("WatchDevice:42","GuardOn:42","read:42","read:42"))&&a.readAt.equals(Arrays.asList(106000L,116000L)),"command cancels initial fallback, retains its +5/+15 reads only");a.close();
  }
  static void run(Context c)throws Exception{
   android.content.SharedPreferences prefs=SecureStorage.prefs(c);

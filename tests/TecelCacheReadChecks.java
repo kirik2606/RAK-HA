@@ -18,6 +18,12 @@ public final class TecelCacheReadChecks {
   check(!r.complete("A",20000,true)&&r.complete("B",20001,true)&&r.joinable("B",20004));
   r.request("A",30000,220000);check(!r.complete("A",20000,false)&&r.joinable("A",30001));
   check(r.complete("A",30000,true)&&!r.complete("A",30000,false));
+  // Watch's implicit replay has the same evidence fence, but does not touch actual read budgets/lifetimes.
+  r.watchReplay("W",10000,50000L);
+  check(r.replayWindow("W",10001)&&!r.inWindow("W",10001)&&!r.requested("W")&&!r.joinable("W",10001));
+  check(r.nextAllowed("W")==0&&r.floor("W")==50000L&&r.blocksProof("W","guard",10001,50001));
+  r.field("W","guard",50002,50002);check(!r.blocksProof("W","guard",10001,50001));
+  check(!r.replayWindow("W",20000)&&!r.replayWindow("X",10001)&&!r.blocksProof("X","guard",10001,50001));
   System.out.println("Tecel cache identity/physical evidence checks: OK");
  }
 }

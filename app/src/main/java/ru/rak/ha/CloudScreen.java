@@ -604,10 +604,12 @@ final class CloudScreen {
  void initialTecelAcknowledged(int session){
   final LinkStatus.InitialObservation observation=initialTecel;final TecelClient client=tecel;final String device=initialTecelDevice;
   if(observation==null||client==null||session!=gen||observation!=client.initialObservation||device.isEmpty()||!device.equals(selected)||!active||!a.resumed||blocked||!LegalScreen.accepted(p)||a.gate==null||a.gate.locked)return;
-  boolean eligible=pendingAction==null&&!WidgetCommand.appCommand.get()&&!WidgetCommand.busy(a);
-  client.initialSnapshot(device,eligible);
-  // A swipe begun while WatchDevice was outstanding joins the initial read.
-  if(manualRefresh)readStates();
+  boolean observing=client.initialSnapshot(device,()->session==gen&&client==tecel&&device.equals(selected)&&active&&a.resumed
+      &&!blocked&&LegalScreen.accepted(p)&&a.gate!=null&&!a.gate.locked
+      &&pendingAction==null&&!WidgetCommand.appCommand.get()&&!WidgetCommand.busy(a));
+  // A swipe which initiated/joined this new Watch gets its push or the same bounded fallback.
+  // A later explicit swipe on an established subscription still calls readStates normally.
+  if(manualRefresh){if(!observing)readStates();else if(!observation.lacksDashboardState())finishManual(true,null);}
   queue();
   initialTecelDeadline=()->{if(session==gen&&observation==initialTecel&&client==tecel)queue();};
   ui.postDelayed(initialTecelDeadline,LinkStatus.InitialObservation.WINDOW_MS);
@@ -642,7 +644,7 @@ final class CloudScreen {
     JSONObject full=tecelRaw.get(device);if(full==null){full=new JSONObject();tecelRaw.put(device,full);}
     long incoming=VehicleSafety.observedMillis(TecelModel.value(patch,"last_device_exchange_time"));
     long oldExchange=VehicleSafety.observedMillis(TecelModel.value(full,"last_device_exchange_time"));
-    if(incoming<=0||tecel.cacheReads.inWindow(device,SystemClock.elapsedRealtime())&&incoming==oldExchange){
+    if(incoming<=0||tecel.watchReplayWindow(device,SystemClock.elapsedRealtime())&&incoming==oldExchange){
      patch=TecelModel.changedCacheFieldsWithExchange(full,patch);
      if(patch.length()==0){if(device.equals(selected)&&manualRefresh)finishManual(true,null);return;}
     }

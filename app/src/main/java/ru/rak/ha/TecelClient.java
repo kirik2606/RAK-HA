@@ -297,7 +297,7 @@ class TecelClient {
  JSONObject postFrame(String device,JSONObject state)throws JSONException{
   long now=postNow(),wall=postWall();
   long source=VehicleSafety.observedMillis(TecelModel.value(state,"last_device_exchange_time"));
-  Post p=post;boolean replay=cacheReads.inWindow(device,now),modified=false;
+  Post p=post;boolean replay=watchReplayWindow(device,now),modified=false;
   state=TecelModel.orderedCacheFields(state,observedSource,source,wall,replay);
   for(String field:new String[]{"guard","autolaunch","autolaunch_remaining_time","ignition_switch","rpm"}){
    if(!state.has(field))continue;
@@ -363,6 +363,9 @@ class TecelClient {
   if(state!=null&&id>0&&watchedDevice(id)){
    try{state=postFrame(String.valueOf(id),state);}catch(JSONException invalid){return;}
    if(state.length()==0)return;
+   if(initialWatchElapsed>=0)initialObservation.dashboardFields(
+       state.has("guard")?!TecelModel.unknown(TecelModel.binary("guard",TecelModel.value(state,"guard"))):null,
+       state.has("ignition_switch")?!TecelModel.unknown(TecelModel.binary("engine_running",TecelModel.value(state,"ignition_switch"))):null);
    if(!initialObservation.telemetrySeen&&TecelModel.vehicleTelemetry(state))initialObservation.telemetry();
    if(state.has("connection_state"))initialObservation.observe(TecelModel.value(state,"connection_state"));
    if(state.has("connection_state"))manualSessionStates.put(id,TecelModel.value(state,"connection_state"));listener.event(String.valueOf(id),state);}
@@ -373,12 +376,16 @@ class TecelClient {
   if(watchRequest>=0||watchConfirmed)return;
   int request=++seq;watchRequest=request;
   ui.postDelayed(()->{if(!closed&&watchRequest==request){watchRequest=-1;fail("Tecel не подтвердил подписку на автомобиль",false);}},15000);
-  initialWatchElapsed=SystemClock.elapsedRealtime();
+  initialWatchElapsed=postNow();
+  final String watchCar=String.valueOf(watched.optLong(0,-1));
+  // Watch itself replays snapshots even before ACK. Do not mix this evidence fence
+  // with either manual-cache quotas or permission for an optional fallback.
+  cacheReads.watchReplay(watchCar,initialWatchElapsed,postWall());
   listener.watchRequested();
   invokeAsync("WatchDevice",json("device_ids",watched),result->{
    if(watchRequest!=request)return;watchRequest=-1;
    if(Boolean.FALSE.equals(result.opt("success"))){watchConfirmed=false;fail("Tecel отклонил подписку на автомобиль",false);}
-   else {watchConfirmed=true;initialObservation.acknowledge(postNow());listener.subscriptionConfirmed();}
+   else {watchConfirmed=true;cacheReads.watchReplay(watchCar,postNow(),postWall());initialObservation.acknowledge(postNow());listener.subscriptionConfirmed();}
   },error->{if(watchRequest==request){watchRequest=-1;fail("Tecel отклонил подписку на автомобиль",false);}});
  }
 
@@ -387,15 +394,29 @@ class TecelClient {
  boolean ordinaryManualStream(String device,long elapsed){
   return watchConfirmed&&initialWatchElapsed>=0&&elapsed-initialWatchElapsed>=10000&&splitTelemetryAllowed(device,elapsed);
  }
- boolean splitTelemetryAllowed(String device,long elapsed){return watchRequest<0&&!cacheReads.inWindow(device,elapsed);}
+ boolean watchReplayWindow(String device,long elapsed){
+  return (watchRequest>=0&&watched.length()==1&&device.equals(String.valueOf(watched.optLong(0,-1))))
+      ||cacheReads.replayWindow(device,elapsed);
+ }
+ boolean splitTelemetryAllowed(String device,long elapsed){return watchRequest<0&&!cacheReads.replayWindow(device,elapsed);}
  final TecelCacheReads cacheReads=new TecelCacheReads();
  // The optional read addresses one device, never re-subscribes or wakes the car.
  // Its completion (whatever its payload) is not evidence; real fields arrive separately.
  boolean refreshSnapshot(String device){return readSnapshot(device,null);}
  // Invoked only by the active foreground subscription ACK, never by widget reads.
- boolean initialSnapshot(String device,boolean eligible){
-  if(!initialObservation.takeCacheRead(eligible&&listener.postReadCurrent(device)))return false;
-  return refreshSnapshot(device);
+ Runnable initialRecovery;
+ void scheduleInitial(Runnable task){ui.postDelayed(task,LinkStatus.InitialObservation.PUSH_GRACE_MS);}
+ void cancelInitial(){if(initialRecovery!=null){ui.removeCallbacks(initialRecovery);initialRecovery=null;}}
+ boolean initialSnapshot(String device,java.util.function.BooleanSupplier eligible){
+  boolean admitted=eligible.getAsBoolean()&&listener.postReadCurrent(device);
+  if(!initialObservation.reserveFallback(admitted))return false;
+  initialRecovery=()->{
+   initialRecovery=null;
+   if(!closed&&initialObservation.lacksDashboardState()&&eligible.getAsBoolean()&&listener.postReadCurrent(device)
+      &&!cacheReads.requested(device)&&post==null)refreshSnapshot(device);
+  };
+  scheduleInitial(initialRecovery);
+  return true;
  }
  boolean readSnapshot(String device,Post owner){
   long now=postNow();
@@ -475,7 +496,7 @@ class TecelClient {
   if(!confirmedCommandAvailable(device,key))throw new IllegalStateException("Command unavailable");
   String target=manualTarget(key);if(target.isEmpty())throw new IllegalArgumentException();
   long id=Long.parseLong(device);boolean found=false;for(int i=0;i<watched.length();i++)if(watched.optLong(i)==id)found=true;if(!found||id<=0||controlDenied.contains(id))throw new IllegalArgumentException();
-  cancelPost();int request=++seq;commands.add(request);String field=postField(key);
+  cancelInitial();cancelPost();int request=++seq;commands.add(request);String field=postField(key);
   Post attempt=new Post(request,device,key,field,postValues.get(field),postNow(),postWall(),postSources.getOrDefault(field,0L));post=attempt;
   invokeAsync(target,json("device_id",id),result->{
    if(!commands.remove(request))return;
@@ -494,7 +515,7 @@ class TecelClient {
 
  synchronized void close(){
   if(closed)return;
-  cancelPost();postValues.clear();postSources.clear();observedSource.clear();closed=true;watchConfirmed=false;manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();extendRevoked.clear();serverDecidedStartDevices.clear();explicitHumanStartDevices.clear();streamStartRights.freshDiscovery();candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
+  cancelInitial();cancelPost();postValues.clear();postSources.clear();observedSource.clear();closed=true;watchConfirmed=false;manualCapabilities.clear();manualSessionStates.clear();controlDenied.clear();extendRevoked.clear();serverDecidedStartDevices.clear();explicitHumanStartDevices.clear();streamStartRights.freshDiscovery();candidateLogin=null;candidatePassword=null;clearHistory();commands.clear();
   Call call=currentCall;if(call!=null)call.cancel();
   Subscription subscription=eventSubscription;eventSubscription=null;if(subscription!=null)subscription.unsubscribe();
   HubConnection connection=hub;hub=null;

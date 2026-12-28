@@ -103,18 +103,26 @@ public final class SafetyChecks {
   expect(!LinkStatus.recentClosedSession(1000,121000),"closed session grace expires at 120 seconds");
   expect(!LinkStatus.recentClosedSession(1000,999)&&!LinkStatus.recentClosedSession(0,1000),"unknown or future observation");
   LinkStatus.InitialObservation initial=new LinkStatus.InitialObservation();
-  expect(initial.pending(1000)&&!initial.takeCacheRead(true),"no read before subscription ACK");
+  expect(initial.pending(1000)&&!initial.reserveFallback(true),"no read before subscription ACK");
   initial.acknowledge(1000);initial.acknowledge(3000);
-  expect(initial.takeCacheRead(true)&&!initial.takeCacheRead(true),"immediate single read at ACK, never a delayed duplicate");
+  expect(initial.reserveFallback(true)&&!initial.reserveFallback(true),"reserve at most one fallback after ACK");
   expect(initial.pending(15999)&&!initial.pending(16000),"bounded initial status window");
   LinkStatus.InitialObservation link=new LinkStatus.InitialObservation();link.observe("Connected");link.acknowledge(1000);
-  expect(!link.pending(1001)&&link.takeCacheRead(true),"link-only packet is not the selected car telemetry");
+  expect(!link.pending(1001)&&link.reserveFallback(true),"link-only packet is not the selected car telemetry");
   LinkStatus.InitialObservation full=new LinkStatus.InitialObservation();full.telemetry();full.acknowledge(1000);
-  expect(!full.pending(1000)&&full.takeCacheRead(true)&&!full.takeCacheRead(true),"an ordinary push updates UI but cannot establish full cache coverage");
+  expect(!full.pending(1000)&&full.reserveFallback(true)&&!full.reserveFallback(true),"an one ordinary push need not cover dashboard");
+  LinkStatus.InitialObservation healthy=new LinkStatus.InitialObservation();healthy.dashboardFields(true,null);healthy.dashboardFields(null,true);healthy.acknowledge(1000);
+  expect(!healthy.lacksDashboardState()&&healthy.reserveFallback(true)&&!healthy.reserveFallback(true),"split pre-ACK guard+engine suppress duplicate");
+  LinkStatus.InitialObservation late=new LinkStatus.InitialObservation();late.acknowledge(1000);
+  expect(late.reserveFallback(true)&&late.lacksDashboardState(),"ACK only reserves bounded fallback");
+  late.dashboardFields(null,true);expect(late.lacksDashboardState(),"engine alone is insufficient");late.dashboardFields(true,null);
+  expect(!late.lacksDashboardState()&&!late.reserveFallback(true),"guard after ACK suppresses pending read");
+  late.dashboardFields(null,false);expect(late.lacksDashboardState(),"explicit later unavailable engine does not count");
+  expect(LinkStatus.InitialObservation.PUSH_GRACE_MS==5000L,"bounded grace before missing status recovery");
   LinkStatus.InitialObservation busy=new LinkStatus.InitialObservation();busy.acknowledge(1000);
-  expect(!busy.takeCacheRead(false)&&!busy.takeCacheRead(true),"no delayed retry after rate-limited/retired/busy subscription");
+  expect(!busy.reserveFallback(false)&&!busy.reserveFallback(true),"no delayed retry after rate-limited/retired/busy subscription");
   LinkStatus.InitialObservation resumed=new LinkStatus.InitialObservation();resumed.acknowledge(2000);
-  expect(resumed.takeCacheRead(true),"new foreground has independent single read");
+  expect(resumed.reserveFallback(true),"new foreground has independent single read");
   System.out.println("RAK safety checks passed: "+checked);
  }
 }

@@ -850,12 +850,12 @@ assert 'Math.min(60000,5000L<<Math.min(attempt++,4))' in cloud_identity
 
 # Initial Tecel observation is selected-device/session scoped; only one bounded recovery.
 assert 'initialTecelAcknowledged(session)' in cloud and 'clearInitialTecel();closeHistory()' in cloud
-assert 'client.initialSnapshot(device,eligible)' in cloud and 'initialTecelRetry' not in cloud
+assert 'client.initialSnapshot(device,()->session==gen' in cloud and 'initialTecelRetry' not in cloud
 assert 'initialObservation.acknowledge(postNow());listener.subscriptionConfirmed()' in tecel
-assert 'initialObservation.takeCacheRead(eligible&&listener.postReadCurrent(device))' in tecel
+assert 'initialObservation.reserveFallback(admitted)' in tecel
 assert 'directStartupPending()' in cloud and 'TecelModel.vehicleTelemetry(state)' in tecel
-initial_policy = (java / 'LinkStatus.java').read_text().split('boolean takeCacheRead(boolean eligible)',1)[1].split('\n  }',1)[0]
-assert 'return eligible;' in initial_policy and 'return eligible&&' not in initial_policy
+initial_policy = (java / 'LinkStatus.java').read_text().split('boolean reserveFallback(boolean eligible)',1)[1].split('\n  }',1)[0]
+assert 'return eligible;' in initial_policy and 'initialObservation.lacksDashboardState()' in tecel and 'scheduleInitial(initialRecovery);' in tecel
 assert 'listener.subscriptionConfirmed()' in tecel and 'watchRequest<0&&commands.isEmpty()&&!historyBusy()' in tecel
 
 assert 'HUB=BASE+"/prod/das/Control"' in tecel

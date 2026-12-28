@@ -14,7 +14,7 @@ final class LinkStatus {
  static boolean recentClosedSession(long observed,long now){return observed>0&&now>=observed&&now-observed<120000L;}
  /** One initial observation window per foreground subscription, not periodic polling. */
  static final class InitialObservation {
-  static final long WINDOW_MS=15000L;
+  static final long WINDOW_MS=15000L, PUSH_GRACE_MS=5000L;
   long acknowledgedAt=-1;boolean consumed,connectedSeen,telemetrySeen;String state="";
   void acknowledge(long now){if(acknowledgedAt<0)acknowledgedAt=now;}
   void observe(String raw){
@@ -22,15 +22,18 @@ final class LinkStatus {
    state=raw==null?"":raw;
   }
   void telemetry(){telemetrySeen=true;}
+  private boolean guardSeen,engineSeen;
+  void dashboardFields(Boolean guard,Boolean engine){if(guard!=null)guardSeen=guard;if(engine!=null)engineSeen=engine;}
+  boolean lacksDashboardState(){return !(guardSeen&&engineSeen);}
   boolean pending(long now){
    if(telemetrySeen)return false;
    if(acknowledgedAt<0)return true;
    return !connectedSeen&&!"ConnectFailed".equals(state)&&now>=acknowledgedAt&&now-acknowledgedAt<WINDOW_MS;
   }
-  boolean takeCacheRead(boolean eligible){
+  boolean reserveFallback(boolean eligible){
    if(acknowledgedAt<0||consumed)return false;
    consumed=true;
-   // EventObject is a patch; even multiple useful fields do not certify a complete snapshot.
+   // A healthy Watch pushes status. One optional recovery is reserved, never sent at ACK.
    return eligible;
   }
  }
