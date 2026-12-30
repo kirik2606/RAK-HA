@@ -73,9 +73,14 @@ final class SyntheticProviderRouteChecks {
     DirectCloudModel.Vehicle initial=wire.read(api);
     check(initial.commands.contains("guard_on")&&"off".equals(WidgetExternal.value(initial,"guard")),source+" initial");
     check("off".equals(ProfileWidgetRead.directSnapshot(initial,source).values.get("guard")),source+" pinned initial");
-    boolean rejected=false;wire.denied=true;
-    try{rejected=!api.send("17","guard_on");}catch(DirectCloudApi.Failure expected){rejected=true;}
+    boolean rejected=false,typedRefusal=false;wire.denied=true;
+    try{rejected=!api.send("17","guard_on");}
+    catch(DirectCloudApi.CommandRefused refused){
+     check("zont".equals(source)&&"ZONT отклонил команду".equals(refused.getMessage()),source+" exact explicit refusal");
+     rejected=true;typedRefusal=true;
+    }catch(DirectCloudApi.Failure expected){rejected=true;}
     check(rejected&&wire.sends==1,source+" rejection/no replay");
+    check(typedRefusal=="zont".equals(source),source+" refusal category");
     wire.denied=false;
     Thread.sleep(3);long sent="zont".equals(source)?System.currentTimeMillis():wire.base*1000+1000;
     boolean ack=api.send("17","guard_on");
