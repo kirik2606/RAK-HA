@@ -45,8 +45,8 @@ jobs:
           done
           test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = dcf34f593f380f5cf3602cee86fedac0a113f667
-          git diff --exit-code dcf34f593f380f5cf3602cee86fedac0a113f667 HEAD -- app/src/main app/src/full app/src/noSms app/src/androidTest app/src/androidTestNoSms
+          test "$(git rev-parse HEAD^)" = c1c0aa8801f8ce5154b0ad52e64582f11f677213
+          git diff --exit-code c1c0aa8801f8ce5154b0ad52e64582f11f677213 HEAD -- app/src/main app/src/full app/src/noSms app/src/androidTest app/src/androidTestNoSms
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/calver-26.12.30.1" --jq .object.sha)" = "$GITHUB_SHA"
           git merge-base --is-ancestor 8e8213773a5c5a0e2123a2d795de8171ed57738b HEAD
           test "$(git rev-parse 8e8213773a5c5a0e2123a2d795de8171ed57738b:README.md)" = "$CURRENT_README"
