@@ -6,8 +6,9 @@ import android.os.SystemClock;
 /** Runs the production RakCommandJob with deterministic time and a cancellable fake connection. */
 public class CommandLifecycleRegressions {
  static int n;static void check(boolean value,String label){if(!value)throw new AssertionError(label);n++;}
- static CloudScreen start(String key){
-  CloudScreen c=new CloudScreen();RakCommandJob job=new RakCommandJob(c,key,0);c.rakCommand=job;
+ static CloudScreen start(String key){return start(key,0);}
+ static CloudScreen start(String key,int expected){
+  CloudScreen c=new CloudScreen();RakCommandJob job=new RakCommandJob(c,key,expected);c.rakCommand=job;
   c.pendingAction=new CloudScreen.PendingAction();
   try{var field=RakCommandJob.class.getDeclaredField("attempt");field.setAccessible(true);field.set(job,c.pendingAction);}catch(NoSuchFieldException baseline){}catch(Exception broken){throw new AssertionError(broken);}
   job.start();return c;
@@ -27,6 +28,11 @@ public class CommandLifecycleRegressions {
    check(closed,"in-flight connect was not cancelled");check(RakApiSession.sends==0,"command sent after retirement");
    System.out.println("A03 in-flight-cancel PASS, closed before connect returned; 0 executes");
   }catch(AssertionError e){System.out.println("A03 FAIL "+e);failures++;}
+  try{
+   RakApiSession.reset(false);SystemClock.time=1000;RakApiSession.lossAtPrepare=true;var c=start("autolaunch_on",2);await(c.finished);
+   check(RakApiSession.sends==0,"presence changes after prepare, before execute: 0 dispatch");
+   System.out.println("A04 START offline after prepare PASS, 0 executes");
+  }catch(AssertionError e){System.out.println("A04 FAIL "+e);failures++;}
   if(failures!=0)throw new AssertionError(failures+" failed");
  }
 }
@@ -52,7 +58,7 @@ class RakApiVehicle{
  static boolean explicitManualAction(JSONObject j,String a){return false;}static boolean autostartExtend(JSONObject a,JSONObject b,long n){return false;}
  static String baseline(String k,JSONObject j){return "base";}static String result(JSONObject j){return "result";}
  static class Access{
-  String vehicleProfile="epoch A";Access(Object a,String s){}boolean current(){return true;}
+  String vehicleProfile="epoch A",selected;Access(Object a,String s){selected=s;}boolean current(){return true;}
   RakApiSession connect()throws Exception{return connect(null);}
   RakApiSession connect(VehicleReadScope.Read r)throws Exception{
    RakApiSession.connectStarted.countDown();if(r!=null)r.attach(RakApiSession.cancelled::countDown);
@@ -62,13 +68,17 @@ class RakApiVehicle{
  }
 }
 class RakApiSession implements AutoCloseable{
- static CountDownLatch connectStarted,cancelled,resumeConnect;static boolean block;static int sends;
- static void reset(boolean b){block=b;sends=0;connectStarted=new CountDownLatch(1);cancelled=new CountDownLatch(1);resumeConnect=new CountDownLatch(1);}
+ static CountDownLatch connectStarted,cancelled,resumeConnect;static boolean block,lossAtPrepare;static int sends;
+ static void reset(boolean b){block=b;sends=0;lossAtPrepare=false;WidgetPresence.offline=false;connectStarted=new CountDownLatch(1);cancelled=new CountDownLatch(1);resumeConnect=new CountDownLatch(1);}
  static class Offer{}JSONObject capabilities(){return new JSONObject();}JSONObject state(){return new JSONObject();}
  JSONObject commandCheck(String a){return new JSONObject().put("available",true);}
- Offer prepareConfirmedCommand(String a,boolean b,boolean c){SystemClock.time+=16000;return new Offer();}
+ Offer prepareConfirmedCommand(String a,boolean b,boolean c){SystemClock.time+=16000;if(lossAtPrepare)WidgetPresence.offline=true;return new Offer();}
  Offer prepareConfirmedManualTecelStart(String a,boolean b,String s){throw new AssertionError();}
  Offer prepareConfirmedRetainedStart(String a,boolean b,String s){throw new AssertionError();}
  JSONObject executeConfirmedCommand(Offer o,boolean a){sends++;SystemClock.time+=6000;return new JSONObject().put("status","sent");}
  JSONObject commandStatus(String a,String id){throw new AssertionError();}public void close(){}
 }
+
+class ProfileWidgetRead{static class Route{}}
+class HaVehicleLinkSnapshot{static Object read(JSONObject caps,JSONObject fields,long now){return new Object();}}
+class WidgetPresence{static volatile boolean offline;static ProfileWidgetRead.Route active(Object c,String id){return new ProfileWidgetRead.Route();}static void record(Object c,ProfileWidgetRead.Route r,Object sample){}static boolean blocks(Object c,ProfileWidgetRead.Route r,int action){return offline&&action==AutostartState.START;}}

@@ -71,8 +71,11 @@ final class WidgetTransport implements AutoCloseable {
             for(String key:new String[]{"battery_voltage","rpm","speed","temperature"})ed.putString("unit_"+key,RakApiVehicle.unit(s.fields.optJSONObject(key)));
             for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,RakApiVehicle.permittedCommand(s.capabilities,RakApiVehicle.action(key))?"v1":"");
             boolean independent=RakApiVehicle.available(s.capabilities,"tecel_session_independent");
+            WidgetPresence.record(c,WidgetPresence.active(c,device),HaVehicleLinkSnapshot.read(s.capabilities,s.fields,s.received));
             AutostartState auto=RakApiVehicle.engineReadout(RakApiVehicle.autostart(s.fields,s.capabilities,s.received),s.fields);
-            ed.putBoolean("vehicle_refresh_resets_idle",wakeCapable(s.capabilities)).putBoolean("tecel_session_independent",independent).putInt("autostart_action",RakApiVehicle.autostartAction(s.fields,s.capabilities,s.received)).putLong("autostart_checked",s.received).apply();
+            int actual=RakApiVehicle.autostartAction(s.fields,s.capabilities,s.received);
+            int displayStart=HaVehicleLink.WidgetCacheAction.preserveOnlyPresenceVeto(actual,RakApiVehicle.widgetAutostartAction(s.fields,s.capabilities,s.received),HaVehicleLinkSnapshot.presence(s.fields,s.capabilities,s.received));
+            ed.putInt(WidgetPresence.PRESENTATION_AUTOSTART,displayStart).putBoolean("vehicle_refresh_resets_idle",wakeCapable(s.capabilities)).putBoolean("tecel_session_independent",independent).putInt("autostart_action",actual).putLong("autostart_checked",s.received).apply();
             String remote=auto.active==null?"unknown":auto.active?"on":"off";
             String physical=auto.running==null?"unknown":auto.running?"on":"off";
             VehicleWidgets.publish(c,device,values,!independent&&!"on".equals(values[9]),s.received,ids,null,physical,remote);

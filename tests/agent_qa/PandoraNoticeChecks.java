@@ -86,6 +86,16 @@ final class PandoraNoticeChecks {
   test(error(NEUTRAL).put("command",8),false,"foreign HTTP action");
   test(error(NEUTRAL).put("action_result",new JSONObject().put("77","sent")),false,"contradictory HTTP action response");
   otherAction("autolaunch_off");otherAction("autolaunch_extend");
+  AtomicInteger n=new AtomicInteger();
+  try(DirectCloudApi api=api(error("private-provider-message"),n,false)){
+   boolean rejection=false;try{api.send("77","autolaunch_on");}catch(java.io.IOException e){rejection="Pandora отклонила команду".equals(e.getMessage())&&!e.getMessage().contains("private-provider-message");}
+   check(rejection&&n.get()==1,"attributable status:error is refusal, not ACK/timeout, no raw provider text or retry");
+  }
+  n.set(0);
+  try(DirectCloudApi api=api(new JSONObject().put("action_result",new JSONObject().put("77","rejected")),n,false)){
+   boolean rejection=false;try{api.send("77","autolaunch_on");}catch(java.io.IOException e){rejection="Pandora отклонила команду".equals(e.getMessage());}
+   check(rejection&&n.get()==1,"exact matching legacy rejected literal is explicit refusal");
+  }
   streamChecks();
   System.out.println("Pandora neutral direct HTTP/WS checks: "+checks+" PASS");
  }

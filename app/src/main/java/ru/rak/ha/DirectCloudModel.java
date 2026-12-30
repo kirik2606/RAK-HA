@@ -62,7 +62,8 @@ final class DirectCloudModel {
   return true; // ZONT legacy IO does not report a measurement timestamp.
  }
  static long measuredAt(Vehicle v,String provider,String field,long received){
-  if(PANDORA.equals(provider)&&!"connection".equals(field)){
+  if(PANDORA.equals(provider)&&"connection".equals(field))return v.state.optLong("provider_presence_at",v.state.optLong("provider_online_at",0));
+  if(PANDORA.equals(provider)){
    JSONObject ages=v.state.optJSONObject("provider_field_at");
    if(ages!=null){String raw=PandoraStreamState.rawField(field);return ages.optLong(raw,0);}
    return v.state.optLong("provider_state_at",0);
@@ -196,8 +197,19 @@ final class DirectCloudModel {
   if(a instanceof Number&&b instanceof Number)try{return new java.math.BigDecimal(a.toString()).compareTo(new java.math.BigDecimal(b.toString()))==0;}catch(NumberFormatException invalid){return false;}
   return Objects.equals(a,b);
  }
+ static void starlineVehiclePresence(JSONObject state,Boolean online,long activity,long receipt)throws JSONException{
+  if(online==null||activity<=0||activity>receipt)return;
+  state.put("starline_presence_online",online).put("starline_presence_activity_at",activity).put("starline_presence_at",receipt);
+ }
+ static void mergeStarlinePresence(JSONObject out,JSONObject patch)throws JSONException{
+  Boolean next=bool(patch.opt("starline_presence_online"));long activity=patch.optLong("starline_presence_activity_at",0),receipt=patch.optLong("starline_presence_at",0);
+  Boolean prior=bool(out.opt("starline_presence_online"));long oldActivity=out.optLong("starline_presence_activity_at",0);
+  if(next==null||receipt<=0||activity<=0||activity>receipt||prior!=null&&(activity<oldActivity||activity==oldActivity&&(Objects.equals(prior,next)||next)))return;
+  starlineVehiclePresence(out,next,activity,receipt);
+ }
  static JSONObject mergeStarlineFields(JSONObject before,JSONObject patch)throws JSONException{
   JSONObject out=new JSONObject(before.toString());
+  mergeStarlinePresence(out,patch);
   JSONObject ages=patch.optJSONObject("starline_field_at"),precise=patch.optJSONObject("starline_field_precise");
   if(ages!=null){
    Iterator<String> keys=ages.keys();
@@ -292,6 +304,7 @@ final class DirectCloudModel {
   if(physical>now+30000)physical=0;
   JSONObject state=new JSONObject(),car=object(raw,"car_state");Set<String> commands=new HashSet<>();
   toggle(state,"connection_state",online,"Connected","Disconnected");
+  starlineVehiclePresence(state,online,activity,now);
   starlinePresence(state,raw,"status",activity,false,"connection_state");
   starlineStateProjection(state,car,physical>0?physical:activity,physical>0);
   markFutureFields(state,now);
@@ -353,7 +366,7 @@ final class DirectCloudModel {
   JSONObject patch=new JSONObject();
   Object status=data.opt("status");
   if(status instanceof Integer&&((Integer)status==1||(Integer)status==2))
-   toggle(patch,"connection_state",(Integer)status==1,"Connected","Disconnected");
+   {toggle(patch,"connection_state",(Integer)status==1,"Connected","Disconnected");starlineVehiclePresence(patch,(Integer)status==1,activity,now);}
   if(activity>0)starlinePresence(patch,data,"status",activity,false,"connection_state");
   starlineStateProjection(patch,car,measured,true);
   markFutureFields(patch,now);
@@ -367,13 +380,57 @@ final class DirectCloudModel {
   JSONObject state=mergeStarlineFields(prior.state,incoming.state);
   return new Vehicle(incoming.id,incoming.name,state,incoming.commands,incoming.starControls,Math.max(incoming.activity,prior.activity));
  }
+ // Read-only vehicle status with two independent clocks. Receipt of a cloud read
+ // is not a measurement; provider status has its documented scoped clock only.
+ static HaVehicleLink.Snapshot presenceSnapshot(Vehicle v,String provider,long now){
+  if(v==null)return new HaVehicleLink.Snapshot(false,0,0);
+  long physical=0;
+  for(String key:new String[]{"guard","ignition","engine_running","rpm","speed","battery_voltage"}){
+   if(STARLINE.equals(provider)&&(!object(v.state,"starline_field_precise").optBoolean(starlineFieldKey(key))||object(v.state,"starline_future_on_receipt").optBoolean(starlineFieldKey(key))))continue;
+   if(PANDORA.equals(provider)&&object(v.state,"provider_future_on_receipt").optBoolean(PandoraStreamState.rawField(key)))continue;
+   if(ZONT.equals(provider)&&!"battery_voltage".equals(key))continue;
+   String field="ignition".equals(key)?"ignition_switch":"battery_voltage".equals(key)?"accum_voltage":key;
+   Object value=v.state.opt(field);
+   boolean present="guard".equals(key)?"SafeGuardOn".equals(value)||"SafeGuardOff".equals(value):
+      "ignition".equals(key)?"EngineOn".equals(value)||"EngineOff".equals(value):
+      "engine_running".equals(key)?value instanceof Boolean:numeric(value,true)!=null;
+   if(!present)continue;
+   long at=measuredAt(v,provider,key,0);
+   if(at>0&&at<=now)physical=Math.max(physical,at);
+  }
+  long statusAt=measuredAt(v,provider,"connection",0);
+  String status=v.state.optString("connection_state");
+  if(PANDORA.equals(provider)&&v.state.has("provider_presence_at")){
+    Boolean explicit=bool(v.state.opt("provider_presence_online"));
+    status=explicit==null?"":explicit?"Connected":"Disconnected";
+  }
+  long activity=0;
+  if(STARLINE.equals(provider)){
+    Boolean explicit=bool(v.state.opt("starline_presence_online"));
+    activity=v.state.optLong("starline_presence_activity_at",0);statusAt=v.state.optLong("starline_presence_at",0);
+    status=explicit==null||activity<=0||activity>statusAt?"":explicit?"Connected":"Disconnected";
+  }
+  if(statusAt>now)statusAt=0;
+  // online_utc may be a transition clock, so old true never acts as live.
+  return new HaVehicleLink.Snapshot(true,physical,physical,
+    "Disconnected".equals(status)?statusAt:0,0,"Connected".equals(status)?statusAt:0,
+    "Disconnected".equals(status)?activity:0,"Connected".equals(status)?activity:0);
+ }
+ static long presenceWindow(String provider){return PANDORA.equals(provider)?180000L:STARLINE.equals(provider)?660000L:AutostartState.SAMPLE_MS;}
+ static HaVehicleLink.View presence(Vehicle v,String provider,long now){
+  HaVehicleLink.Snapshot sample=presenceSnapshot(v,provider,now);
+  return HaVehicleLink.presenceView(sample.latestAt,sample.offlineAt,sample.onlineAt,sample.onlineActivity,now,presenceWindow(provider));
+ }
  // Explicit human Start is a bound capability, not a proof of vehicle state.
  // The stricter live reducer still owns Stop, Extend, display and observations.
- static int manualEngineAction(Vehicle v,String provider,long now,long elapsed){
+ static int manualEngineAction(Vehicle v,String provider,long now,long elapsed){return manualEngineAction(v,provider,now,elapsed,true);}
+ static HaVehicleLink.WidgetCacheAction widgetEngineAction(Vehicle v,String provider,long now,long elapsed){return new HaVehicleLink.WidgetCacheAction(manualEngineAction(v,provider,now,elapsed,false));}
+ private static int manualEngineAction(Vehicle v,String provider,long now,long elapsed,boolean checkPresence){
   if(v==null||!(STARLINE.equals(provider)||PANDORA.equals(provider)||ZONT.equals(provider)))return AutostartState.NONE;
   AutostartState live=autostart(v,provider,now,elapsed);
   if(live.action()==AutostartState.STOP)return v.commands.contains("autolaunch_off")?AutostartState.STOP:AutostartState.NONE;
   JSONObject s=v.state;
+  if(checkPresence&&presence(v,provider,now).blocksStart(AutostartState.START))return AutostartState.NONE;
   if(!v.commands.contains("autolaunch_on")||Boolean.TRUE.equals(s.opt("remote_start"))
       ||"starting".equals(s.opt("remote_start_phase"))||"on".equals(s.opt("remote_start_phase"))
       ||"blocked".equals(s.opt("remote_start_readiness"))

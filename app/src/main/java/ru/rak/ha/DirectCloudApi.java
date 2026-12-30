@@ -21,6 +21,9 @@ final class DirectCloudApi implements AutoCloseable {
  static final class Failure extends IOException {
   final boolean auth,limited;Failure(String message,boolean auth,boolean limited){super(message);this.auth=auth;this.limited=limited;}
  }
+ static final class CommandRefused extends IOException {
+  CommandRefused(String message){super(message);}
+ }
  static final class Reply {
   final Object value;final Headers headers;
   Reply(Object value,Headers headers){this.value=value;this.headers=headers;}
@@ -178,7 +181,10 @@ final class DirectCloudApi implements AutoCloseable {
   Map<String,String> headers=new HashMap<>();headers.put("X-ZONT-Client",secret(credentials,"client_email"));headers.put("X-ZONT-Token",secret(credentials,"token"));
   JSONObject o=request(url(ZONT_API,path),body==null?null:json(body),headers).object();
   if("load_data".equals(path)){if(o.optJSONArray("responses")==null)throw new Failure("Некорректная история ZONT",false,false);}
-  else if(!Boolean.TRUE.equals(o.opt("ok")))throw new Failure("ZONT отклонил запрос",false,false);return o;
+  else if(!Boolean.TRUE.equals(o.opt("ok"))){
+   if("set_io_port".equals(path)&&Boolean.FALSE.equals(o.opt("ok")))throw new CommandRefused("ZONT отклонил команду");
+   throw new Failure("ZONT отклонил запрос",false,false);
+  }return o;
  }
  JSONObject zontToken(String user,String password,String contact)throws Exception{
   Map<String,String> headers=new HashMap<>();headers.put("X-ZONT-Client",contact);headers.put("Authorization",Credentials.basic(user,password,StandardCharsets.UTF_8));
@@ -202,6 +208,18 @@ final class DirectCloudApi implements AutoCloseable {
    if(code==401||code==403)throw new Failure("Требуется повторная авторизация",true,false);
    if(code!=200)throw new Failure("Pandora отклонила Alive",false,false);
   }finally{if(active==call)active=null;}
+ }
+ static boolean pandoraExplicitCommandError(JSONObject reply,String id,String action)throws Exception{
+  if(reply==null)return false;
+  JSONObject actions=reply.optJSONObject("action_result");
+  boolean legacy=actions!=null&&actions.length()==1&&"rejected".equals(actions.opt(id))&&(!reply.has("status")||"error".equals(reply.opt("status")));
+  boolean modern=!reply.has("action_result")&&"error".equals(reply.opt("status"))&&reply.opt("error_text") instanceof String&&!reply.optString("error_text").trim().isEmpty();
+  if(!legacy&&!modern)return false;
+  for(String key:new String[]{"id","dev_id","device_id"})if(reply.has(key)&&!id.equals(DirectCloudModel.id(reply.opt(key))))return false;
+  if(reply.has("command")){
+   Object code=reply.opt("command");if(!(code instanceof Integer||code instanceof Long)||((Number)code).longValue()!=DirectCloudModel.pandoraCommand(action))return false;
+  }
+  return true;
  }
  static boolean pandoraCommandAck(JSONObject reply,String id){
   if(!reply.isNull("error_text")&&!reply.optString("error_text","").isEmpty())return false;
@@ -452,6 +470,7 @@ final class DirectCloudApi implements AutoCloseable {
       ?request(new Request.Builder().url(route).header("Accept","application/json").post(body).build(),()->pandoraStartDispatch.accept(SystemClock.elapsedRealtime())).object()
       :request(route,body,Collections.emptyMap()).object();
   if(PandoraNeutralNotice.explicitPostRefusal(reply,id,action))throw new PandoraNeutralNotice.Refusal();
+  if(pandoraExplicitCommandError(reply,id,action))throw new CommandRefused("Pandora отклонила команду");
   return pandoraCommandAck(reply,id);
  }
  @Override public void close(){closed=true;zontGps.clear();Call call=active;if(call!=null)call.cancel();}

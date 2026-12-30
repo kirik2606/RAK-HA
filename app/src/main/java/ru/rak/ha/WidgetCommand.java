@@ -77,7 +77,10 @@ public final class WidgetCommand extends BroadcastReceiver {
       message="Команда недоступна";return;
      }
      WidgetTransport.Snapshot before=new WidgetTransport.Snapshot(RakApiVehicle.fields(session.state()),caps);
+     ProfileWidgetRead.Route presenceRoute=WidgetPresence.active(c,grant.device);
+     WidgetPresence.record(c,presenceRoute,HaVehicleLinkSnapshot.read(before.capabilities,before.fields,System.currentTimeMillis()));
      transport.publish(before);
+     if(WidgetPresence.blocks(c,presenceRoute,i)){message="Автомобиль не в сети";return;}
      if(i>=2&&RakApiVehicle.autostartAction(before.fields,caps,System.currentTimeMillis())!=i){message="Нет подтверждённого состояния автозапуска";return;}
      String field=i<2?"guard":RakApiVehicle.engineField(caps,before.fields);String value=RakApiVehicle.commandValue(field,before.fields.optJSONObject(field));
      boolean explicit=RakApiVehicle.explicitManualAction(caps,action);
@@ -96,6 +99,7 @@ public final class WidgetCommand extends BroadcastReceiver {
       if(!cache.edit().putLong("command_until",attempt.wallDeadline).putLong(HA_PENDING_ELAPSED,attempt.reservationDeadline)
         .putLong("command_started",attempt.reservedWall).putString("command_device",grant.device).putBoolean("command_sent",true).commit())return;
       if(!valid.getAsBoolean())return;
+      if(WidgetPresence.blocks(c,presenceRoute,i)){message="Автомобиль не в сети";return;}
       executing=true;attempt.start();
       org.json.JSONObject response=session.executeConfirmedCommand(offer,true);
       String status=response.optString("status");

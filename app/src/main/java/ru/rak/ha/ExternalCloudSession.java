@@ -139,20 +139,23 @@ final class ExternalCloudSession implements AutoCloseable {
   schedule("pandora".equals(provider)&&streamReady?300000:"zont".equals(provider)||"starline".equals(provider)?300000:120000);}
  void command(String id,String key){if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}busy=true;c.ui.removeCallbacks(poll);c.ui.removeCallbacks(commandPoll);commandReadUntil=0;
   CloudScreen.PendingAction pending=c.pendingAction;
-  new Thread(()->{boolean executed=false,neutralRefused=false;try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;if(pending!=null){
+  new Thread(()->{boolean executed=false,neutralRefused=false,offlineVeto=false;String rejected="";try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;if("autolaunch_on".equals(key)&&WidgetPresence.blocks(c.a,WidgetPresence.active(c.a,id),AutostartState.START)){offlineVeto=true;return;}if(pending!=null){
     String field=key.startsWith("guard_")?"guard":pending.entity.endsWith("_remote_start")?"remote_start":
       pending.entity.endsWith("_engine_running")?"engine_running":"rpm";
     if(latest!=null&&id.equals(latest.id))pending.externalBefore=DirectCloudModel.externalProofAt(latest,provider,field);
     pending.sentWall=System.currentTimeMillis();
    }executed=api.send(id,key,at->{if(pending!=null)pending.pandoraDispatch=at;});}
    catch(PandoraNeutralNotice.Refusal e){neutralRefused=true;}
+   catch(DirectCloudApi.CommandRefused e){rejected=e.getMessage();}
    catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{
-   final boolean refusal=neutralRefused;
+   final boolean refusal=neutralRefused,offline=offlineVeto;final String rejectedDetail=rejected;
    final boolean confirmed=executed&&"starline".equals(provider)&&!key.startsWith("autolaunch_");
    c.ui.post(()->{busy=false;if(!current())return;
-    if(refusal&&pending!=null&&c.pendingAction==pending&&pending.session==generation&&device.equals(pending.device)&&SystemClock.elapsedRealtime()<pending.deadline){
+    if(offline&&pending!=null&&c.pendingAction==pending)c.endAction(false,"Команда не отправлена","Автомобиль не в сети");
+    else if(refusal&&pending!=null&&c.pendingAction==pending&&pending.session==generation&&device.equals(pending.device)&&SystemClock.elapsedRealtime()<pending.deadline){
      c.endAction(false,"Команда отклонена",PandoraNeutralNotice.HTTP_DETAIL);
-    }else if(confirmed&&pending!=null&&c.pendingAction==pending)c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");
+    }else if(!rejectedDetail.isEmpty()&&pending!=null&&c.pendingAction==pending&&pending.session==generation&&device.equals(pending.device)&&SystemClock.elapsedRealtime()<pending.deadline)c.endAction(false,"Команда отклонена",rejectedDetail);
+    else if(confirmed&&pending!=null&&c.pendingAction==pending)c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");
     startCommandReads();
    });}},"external-command").start();
  }
@@ -160,11 +163,12 @@ final class ExternalCloudSession implements AutoCloseable {
   if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}
   busy=true;c.ui.removeCallbacks(poll);c.ui.removeCallbacks(commandPoll);commandReadUntil=0;
   new Thread(()->{
-   boolean acknowledged=false;
-   try{if(current()&&LegalScreen.accepted(c.p)&&!SecureStorage.deviceLocked(c.a))acknowledged=api.send(id,key);}catch(Exception ignored){/* Never retry an uncertain command. */}
-   final boolean accepted=acknowledged;
+   boolean acknowledged=false;String rejected="";
+   try{if(current()&&LegalScreen.accepted(c.p)&&!SecureStorage.deviceLocked(c.a))acknowledged=api.send(id,key);}catch(DirectCloudApi.CommandRefused e){rejected=e.getMessage();}catch(Exception ignored){/* Never retry an uncertain command. */}
+   final boolean accepted=acknowledged;final String rejectedDetail=rejected;
    c.ui.post(()->{busy=false;if(!current())return;if(c.pendingAction==pending){
-    if(accepted&&"starline".equals(provider)&&!"autolaunch_extend".equals(key))c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");else c.endAction(false,accepted?"Команда принята сервером":"Результат не подтверждён",accepted?"Выполнение автомобилем не подтверждено.":"Проверьте автомобиль перед повторной командой.");
+    if(!rejectedDetail.isEmpty())c.endAction(false,"Команда отклонена",rejectedDetail);
+    else if(accepted&&"starline".equals(provider)&&!"autolaunch_extend".equals(key))c.endAction(true,"Команда выполнена","StarLine подтвердил выполнение команды.");else c.endAction(false,accepted?"Команда принята сервером":"Результат не подтверждён",accepted?"Выполнение автомобилем не подтверждено.":"Проверьте автомобиль перед повторной командой.");
    }startCommandReads();c.queue();});
   },"external-additional-command").start();
  }

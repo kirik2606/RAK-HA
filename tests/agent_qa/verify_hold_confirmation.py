@@ -69,6 +69,11 @@ public final class HoldConfirmationReplay {
   check(profile.tecel.sends==0,"profile changed while confirmation open: no dispatch");
   Fixture changed=previous();changed.press(false);changed.gen++;
   changed.a.accept.run();check(changed.tecel.sends==0,"confirmation cannot send after route generation changes");
+  Fixture offline=previous();offline.press(false);
+  offline.offline=true;offline.a.accept.run();
+  check(offline.tecel.sends==0,"presence veto received after opening confirmation: zero dispatch");
+  Fixture alreadyOffline=previous();alreadyOffline.offline=true;alreadyOffline.press(true);
+  check(alreadyOffline.tecel.sends==0,"explicit presence veto before recognized hold: zero dispatch");
   TecelHumanStartChecks.run();
   System.out.println("CloudScreen recognized hold/tap replay: "+n+" checks PASS; existing TecelHumanStartChecks PASS");
  }
@@ -79,7 +84,8 @@ final class Fixture {
  final TecelManualStart interlocks=new TecelManualStart("");
  final Map<String,String> requests=new HashMap<>(),devices=Map.of("synthetic-device","fixture");
  final Map<String,TecelRetainedStart> tecelRetainedStarts=new HashMap<>();
- int gen=1;boolean ready=true,active=true,running,storeAllowed=true;
+ int gen=1;boolean ready=true,active=true,running,storeAllowed=true,offline;
+ boolean vehicleOffline(){return offline;}
  long persisted;String selected="synthetic-device";
  final FakeTecel tecel=new FakeTecel(this);final External external=null;
  Object rakLive;NativeCachedAutostart rakNativeAutostart;RakCommandJob rakCommand;PendingAction pendingAction;

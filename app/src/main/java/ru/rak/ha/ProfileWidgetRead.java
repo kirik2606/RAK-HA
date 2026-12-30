@@ -122,7 +122,7 @@ public final class ProfileWidgetRead extends Worker {
   final Map<String,String> units=new HashMap<>();
   final Map<String,Long> displayClock=new HashMap<>();final Map<String,Integer> displayRanks=new HashMap<>();
   final Set<String> commands=new HashSet<>();
-  long guardAt,rpmAt,connectionAt,activity;int autostartAction=AutostartState.NONE;
+  HaVehicleLink.Snapshot presence;long guardAt,rpmAt,connectionAt,activity;int autostartAction=AutostartState.NONE,presentationAutostart=AutostartState.NONE;
   String engine="",remote="";
   boolean stale=true,sessionIndependent,wakeCapable;
  }
@@ -154,21 +154,21 @@ public final class ProfileWidgetRead extends Worker {
   }finally{external=null;}
  }
  static DataSnapshot haSnapshot(JSONObject fields,JSONObject caps){
-  DataSnapshot out=new DataSnapshot();
+  DataSnapshot out=new DataSnapshot();out.presence=HaVehicleLinkSnapshot.read(caps,fields,System.currentTimeMillis());
   for(String k:VehicleWidgets.KEYS){JSONObject field=fields.optJSONObject(k);out.values.put(k,RakApiVehicle.value(k,field));out.units.put(k,RakApiVehicle.unit(field));}
   for(String key:WidgetCommand.KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key)))out.commands.add(key);
-  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");out.wakeCapable=WidgetTransport.wakeCapable(caps);AutostartState auto=RakApiVehicle.engineReadout(RakApiVehicle.autostart(fields,caps,System.currentTimeMillis()),fields);out.autostartAction=RakApiVehicle.autostartAction(fields,caps,System.currentTimeMillis());out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
+  out.sessionIndependent=RakApiVehicle.available(caps,"tecel_session_independent");out.wakeCapable=WidgetTransport.wakeCapable(caps);AutostartState auto=RakApiVehicle.engineReadout(RakApiVehicle.autostart(fields,caps,System.currentTimeMillis()),fields);out.autostartAction=RakApiVehicle.autostartAction(fields,caps,System.currentTimeMillis());out.presentationAutostart=HaVehicleLink.WidgetCacheAction.preserveOnlyPresenceVeto(out.autostartAction,RakApiVehicle.widgetAutostartAction(fields,caps,System.currentTimeMillis()),HaVehicleLinkSnapshot.presence(fields,caps,System.currentTimeMillis()));out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.stale=!out.sessionIndependent&&!"on".equals(out.values.get("connection"));return out;
  }
  static DataSnapshot directSnapshot(DirectCloudModel.Vehicle v,String source){
-  DataSnapshot out=new DataSnapshot();long now=System.currentTimeMillis();
+  DataSnapshot out=new DataSnapshot();long now=System.currentTimeMillis();out.presence=DirectCloudModel.presenceSnapshot(v,source,now);
   for(String k:VehicleWidgets.KEYS)out.values.put(k,WidgetExternal.value(v,k));
   for(String[] m:TecelModel.SENSORS)out.units.put(m[0],m[2]);
   out.displayClock.putAll(WidgetViewStore.external(v,source));out.displayRanks.putAll(WidgetViewStore.ranks(v,source));
-  out.commands.addAll(v.commands);AutostartState auto=DirectCloudModel.autostart(v,source,now,android.os.SystemClock.elapsedRealtime());out.autostartAction=DirectCloudModel.manualEngineAction(v,source,now,android.os.SystemClock.elapsedRealtime());out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.activity=v.activity;
-  out.guardAt=WidgetExternal.known(out.values.get("guard"))&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"guard",now):0;out.rpmAt=WidgetExternal.known(out.engine)&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"rpm",now):0;out.connectionAt=WidgetExternal.known(out.values.get("connection"))?now:0;
+  out.commands.addAll(v.commands);AutostartState auto=DirectCloudModel.autostart(v,source,now,android.os.SystemClock.elapsedRealtime());out.autostartAction=DirectCloudModel.manualEngineAction(v,source,now,android.os.SystemClock.elapsedRealtime());out.presentationAutostart=HaVehicleLink.WidgetCacheAction.preserveOnlyPresenceVeto(out.autostartAction,DirectCloudModel.widgetEngineAction(v,source,now,android.os.SystemClock.elapsedRealtime()),DirectCloudModel.presence(v,source,now));out.engine=auto.running==null?"unknown":auto.running?"on":"off";out.remote=auto.active==null?"unknown":auto.active?"on":"off";out.activity=v.activity;
+  out.guardAt=WidgetExternal.known(out.values.get("guard"))&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"guard",now):0;out.rpmAt=WidgetExternal.known(out.engine)&&WidgetExternal.fresh(v,source)?DirectCloudModel.measuredAt(v,source,"rpm",now):0;out.connectionAt=WidgetExternal.known(out.values.get("connection"))?now:0; // Existing action-admission receipt, not vehicle-presence clock.
   out.stale=!"on".equals(out.values.get("connection"))||!WidgetExternal.fresh(v,source);return out;
  }
- static void mirrorActive(Context c,String device,long received){synchronized(WidgetCommand.lock){SharedPreferences settings=SecureStorage.prefs(c);Route route=Route.capture(settings,VehicleProfiles.active(settings));if(route==null||!route.current(c)||!device.equals(route.device))return;SharedPreferences active=c.getSharedPreferences(VehicleWidgets.CACHE,0),saved=cache(c,route.id);if(!device.equals(active.getString("device",""))||!route.source.equals(active.getString("source",""))||active.getLong("received",0)!=received||received<saved.getLong("received",0)&&route.identity.equals(saved.getString("identity","")))return;SharedPreferences.Editor ed=saved.edit().putString("identity",route.identity).putString("source",route.source).putString("device",device).putLong("received",received).putBoolean("stale",active.getBoolean("stale",true)).putBoolean("tecel_session_independent",active.getBoolean("tecel_session_independent",false)).putBoolean("vehicle_refresh_resets_idle",active.getBoolean("vehicle_refresh_resets_idle",false));for(String key:VehicleWidgets.KEYS){ed.putString(key,active.getString(key,""));ed.putString("unit_"+key,active.getString("unit_"+key,""));}for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,active.getString("cmd_"+key,""));for(String key:new String[]{"field_guard_at","field_rpm_at","field_connection_at","starline_activity"})ed.putLong(key,active.getLong(key,0));for(String key:new String[]{"engine_running","remote_start"})ed.putString(key,active.getString(key,""));ed.putInt("autostart_action",active.getInt("autostart_action",-1)).putLong("autostart_checked",active.getLong("autostart_checked",0)).apply();}}
+ static void mirrorActive(Context c,String device,long received){synchronized(WidgetCommand.lock){SharedPreferences settings=SecureStorage.prefs(c);Route route=Route.capture(settings,VehicleProfiles.active(settings));if(route==null||!route.current(c)||!device.equals(route.device))return;SharedPreferences active=c.getSharedPreferences(VehicleWidgets.CACHE,0),saved=cache(c,route.id);if(!device.equals(active.getString("device",""))||!route.source.equals(active.getString("source",""))||active.getLong("received",0)!=received||received<saved.getLong("received",0)&&route.identity.equals(saved.getString("identity","")))return;SharedPreferences.Editor ed=saved.edit().putString("identity",route.identity).putString("source",route.source).putString("device",device).putLong("received",received).putBoolean("stale",active.getBoolean("stale",true)).putBoolean("tecel_session_independent",active.getBoolean("tecel_session_independent",false)).putBoolean("vehicle_refresh_resets_idle",active.getBoolean("vehicle_refresh_resets_idle",false));for(String key:VehicleWidgets.KEYS){ed.putString(key,active.getString(key,""));ed.putString("unit_"+key,active.getString("unit_"+key,""));}for(String key:WidgetCommand.KEYS)ed.putString("cmd_"+key,active.getString("cmd_"+key,""));for(String key:new String[]{"field_guard_at","field_rpm_at","field_connection_at","starline_activity"})ed.putLong(key,active.getLong(key,0));for(String key:new String[]{"engine_running","remote_start"})ed.putString(key,active.getString(key,""));ed.putInt(WidgetPresence.PRESENTATION_AUTOSTART,active.getInt(WidgetPresence.PRESENTATION_AUTOSTART,AutostartState.NONE)).putInt("autostart_action",active.getInt("autostart_action",-1)).putLong("autostart_checked",active.getLong("autostart_checked",0)).apply();}}
  // A successful authoritative device list missing the target is distinct from a network failure.
  static final class VehicleRemoved extends java.io.IOException {}
  static boolean accessLost(Exception e){
@@ -180,7 +180,7 @@ public final class ProfileWidgetRead extends Worker {
  static void forgetValues(SharedPreferences p){
   SharedPreferences.Editor e=p.edit().putBoolean("stale",true);
   for(String k:new String[]{"identity","received","device","source","sig","engine_running","remote_start","autostart_action",
-     "autostart_checked","starline_activity","field_guard_at","field_rpm_at","field_connection_at","tecel_session_independent","vehicle_refresh_resets_idle",WidgetViewStore.KEY})e.remove(k);
+     WidgetPresence.PRESENTATION_AUTOSTART,WidgetPresence.ID,WidgetPresence.PHYSICAL,WidgetPresence.OFFLINE,WidgetPresence.ONLINE,WidgetPresence.OFFLINE_ACTIVITY,WidgetPresence.ONLINE_ACTIVITY,"autostart_checked","starline_activity","field_guard_at","field_rpm_at","field_connection_at","tecel_session_independent","vehicle_refresh_resets_idle",WidgetViewStore.KEY})e.remove(k);
   for(String k:VehicleWidgets.KEYS){e.remove(k);e.remove("id_"+k);e.remove("unit_"+k);}
   for(String k:WidgetCommand.KEYS)e.remove("cmd_"+k);e.apply();
  }
@@ -196,7 +196,8 @@ public final class ProfileWidgetRead extends Worker {
  static boolean publish(Context c,Route r,DataSnapshot out){
   synchronized(WidgetCommand.lock){
    if(!r.current(c))return false;
-   SharedPreferences.Editor ed=cache(c,r.id).edit().putString("identity",r.identity).putString("source",r.source).putString("device",r.device).putLong("received",System.currentTimeMillis()).putBoolean("stale",out.stale).putBoolean("tecel_session_independent",out.sessionIndependent).putBoolean("vehicle_refresh_resets_idle",out.wakeCapable).putLong("field_guard_at",out.guardAt).putLong("field_rpm_at",out.rpmAt).putLong("field_connection_at",out.connectionAt).putLong("starline_activity",out.activity).putString("engine_running",out.engine).putString("remote_start",out.remote).putInt("autostart_action",out.autostartAction).putLong("autostart_checked",System.currentTimeMillis());
+   WidgetPresence.record(c,r,out.presence);
+   SharedPreferences.Editor ed=cache(c,r.id).edit().putString("identity",r.identity).putString("source",r.source).putString("device",r.device).putLong("received",System.currentTimeMillis()).putBoolean("stale",out.stale).putBoolean("tecel_session_independent",out.sessionIndependent).putBoolean("vehicle_refresh_resets_idle",out.wakeCapable).putLong("field_guard_at",out.guardAt).putLong("field_rpm_at",out.rpmAt).putLong("field_connection_at",out.connectionAt).putLong("starline_activity",out.activity).putString("engine_running",out.engine).putString("remote_start",out.remote).putInt(WidgetPresence.PRESENTATION_AUTOSTART,out.presentationAutostart).putInt("autostart_action",out.autostartAction).putLong("autostart_checked",System.currentTimeMillis());
    for(String k:VehicleWidgets.KEYS){ed.putString(k,out.values.getOrDefault(k,""));ed.putString("unit_"+k,out.units.getOrDefault(k,""));}
    for(String k:WidgetCommand.KEYS)ed.putString("cmd_"+k,out.commands.contains(k)?k:"");
    if(!ed.commit())return false;
@@ -221,6 +222,8 @@ public final class ProfileWidgetRead extends Worker {
       for(String[] m:TecelModel.BINARY)if(TecelModel.touched(patch,m[1]))observed.put(m[0],now);
       for(String[] m:TecelModel.SENSORS)if(TecelModel.touched(patch,m[1]))observed.put(m[0],now);
       DataSnapshot out=new DataSnapshot();
+      long exchange=VehicleSafety.observedMillis(TecelModel.value(raw,"last_device_exchange_time"));
+      if(exchange>0&&exchange<=wall)out.presence=new HaVehicleLink.Snapshot(true,0,0,0,exchange);
       for(String[] m:TecelModel.BINARY)if(observed.containsKey(m[0]))out.values.put(m[0],TecelModel.binary(m[0],TecelModel.value(raw,m[1])));
       for(String[] m:TecelModel.SENSORS)if(observed.containsKey(m[0])){out.values.put(m[0],TecelModel.sensorValue(raw,m[0],m[1]));out.units.put(m[0],m[2]);}
       out.displayClock.putAll(displayClock);

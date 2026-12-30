@@ -68,23 +68,46 @@ final class HaVehicleLinkSnapshot {
         long received=VehicleSafety.observedMillis(RakApiVehicle.observed(row));
         return at>0&&at<=received&&received<=now?at:0;
     }
+    /** New optional native provider report. Never reinterpret legacy HA connection state. */
+    private static long reportAt(JSONObject caps,JSONObject fields,long now,boolean online){
+        if(fields==null||caps!=null&&RakApiVehicle.available(caps,"tecel_session_independent"))return 0;
+        JSONObject row=fields.optJSONObject("connection");
+        if(row==null||row.optBoolean("last_known",false)||!RakApiVehicle.directEvidence(row))return 0;
+        JSONObject report=row.optJSONObject("vehicle_presence");
+        if(report==null||!(report.opt("online") instanceof Boolean)||!Boolean.valueOf(online).equals(report.opt("online"))||
+            !java.util.Arrays.asList("pandora_status","starline_status","zont_status").contains(report.optString("basis"))||
+            !(online?"on":"off").equals(RakApiVehicle.value("connection",row)))return 0;
+        Object stamp=report.opt("observed_at");
+        long at=stamp instanceof String?VehicleSafety.observedMillis((String)stamp):0;
+        long receipt=VehicleSafety.observedMillis(RakApiVehicle.observed(row));
+        if("pandora_status".equals(report.optString("basis"))){
+            if(at!=VehicleSafety.observedMillis(RakApiVehicle.measured(row)))return 0;
+        }else if(at!=receipt)return 0;
+        if("starline_status".equals(report.optString("basis"))&&!report.has("activity_at"))return 0;
+        if(report.has("activity_at")){
+            Object a=report.opt("activity_at");long activity=a instanceof String?VehicleSafety.observedMillis((String)a):0;
+            if(activity<=0||activity>at)return 0;
+        }
+        return at>0&&at<=receipt&&receipt<=now?at:0;
+    }
     static HaVehicleLink.Snapshot read(JSONObject caps,JSONObject fields,long now){
-        if(!nativeSource(caps,fields)||fields==null)return new HaVehicleLink.Snapshot(false,0,0);
+        long offlineAt=reportAt(caps,fields,now,false),onlineAt=reportAt(caps,fields,now,true);
+        if(fields==null||!nativeSource(caps,fields)&&offlineAt==0&&onlineAt==0)return new HaVehicleLink.Snapshot(false,0,0);
         long coreAt=0,latestAt=0;
         for(String key:CORE){
             long at=measuredField(fields,key,now);
             latestAt=Math.max(latestAt,at);
             if(HaVehicleLink.currentStamp(at,now))coreAt=Math.max(coreAt,at);
         }
-        // A newly reported door is real data for that door, not a way to
-        // change refresh admission (coreAt), infer engine state or grant a command.
         for(String key:DISPLAY_ONLY)latestAt=Math.max(latestAt,measuredField(fields,key,now));
         for(String key:DOORS)latestAt=Math.max(latestAt,measuredField(fields,key,now));
-        // A sleeping Tecel session can be closed while its scoped vehicle
-        // observations are current. Connection=on is never proof by itself.
-        boolean independent=caps!=null&&RakApiVehicle.available(caps,"tecel_session_independent");
-        long offlineAt=!independent&&"off".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection")))?
-            currentField(fields,"connection",now):0;
-        return new HaVehicleLink.Snapshot(true,coreAt,latestAt,offlineAt,tecelExchange(caps,fields,now));
+        JSONObject row=fields.optJSONObject("connection"),report=row==null?null:row.optJSONObject("vehicle_presence");
+        long activity=report!=null&&"starline_status".equals(report.optString("basis"))?VehicleSafety.observedMillis(report.optString("activity_at")):0;
+        return new HaVehicleLink.Snapshot(true,coreAt,latestAt,offlineAt,tecelExchange(caps,fields,now),onlineAt,offlineAt>0?activity:0,onlineAt>0?activity:0);
     }
+    static HaVehicleLink.View presence(JSONObject fields,JSONObject caps,long now){
+        HaVehicleLink.Snapshot sample=read(caps,fields,now);
+        return HaVehicleLink.presenceView(Math.max(sample.latestAt,sample.exchangeAt),sample.offlineAt,sample.onlineAt,sample.onlineActivity,now,AutostartState.SAMPLE_MS);
+    }
+
 }

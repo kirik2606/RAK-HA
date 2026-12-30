@@ -292,11 +292,10 @@ public class MainActivity extends Activity {
   String source=OnlineSettings.label(OnlineSettings.source(prefs));
   if(!cloud.ready)return source+" · связь не проверена";
   if(!OnlineSettings.direct(prefs)&&!RakApiVehicle.available(cloud.rakCaps,"vehicle_data_available"))return source+" · нет доступа к данным автомобиля";
-  if(cloud.independentTecel())return source+(cloud.sourceReady()?" · сервер подключён":" · связь не подтверждена");
-  String state=cloud.stateOf("binary_sensor","connection");
-  if("on".equals(state)&&!cloud.metricStale())return source+" · автомобиль на связи";
-  if("off".equals(state))return source+" · автомобиль недоступен";
-  return source+" · нет текущих данных";
+  HaVehicleLink.View status=cloud.vehiclePresenceView(System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime());
+  String detail=status.phase==HaVehicleLink.Phase.LIVE?(status.report?"Поставщик сообщает: авто в сети":"автомобиль на связи"):
+     status.phase==HaVehicleLink.Phase.QUIET?"Последние данные":status.phase==HaVehicleLink.Phase.OFFLINE?"Автомобиль не в сети":"Связь с авто не подтверждена";
+  return source+(cloud.sourceReady()?" · сервер подключён · ":" · связь с сервером не подтверждена · ")+detail;
  }
  void vehicleSettings(){
   if(demo()){settings();return;}if(VehicleProfiles.ids(prefs).isEmpty()){noVehicles();return;}

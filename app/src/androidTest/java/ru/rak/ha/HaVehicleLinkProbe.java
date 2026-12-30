@@ -41,8 +41,11 @@ final class HaVehicleLinkProbe {
             JSONObject starline=new JSONObject().put("remote_start",current(false)).put("remote_start_session",current(false))
                 .put("ignition",row(true,NOW-2000,time(NOW-5000))).put("connection",row(false,NOW-1000,time(NOW-1000)));
             HaVehicleLink.Snapshot star=read(noMarker,starline);
-            require(star.nativeSource&&star.coreAt==NOW-5000&&star.offlineAt==NOW-1000,
-                    "StarLine prefers measured ignition and reports a separately current explicit outage marker");
+            require(star.nativeSource&&star.coreAt==NOW-5000&&star.offlineAt==0,
+                    "Legacy gateway connection state alone is not authoritative vehicle outage");
+            starline.optJSONObject("connection").put("vehicle_presence",new JSONObject().put("online",false)
+                .put("observed_at",time(NOW-1000)).put("basis","starline_status").put("activity_at",time(NOW-3000)));
+            require(read(noMarker,starline).offlineAt==NOW-1000,"native provider report establishes separate loss clock");
             JSONObject pandora=new JSONObject().put("engine_running",current(true)).put("speed",current(0));
             require(read(noMarker,pandora).nativeSource&&read(noMarker,pandora).coreAt==0&&read(noMarker,pandora).latestAt==0,
                     "Pandora native receipt alone does not date vehicle observations");

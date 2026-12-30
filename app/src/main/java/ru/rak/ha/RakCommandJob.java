@@ -53,6 +53,7 @@ final class RakCommandJob implements AutoCloseable {
     }
     private synchronized boolean dispatchWindow(boolean nativeCached){
         if(!valid()||!nativeChoiceCurrent()||attempt==null||!channel.current())return false;
+        if(WidgetPresence.blocks(c.a,WidgetPresence.active(c.a,access.selected),expected))return false;
         long now=SystemClock.elapsedRealtime();
         if(now>=expires)return false;
         attemptedWall=System.currentTimeMillis();
@@ -88,6 +89,9 @@ final class RakCommandJob implements AutoCloseable {
             }else if(extra){if(!RakApiVehicle.additionalCatalog(caps,key,true)){message="Действие недоступно";return;}}
             else{
             fields=RakApiVehicle.fields(s.state());
+            ProfileWidgetRead.Route route=WidgetPresence.active(c.a,access.selected);
+            WidgetPresence.record(c.a,route,HaVehicleLinkSnapshot.read(caps,fields,System.currentTimeMillis()));
+            if(WidgetPresence.blocks(c.a,route,expected)){message="Автомобиль не в сети";return;}
             String guard=RakApiVehicle.value("guard",fields.optJSONObject("guard"));
             String engine=RakApiVehicle.engineField(caps,fields);
             int rpm=VehicleSafety.rpm(RakApiVehicle.commandValue(engine,fields.optJSONObject(engine)));

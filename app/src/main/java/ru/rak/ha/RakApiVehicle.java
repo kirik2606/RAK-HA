@@ -113,20 +113,24 @@ final class RakApiVehicle {
         long stamp=VehicleSafety.observedMillis(receipt?observed(field):evidenceTime(field));
         return AutostartState.recent(stamp,now,AutostartState.SAMPLE_MS)?value(key,field):"unknown";
     }
-    static int autostartAction(JSONObject fields,JSONObject caps,long now){
+    static int autostartAction(JSONObject fields,JSONObject caps,long now){return autostartAction(fields,caps,now,true);}
+    static HaVehicleLink.WidgetCacheAction widgetAutostartAction(JSONObject fields,JSONObject caps,long now){return new HaVehicleLink.WidgetCacheAction(autostartAction(fields,caps,now,false));}
+    private static int autostartAction(JSONObject fields,JSONObject caps,long now,boolean checkPresence){
         boolean independent=available(caps,"tecel_session_independent");
         AutostartState live=autostart(fields,caps,now);
         int action=live.action(independent&&explicitManualAction(caps,"start"));
         if(independent)return action;
         if(action==AutostartState.STOP)return permittedCommand(caps,"stop")?action:AutostartState.NONE;
-        return nonTecelManualStart(fields,caps,now)?AutostartState.START:AutostartState.NONE;
+        return nonTecelManualStart(fields,caps,now,checkPresence)?AutostartState.START:AutostartState.NONE;
     }
     // A user-confirmed START has its own authorization; lack of fresh vehicle
     // telemetry is not a provider veto. Known positive interlocks are retained
     // for denial only, never for command proof or a successful result.
-    static boolean nonTecelManualStart(JSONObject fields,JSONObject caps,long now){
+    static boolean nonTecelManualStart(JSONObject fields,JSONObject caps,long now){return nonTecelManualStart(fields,caps,now,true);}
+    private static boolean nonTecelManualStart(JSONObject fields,JSONObject caps,long now,boolean checkPresence){
         if(available(caps,"tecel_session_independent")||!available(caps,"vehicle_data_available")
             ||!permitted(caps,"vehicle.read")||!permittedCommand(caps,"start"))return false;
+        if(checkPresence&&HaVehicleLinkSnapshot.presence(fields,caps,now).blocksStart(AutostartState.START))return false;
         String engine=interlock(fields,"engine_running",now),rpm=interlock(fields,"rpm",now);
         Boolean running=AutostartState.physical(AutostartState.flag(engine),interlockStamp(fields,"engine_running",now),
             rpm,interlockStamp(fields,"rpm",now));

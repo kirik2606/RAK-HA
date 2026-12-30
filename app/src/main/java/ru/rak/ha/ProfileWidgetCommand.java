@@ -43,6 +43,7 @@ final class ProfileWidgetCommand {
       JSONObject caps=readHa(c,route,session,true);String verb=RakApiVehicle.action(key);
       if(!RakApiVehicle.available(caps,"vehicle_data_available")||!RakApiVehicle.permitted(caps,"vehicle.read")){ProfileWidgetRead.invalidateTelemetry(c,route);message="Доступ к данным отозван";return;}if(!RakApiVehicle.permittedCommand(caps,verb)){ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(RakApiVehicle.fields(readHa(c,route,session,false)),caps));message="Команда недоступна";return;}
       JSONObject fields=RakApiVehicle.fields(readHa(c,route,session,false));ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(fields,caps));
+      if(WidgetPresence.blocks(c,route,index)){message="Автомобиль не в сети";return;}
       if(index>=2&&RakApiVehicle.autostartAction(fields,caps,System.currentTimeMillis())!=index){message="Нет подтверждённого состояния автозапуска";return;}
       String field=index<2?"guard":RakApiVehicle.engineField(caps,fields),value=RakApiVehicle.commandValue(field,fields.optJSONObject(field));
       boolean explicit=RakApiVehicle.explicitManualAction(caps,verb);
@@ -56,6 +57,7 @@ final class ProfileWidgetCommand {
        if(!settings.edit().putLong(BARRIER_ELAPSED,attempt.reservationDeadline).commit()
           ||!cache.edit().putLong("command_until",attempt.wallDeadline).putLong(WidgetCommand.HA_PENDING_ELAPSED,attempt.reservationDeadline).commit())return;
        if(!valid.getAsBoolean())return;
+       if(WidgetPresence.blocks(c,route,index)){message="Автомобиль не в сети";return;}
        attempted=true;attempt.start();JSONObject response=session.executeConfirmedCommand(offer,true);String status=response.optString("status");
        if("unknown".equals(status)&&response.has("attempt_id")&&attempt.open()&&valid.getAsBoolean()){try{status=session.commandStatus(verb,response.getString("attempt_id")).optString("status");}catch(Exception ignored){}}
        if("blocked".equals(status)){message="Команда отклонена";return;}
@@ -73,13 +75,15 @@ final class ProfileWidgetCommand {
      try(DirectCloudApi api=new DirectCloudApi(route.source,new JSONObject(route.credentials(c)))){
       DirectCloudModel.Vehicle before=selected(api,route);String initial=WidgetExternal.observation(before,route.source,index);
       ProfileWidgetRead.publish(c,route,ProfileWidgetRead.directSnapshot(before,route.source));
+      if(WidgetPresence.blocks(c,route,index)){message="Автомобиль не в сети";return;}
       if(index>=2&&DirectCloudModel.manualEngineAction(before,route.source,System.currentTimeMillis(),SystemClock.elapsedRealtime())!=index){message="Нет подтверждённого состояния автозапуска";return;}
       if(!before.commands.contains(key)||index!=AutostartState.START&&(!WidgetExternal.fresh(before,route.source)||!"on".equals(WidgetExternal.value(before,"connection"))||!WidgetExternal.known(initial))){message="Нет подтверждённого состояния или команда недоступна";return;}
       if(WidgetExternal.target(index,initial)){message="По данным облака уже в нужном состоянии";confirmed=true;return;}
       if(!valid.getAsBoolean()||ExternalCloudSession.active.get()>0||TecelClient.inUse())return;
+      if(WidgetPresence.blocks(c,route,index)){message="Автомобиль не в сети";return;}
       attempted=true;message="Результат неизвестен · не повторяйте команду";
       long attemptedWall=System.currentTimeMillis(),refusalDeadline=SystemClock.elapsedRealtime()+20000;
-      try{if(api.send(route.device,key)&&"starline".equals(route.source)&&index<2){message="StarLine подтвердил выполнение команды";confirmed=true;return;}}catch(PandoraNeutralNotice.Refusal refused){if(SystemClock.elapsedRealtime()<refusalDeadline)message=PandoraNeutralNotice.HTTP_DETAIL;return;}catch(Exception ignored){/* no replay */}
+      try{if(api.send(route.device,key)&&"starline".equals(route.source)&&index<2){message="StarLine подтвердил выполнение команды";confirmed=true;return;}}catch(PandoraNeutralNotice.Refusal refused){if(SystemClock.elapsedRealtime()<refusalDeadline)message=PandoraNeutralNotice.HTTP_DETAIL;return;}catch(DirectCloudApi.CommandRefused refused){message=refused.getMessage();return;}catch(Exception ignored){/* no replay */}
       long limit=SystemClock.elapsedRealtime()+20000;
       while(route.current(c)&&SystemClock.elapsedRealtime()+5000<limit&&DirectCloudApi.cooldown(route.source)==0&&ExternalCloudSession.active.get()==0){
        Thread.sleep(5000);if(!route.current(c)||SystemClock.elapsedRealtime()>=limit)break;

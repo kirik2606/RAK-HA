@@ -87,7 +87,7 @@ final class HaVehicleLinkChecks {
         require(last.phase==HaVehicleLink.Phase.QUIET&&last.at==old&&last.label().isEmpty(),
             "a pending pull must not erase the last measurement");
         link.accept(A,samples(true,old,W+1000),E+1000);
-        require(link.view(A,true,true,W+1000,E+1000).label().equals("Поставщик сообщает: авто не в сети"),
+        require(link.view(A,true,true,W+1000,E+1000).label().equals("Автомобиль не в сети"),
             "a real provider offline report is not muted");
         link.finishManual();
         link.accept(B,samples(true,0,0),E+2000);
@@ -98,5 +98,39 @@ final class HaVehicleLinkChecks {
         require(link.view(A,true,true,W+3000+HaVehicleLink.OPEN_GRACE_MS,E+3000+HaVehicleLink.OPEN_GRACE_MS)
             .label().equals("Связь с авто не подтверждена"),"genuine no-data outcome remains visible");
     }
-    public static void main(String[] args){run();quietReadPresentation();System.out.println("PASS: vehicle scope, cold/pull deadlines, expiry, replay, permissions and quiet presentation");}
+    static void explicitOfflineGate(){
+        long old=W-2*AutostartState.SAMPLE_MS;
+        // Current provider refusal is scoped; a stale observation is not a refusal.
+        require(HaVehicleLink.presenceView(old,0,0,W,120000).phase==HaVehicleLink.Phase.QUIET,"old sample must be quiet");
+        HaVehicleLink.View off=HaVehicleLink.presenceView(old,W-500,0,W,120000);
+        require(off.phase==HaVehicleLink.Phase.OFFLINE && off.blocksStart(AutostartState.START),"current offline blocks START");
+        require(!off.blocksStart(AutostartState.STOP),"offline rule is never a STOP veto");
+        require(off.label().equals("Автомобиль не в сети"),"explicit offline label");
+        require(HaVehicleLink.presenceView(W-1000,W-500,0,W,120000).phase==HaVehicleLink.Phase.OFFLINE,"out-of-order sample cannot supersede explicit offline");
+        require(HaVehicleLink.presenceView(W-100,W-500,0,W,120000).phase==HaVehicleLink.Phase.LIVE,"newer physical sample establishes contact");
+        require(HaVehicleLink.presenceView(old,W-500,W-100,W,120000).phase==HaVehicleLink.Phase.LIVE,"newer explicit online supersedes offline");
+        require(!HaVehicleLink.presenceView(old,old,0,W,120000).blocksStart(AutostartState.START),"expired offline is not a current START veto");
+        require(!HaVehicleLink.presenceView(0,0,0,W,120000).blocksStart(AutostartState.START),"unknown is not a START veto");
+        HaVehicleLink replay=new HaVehicleLink();
+        replay.accept(A,new HaVehicleLink.Snapshot(true,0,0,W-1000,0,0,W-10000,0),E);
+        replay.accept(A,new HaVehicleLink.Snapshot(true,0,0,0,0,W-500,0,W-10000),E+500);
+        require(replay.view(A,true,true,W,E+500).phase==HaVehicleLink.Phase.OFFLINE,"StarLine same activity proxy cannot clear loss via newer receipt");
+        replay.accept(A,new HaVehicleLink.Snapshot(true,0,0,0,0,W-100,0,W-5000),E+900);
+        require(replay.view(A,true,true,W,E+900).phase==HaVehicleLink.Phase.LIVE,"newer StarLine activity/status allows explicit recovery");
+        replay.accept(A,new HaVehicleLink.Snapshot(true,0,0,W,0,0,W-9000,0),E+1000);
+        require(replay.view(A,true,true,W,E+1000).phase==HaVehicleLink.Phase.LIVE,"delayed lower activity false cannot replace newer positive");
+        replay.accept(A,new HaVehicleLink.Snapshot(true,0,0,W,0,0,W-5000,0),E+1000);
+        require(replay.view(A,true,true,W,E+1000).phase==HaVehicleLink.Phase.OFFLINE,"equal activity explicit false is conservative");
+        replay.accept(A,new HaVehicleLink.Snapshot(true,0,0,W+100,0,0,W-5000,0),E+1100);
+        require(replay.view(A,true,true,W+100,E+1100).at==W,"same status/activity cannot refresh offline timestamp");
+        replay.accept(A,new HaVehicleLink.Snapshot(true,0,0,0,0,W+200,0,W-4000),E+1200);
+        replay.accept(A,new HaVehicleLink.Snapshot(true,0,0,0,0,W+300,0,W-4000),E+1300);
+        require(replay.view(A,true,true,W+300,E+1300).at==W+200,"same status/activity cannot renew positive report");
+        HaVehicleLink delayed=new HaVehicleLink();
+        delayed.accept(A,new HaVehicleLink.Snapshot(true,0,0,0,0,W-100,0,W-119_900),E);
+        require(delayed.view(A,true,true,W,E).phase==HaVehicleLink.Phase.LIVE,"positive still within activity window");
+        require(delayed.view(A,true,true,W+200,E+200).phase!=HaVehicleLink.Phase.LIVE,"receipt cannot extend valid StarLine activity window");
+        require(HaVehicleLink.presenceView(W+1000,W+1000,0,W,120000).phase==HaVehicleLink.Phase.UNCONFIRMED,"future evidence cannot confirm contact or loss");
+    }
+    public static void main(String[] args){run();quietReadPresentation();explicitOfflineGate();System.out.println("PASS: vehicle scope, cold/pull deadlines, expiry, replay, permissions and quiet presentation");}
 }

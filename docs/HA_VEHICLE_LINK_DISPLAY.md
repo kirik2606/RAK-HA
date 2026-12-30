@@ -1,8 +1,7 @@
 # Vehicle connectivity on the Home Assistant dashboard
 
 The HA header describes the authenticated transport only. Its response arrival
-and local/remote route are not vehicle observations. The vehicle line identifies
-absence of a current sample as «Нет связи с авто» after a bounded wait.
+and local/remote route are not vehicle observations. The vehicle line separates «Последние данные» / «Связь с авто не подтверждена» from definite «Автомобиль не в сети».
 
 ## Evidence decision table
 
@@ -16,15 +15,18 @@ absence of a current sample as «Нет связи с авто» after a bounded
   settings, identity, `last_update`, HA last-updated time, an API acceptance
   and a repeated snapshot are not liveness evidence.
 - A closed native Tecel command/data session alone is not vehicle offline.
-  For other native providers, a current explicit connection-off observation
-  may invalidate earlier core readings, never a newer observation. A recent
-  connection-on flag alone cannot establish that the vehicle reported data.
+  Only an explicit native `connection.vehicle_presence` report with original
+  scoped clock can establish offline. Legacy HA connection state is not such
+  a report. StarLine has separate activity ordering; matching repeated reports
+  never renew the clock, older activity cannot displace newer, ties prefer
+  explicit false. A newer physical observation or valid explicit online clears
+  the earlier loss; positive status is not a physical sample.
 - Empty and older reads within the same authorized scope do not delete the
   previous still-current vehicle observation or move its timestamp backward.
   Individual sensor and control snapshots are never retained by this logic.
   After expired trusted evidence or newer explicit loss, a bounded opening or
   manual wait is allowed; observations before the loss boundary cannot clear
-  «Нет связи с авто». Route renewal hides the badge until the same scope is
+  «Автомобиль не в сети». Route renewal hides the badge until the same scope is
   revalidated and does not rearm the initial wait. A new profile/binding or
   access loss clears old scoped proof.
 - Older HA bindings without a proven vehicle observation clock use
@@ -34,5 +36,4 @@ absence of a current sample as «Нет связи с авто» after a bounded
   policy and cannot be diagnosed as vehicle offline.
 - For HA, «Всё закрыто» requires current observations from all six distinct
   door/hood/trunk sources. Cached numbers may still be useful, but they do
-  not set vehicle connection status. This presentation has no command,
-  permission, refresh, wake or verification authority.
+  not set vehicle connection status. This presentation has only the conservative current explicit-offline START veto; it grants no command, permission, refresh, wake, verification or transport authority.

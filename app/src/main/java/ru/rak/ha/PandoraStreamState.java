@@ -12,6 +12,7 @@ final class PandoraStreamState {
  private final JSONObject futureOnReceipt=new JSONObject();
  private final String id;
  private long linkRevision,linkStamp;private boolean streamLink;
+ private long presenceAt;private Boolean presenceOnline;
  long linkRevision(){return linkRevision;}
  void streamLost(){streamLink=false;}
  private static final String[] FIELDS={"bit_state_1","engine_rpm","engine_remains","speed","voltage","cabin_temp","out_temp","engine_temp","mileage","fuel","x","y"};
@@ -46,6 +47,10 @@ final class PandoraStreamState {
   boolean acceptLink=!linkClockInvalid&&(link>0||stamp<=now+30000)&&
    (ws?(link==0||link>=linkStamp):(readRevision==linkRevision&&(link==0||link>=linkStamp)&&(!streamLink||link>linkStamp)));
   if(acceptLink&&(online!=null||patch.has(connection)&&TecelModel.unavailable(patch.opt(connection))&&(link>0||stamp>0))){values.put("online",online==null?JSONObject.NULL:online);if(link>0)linkStamp=link;if(ws){streamLink=true;linkRevision++;}else streamLink=false;}
+  // Keep the flag and its timestamp inseparable for vehicle presence. An
+  // undated/missing flag can still affect session presentation, not proof.
+  if(acceptLink&&online!=null&&link>0&&link<=now&&
+    (link>presenceAt||link==presenceAt&&Boolean.FALSE.equals(online))){presenceAt=link;presenceOnline=online;}
   if(link>0&&link>=oldLink&&acceptLink&&(!patch.has(connection)||online!=null||TecelModel.unavailable(patch.opt(connection))))times.put("online",link/1000);
   commandClock(DirectCloudModel.epochMillis(patch.opt("command_utc")));
   if(stamp>now+30000)return;
@@ -118,6 +123,6 @@ final class PandoraStreamState {
   projected.remove("x");projected.remove("y");clocks.remove("x");clocks.remove("y");
   if(fixX!=null&&fixY!=null){projected.put("x",fixX);projected.put("y",fixY);clocks.put("x",fixAt);clocks.put("y",fixAt);}
   DirectCloudModel.Vehicle v=DirectCloudModel.pandora(device,projected,times);
-  if(v!=null){v.state.put("provider_field_at",new JSONObject(clocks.toString()));JSONObject ws=new JSONObject();for(String key:streamFields)ws.put(key,true);v.state.put("provider_stream_fields",ws);if(futureOnReceipt.length()>0)v.state.put("provider_future_on_receipt",new JSONObject(futureOnReceipt.toString()));}return v;
+  if(v!=null){v.state.put("provider_presence_at",presenceAt);if(presenceOnline!=null)v.state.put("provider_presence_online",presenceOnline);v.state.put("provider_field_at",new JSONObject(clocks.toString()));JSONObject ws=new JSONObject();for(String key:streamFields)ws.put(key,true);v.state.put("provider_stream_fields",ws);if(futureOnReceipt.length()>0)v.state.put("provider_future_on_receipt",new JSONObject(futureOnReceipt.toString()));}return v;
  }
 }
