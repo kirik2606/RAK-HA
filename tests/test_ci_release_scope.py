@@ -67,7 +67,7 @@ class ReleaseScopeChecks(unittest.TestCase):
         self.assertEqual(len(modern), 6)  # admission, extra, cache offers, GPS, refresh, phase
         # These are explicit allowlists for synthetic test routes, not a way
         # of silently treating arbitrary future server versions as compatible.
-        exact_versions={latest,"26.12.25.1"}
+        exact_versions={latest,"26.12.25.1","26.12.30.1"}
         for values in modern:
             self.assertTrue(exact_versions <= values)
         # Widget-wake integration is a separate single-version branch and
