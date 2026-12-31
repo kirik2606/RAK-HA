@@ -313,7 +313,8 @@ assert "if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f)" in clo
 assert "tile.showCommandWaiting(" in cloud and "tile.showCommandCompletion(completionAt)" in cloud
 assert "pendingAction=null;if(old!=null){finishWaitingVisual(old.key)" in cloud
 assert "final Runnable actionTimeout=this::onActionTimeout;" in cloud
-timeout_body = cloud.split("void expireAction(long now){",1)[1].split("\n",1)[0]
+# Inspect the entire timeout method, including the read-only result wording.
+timeout_body = cloud.split("void expireAction(long now){",1)[1].split("\n boolean starlineDirect()",1)[0]
 assert "if(rakCommand!=null)rakCommand.close();" in timeout_body
 assert "clearAction();" in timeout_body and timeout_body.index("rakCommand.close()") < timeout_body.index("clearAction()")
 assert 'if(pendingAction==null)return;' in timeout_body
