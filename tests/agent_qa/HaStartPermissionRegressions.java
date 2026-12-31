@@ -18,6 +18,36 @@ public class HaStartPermissionRegressions {
   catch(NoSuchMethodException previous){return RakApiVehicle.autostartAction(fields,caps,now);}
  }
  static void expect(boolean good,String label){System.out.println((good?"PASS ":"FAIL ")+label);if(!good)failures++;}
+ static boolean observedRunning(JSONObject fields,long since)throws Exception {
+  // The added projection reports physical observations, not command/session completion.
+  try {return (boolean)RakApiVehicle.class.getDeclaredMethod("observedRunningAfter",JSONObject.class,long.class,long.class).invoke(null,fields,since,now);}
+  catch(NoSuchMethodException absent){return false;}
+ }
+ static void observationDisplay()throws Exception {
+  long since=now-20_000;
+  JSONObject pending=new JSONObject().put("remote_start_phase",row("starting",3000,"valid")).put("remote_start_session",row(JSONObject.NULL,3000,"unknown"));
+  JSONObject rpm=new JSONObject(pending.toString()).put("rpm",row(1100,2000,"valid"));
+  expect(!RakApiVehicle.phaseMatchesCommand(rpm,"autolaunch_on",now),"pending remote phase does not prove command execution");
+  expect(observedRunning(rpm,since),"fresh RPM is physical readout independently of remote phase");
+  expect(observedRunning(new JSONObject(pending.toString()).put("engine_running",row(true,2000,"valid")),since),"fresh measured running flag is physical readout");
+  expect(!observedRunning(rpm,0),"missing original observation boundary rejects readout");
+  expect(!observedRunning(new JSONObject().put("rpm",row(1100,21_000,"valid")),since),"pre-boundary RPM not accepted");
+  expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"stale")),since),"stale quality not accepted");
+  expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("last_known",true)),since),"retained RPM not accepted");
+  expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("vehicle_measured_at",JSONObject.NULL)),since),"receipt-only RPM not accepted");
+  expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("vehicle_measured_at","invalid")),since),"malformed measurement not accepted");
+  expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("vehicle_measured_at",Instant.ofEpochMilli(now-1000).toString())),since),"measurement after its receipt not accepted");
+  expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("source_packet_at",Instant.ofEpochMilli(since-1).toString())),since),"replayed source packet not accepted");
+  expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("assumed_state",true)),since),"assumed RPM not accepted");
+  expect(!observedRunning(new JSONObject().put("rpm",row(0,2000,"valid")),since),"stopped engine not accepted");
+  expect(!observedRunning(new JSONObject(rpm.toString()).put("engine_running",row(false,1000,"valid")),since),"newer negative observation vetoes positive");
+  expect(!observedRunning(new JSONObject(rpm.toString()).put("engine_running",row(false,2000,"valid")),since),"equal clock conflict vetoes positive");
+  expect(observedRunning(new JSONObject(rpm.toString()).put("engine_running",row(false,3000,"valid")),since),"older negative does not veto newer measurement");
+  expect(!observedRunning(new JSONObject(rpm.toString()).put("engine_running",row(false,1000,"valid").put("vehicle_measured_at",JSONObject.NULL)),since),"newer clockless negative prevents uncertain readout");
+  expect(observedRunning(new JSONObject(rpm.toString()).put("engine_running",row(false,1000,"valid").put("vehicle_measured_at",Instant.ofEpochMilli(now-3000).toString())),since),"late delivery of known older negative does not veto newer measured value");
+  expect(observedRunning(new JSONObject(rpm.toString()).put("engine_running",row(false,1000,"valid").put("assumed_state",true)),since),"assumed negative does not veto measured value");
+  expect(RakApiVehicle.autostartAction(rpm,cap(true),now)==AutostartState.NONE,"physical running does not grant remote-session controls");
+ }
  public static void main(String[] args)throws Exception {
   JSONObject c=cap(true);JSONObject base=new JSONObject().put("connection",row(true,0,"valid"));
   test("missing fields/connection",new JSONObject(),c,2);
@@ -55,6 +85,7 @@ public class HaStartPermissionRegressions {
   JSONObject starReport=new JSONObject().put("online",false).put("observed_at",Instant.ofEpochMilli(now-10_000).toString()).put("basis","starline_status").put("activity_at",Instant.ofEpochMilli(now-100_000).toString());
   test("StarLine explicit status with exact receipt and activity",new JSONObject().put("connection",row(false,10_000,"valid").put("vehicle_measured_at",JSONObject.NULL).put("vehicle_presence",starReport)),c,-1);
   test("StarLine inconsistent receipt cannot veto",new JSONObject().put("connection",row(false,5000,"valid").put("vehicle_measured_at",JSONObject.NULL).put("vehicle_presence",starReport)),c,2);
+  observationDisplay();
   if(failures!=0)throw new AssertionError(failures+" HA START regressions");
  }
 }
