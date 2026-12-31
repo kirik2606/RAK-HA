@@ -36,6 +36,10 @@ public class HaStartPermissionRegressions {
   expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("last_known",true)),since),"retained RPM not accepted");
   expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("vehicle_measured_at",JSONObject.NULL)),since),"receipt-only RPM not accepted");
   expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("vehicle_measured_at","invalid")),since),"malformed measurement not accepted");
+  expect(observedRunning(new JSONObject().put("rpm",row(1100,2000,"unverified").put("vehicle_measured_at",JSONObject.NULL).put("source_packet_at",Instant.ofEpochMilli(now-3000).toString())),since),"validated field packet may report an observed value, not command execution");
+  expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("source_packet_at",JSONObject.NULL)),since),"explicit invalid packet not promoted by measured timestamp");
+  expect(!observedRunning(new JSONObject(rpm.toString()).put("engine_running",row(JSONObject.NULL,1000,"unknown").put("measurement_conflict",true)),since),"explicit source conflict vetoes positive");
+  expect(!observedRunning(new JSONObject().put("rpm",row(1100,-1000,"valid")),since),"future receipt not accepted");
   expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("vehicle_measured_at",Instant.ofEpochMilli(now-1000).toString())),since),"measurement after its receipt not accepted");
   expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("source_packet_at",Instant.ofEpochMilli(since-1).toString())),since),"replayed source packet not accepted");
   expect(!observedRunning(new JSONObject().put("rpm",row(1100,2000,"valid").put("assumed_state",true)),since),"assumed RPM not accepted");
