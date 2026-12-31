@@ -108,10 +108,12 @@ public final class WidgetCommand extends BroadcastReceiver {
       }
       if("blocked".equals(status)){message="Команда отклонена";return;}
       message="Выполнение не подтверждено";
-      confirmed=observeHa(session,key,field,before.fields,caps,attempt.wall,attempt.deadline,
-        ()->grant.foreground.getAsBoolean()&&transport.current()&&!SecureStorage.deviceLocked(c)&&LegalScreen.accepted(settings)&&grant.verifier.equals(settings.getString("app_pin_mac","")),
-        fields->transport.publish(new WidgetTransport.Snapshot(fields,caps)));
+      final org.json.JSONObject[] latest={null};
+      java.util.function.BooleanSupplier observationCurrent=()->grant.foreground.getAsBoolean()&&transport.current()&&!SecureStorage.deviceLocked(c)&&LegalScreen.accepted(settings)&&grant.verifier.equals(settings.getString("app_pin_mac",""));
+      confirmed=observeHa(session,key,field,before.fields,caps,attempt.wall,attempt.deadline,observationCurrent,
+        fields->{latest[0]=fields;transport.publish(new WidgetTransport.Snapshot(fields,caps));});
       if(confirmed)message=RakCommandObservation.label(key,field)+" · по данным HA";
+      else{String readout=RakApiVehicle.observedEngineMessage(key,latest[0],attempt.wall,observationCurrent.getAsBoolean(),System.currentTimeMillis());if(!readout.isEmpty())message=readout;}
      }
     }
    }catch(Exception e){message=executing?"Результат неизвестен · не повторяйте команду":"Команда не отправлена · проверьте подключение";}

@@ -247,6 +247,10 @@ final class RakApiVehicle {
         return "autolaunch_on".equals(key)&&phase==AutostartState.Phase.ON
             ||"autolaunch_off".equals(key)&&phase==AutostartState.Phase.OFF;
     }
+    static final String OBSERVED_ENGINE_MESSAGE="Двигатель работает · по данным HA";
+    static String observedEngineMessage(String key,JSONObject fields,long since,boolean bound,long now){
+        return bound&&"autolaunch_on".equals(key)&&observedRunningAfter(fields,since,now)?OBSERVED_ENGINE_MESSAGE:"";
+    }
     /** Observation-only readout. Never establishes a remote session or command permission. */
     static boolean observedRunningAfter(JSONObject fields,long since,long now){
         if(fields==null||since<=0||since>=now)return false;

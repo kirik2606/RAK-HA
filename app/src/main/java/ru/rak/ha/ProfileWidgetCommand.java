@@ -62,10 +62,12 @@ final class ProfileWidgetCommand {
        if("unknown".equals(status)&&response.has("attempt_id")&&attempt.open()&&valid.getAsBoolean()){try{status=session.commandStatus(verb,response.getString("attempt_id")).optString("status");}catch(Exception ignored){}}
        if("blocked".equals(status)){message="Команда отклонена";return;}
        message="Выполнение не подтверждено";
-       confirmed=WidgetCommand.observeHa(session,key,field,fields,caps,attempt.wall,attempt.deadline,
-         ()->foreground.getAsBoolean()&&bound(c,id,route)&&!SecureStorage.deviceLocked(c)&&LegalScreen.accepted(settings)&&verifier.equals(settings.getString("app_pin_mac",""))&&ticket.equals(cache.getString("command_ticket",""))&&settings.getLong(BARRIER,0)==until,
-         after->ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(after,caps)));
+       final JSONObject[] latest={null};
+       BooleanSupplier observationCurrent=()->foreground.getAsBoolean()&&bound(c,id,route)&&!SecureStorage.deviceLocked(c)&&LegalScreen.accepted(settings)&&verifier.equals(settings.getString("app_pin_mac",""))&&ticket.equals(cache.getString("command_ticket",""))&&settings.getLong(BARRIER,0)==until;
+       confirmed=WidgetCommand.observeHa(session,key,field,fields,caps,attempt.wall,attempt.deadline,observationCurrent,
+         after->{latest[0]=after;ProfileWidgetRead.publish(c,route,ProfileWidgetRead.haSnapshot(after,caps));});
        if(confirmed)message=RakCommandObservation.label(key,field)+" · по данным HA";
+       else{String readout=RakApiVehicle.observedEngineMessage(key,latest[0],attempt.wall,observationCurrent.getAsBoolean(),System.currentTimeMillis());if(!readout.isEmpty())message=readout;}
       }
      }
     }else if("tecel".equals(route.source)){
