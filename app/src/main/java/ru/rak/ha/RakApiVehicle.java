@@ -247,6 +247,54 @@ final class RakApiVehicle {
         return "autolaunch_on".equals(key)&&phase==AutostartState.Phase.ON
             ||"autolaunch_off".equals(key)&&phase==AutostartState.Phase.OFF;
     }
+    /** Observation-only readout. Never establishes a remote session or command permission. */
+    static boolean observedRunningAfter(JSONObject fields,long since,long now){
+        if(fields==null||since<=0||since>=now)return false;
+        String[] physical={"engine_running","rpm"};
+        long positiveAt=0,positiveReceipt=0;
+        for(String key:physical){
+            JSONObject row=fields.optJSONObject(key);
+            if(!displayPhysicalRow(row)||physicalValue(key,row)!=1)continue;
+            long at=displayPhysicalClock(row,now),receipt=VehicleSafety.observedMillis(observed(row));
+            if(at<=since||receipt<=since||!HaVehicleLink.currentStamp(at,now))continue;
+            if(at>positiveAt||at==positiveAt&&receipt>positiveReceipt){positiveAt=at;positiveReceipt=receipt;}
+        }
+        if(positiveAt<=0)return false;
+        for(String key:physical){
+            JSONObject row=fields.optJSONObject(key);
+            if(row==null||!directEvidence(row)||row.optBoolean("last_known",false))continue;
+            long receipt=VehicleSafety.observedMillis(observed(row));
+            if(row.optBoolean("measurement_conflict",false)){
+                if(receipt<=0||receipt>=positiveReceipt)return false;
+                continue;
+            }
+            if(!displayPhysicalRow(row)||physicalValue(key,row)!=0)continue;
+            long at=displayPhysicalClock(row,now);
+            if(at>0){if(at>=positiveAt)return false;}
+            else if(receipt<=0||receipt>=positiveReceipt)return false;
+        }
+        return true;
+    }
+    private static boolean displayPhysicalRow(JSONObject row){
+        return directEvidence(row)&&!row.optBoolean("last_known",false)
+                &&("valid".equals(row.opt("quality"))||"unverified".equals(row.opt("quality")));
+    }
+    private static int physicalValue(String key,JSONObject row){
+        String raw=value(key,row);
+        if("rpm".equals(key))return VehicleSafety.rpm(raw);
+        return "on".equals(raw)?1:"off".equals(raw)?0:-1;
+    }
+    private static long displayPhysicalClock(JSONObject row,long now){
+        long receipt=VehicleSafety.observedMillis(observed(row));
+        if(receipt<=0||receipt>now)return 0;
+        String measured=proofMeasured(row),packet=sourcePacket(row);
+        long m=VehicleSafety.observedMillis(measured),p=VehicleSafety.observedMillis(packet);
+        // Missing source clocks differ from explicit invalid ones. A field's
+        // validated provider packet time is an observation clock, not a proof of execution.
+        if(!measured.isEmpty()&&(m<=0||m>receipt)||!packet.isEmpty()&&(p<=0||p>receipt))return 0;
+        if(m>0&&p>0)return Math.min(m,p);
+        return Math.max(m,p);
+    }
     static AutostartState autostart(JSONObject fields,long now){return autostart(fields,null,now);}
     static AutostartState autostart(JSONObject fields,JSONObject caps,long now){
         String remote=remoteSessionField(fields), read="remote_start_readiness";
