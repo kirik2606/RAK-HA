@@ -53,6 +53,19 @@ final class DirectCloudModel {
   long at=externalProofAt(v,provider,field);
   return sent>0&&received>sent&&at>sent&&at<=received&&at>baseline;
  }
+ /** Readout only, scoped to field-timed Pandora telemetry. No command/session proof. */
+ static boolean observedPandoraRunningAfter(Vehicle v,String provider,long after,long now){
+  if(v==null||!PANDORA.equals(provider)||v.state.optJSONObject("provider_field_at")==null||after<=0||after>=now)return false;
+  long rpmAt=externalProofAt(v,provider,"rpm"),engineAt=externalProofAt(v,provider,"engine_running");
+  int rpm=VehicleSafety.rpm(v.state.optString("rpm",""));Boolean engine=bool(v.state.opt("engine_running"));
+  long positive=0;
+  if(rpm>0&&rpmAt>after&&HaVehicleLink.currentStamp(rpmAt,now))positive=rpmAt;
+  if(Boolean.TRUE.equals(engine)&&engineAt>after&&HaVehicleLink.currentStamp(engineAt,now))positive=Math.max(positive,engineAt);
+  if(positive<=0)return false;
+  if(rpm==0&&(rpmAt<=0||rpmAt>=positive))return false;
+  if(Boolean.FALSE.equals(engine)&&(engineAt<=0||engineAt>=positive))return false;
+  return true;
+ }
  static boolean postCommandSample(Vehicle v,String field,long sent,long now){
   return externalCommandProof(v,PANDORA,field,0,sent,now);
  }
