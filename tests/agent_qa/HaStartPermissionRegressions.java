@@ -23,6 +23,10 @@ public class HaStartPermissionRegressions {
   try {return (boolean)RakApiVehicle.class.getDeclaredMethod("observedRunningAfter",JSONObject.class,long.class,long.class).invoke(null,fields,since,now);}
   catch(NoSuchMethodException absent){return false;}
  }
+ static String observedMessage(String action,JSONObject fields,long since,boolean bound)throws Exception {
+  try {return (String)RakApiVehicle.class.getDeclaredMethod("observedEngineMessage",String.class,JSONObject.class,long.class,boolean.class,long.class).invoke(null,action,fields,since,bound,now);}
+  catch(NoSuchMethodException absent){return "";}
+ }
  static void observationDisplay()throws Exception {
   long since=now-20_000;
   JSONObject pending=new JSONObject().put("remote_start_phase",row("starting",3000,"valid")).put("remote_start_session",row(JSONObject.NULL,3000,"unknown"));
@@ -51,6 +55,10 @@ public class HaStartPermissionRegressions {
   expect(observedRunning(new JSONObject(rpm.toString()).put("engine_running",row(false,1000,"valid").put("vehicle_measured_at",Instant.ofEpochMilli(now-3000).toString())),since),"late delivery of known older negative does not veto newer measured value");
   expect(observedRunning(new JSONObject(rpm.toString()).put("engine_running",row(false,1000,"valid").put("assumed_state",true)),since),"assumed negative does not veto measured value");
   expect(RakApiVehicle.autostartAction(rpm,cap(true),now)==AutostartState.NONE,"physical running does not grant remote-session controls");
+  expect("Двигатель работает · по данным HA".equals(observedMessage("autolaunch_on",rpm,since,true)),"widget receives observation text, not command confirmation");
+  expect(observedMessage("autolaunch_on",rpm,since,false).isEmpty(),"widget binding loss prevents readout");
+  expect(observedMessage("autolaunch_off",rpm,since,true).isEmpty(),"widget STOP feedback unchanged");
+  expect(observedMessage("autolaunch_on",new JSONObject(),since,true).isEmpty(),"widget empty evidence remains unresolved");
  }
  public static void main(String[] args)throws Exception {
   JSONObject c=cap(true);JSONObject base=new JSONObject().put("connection",row(true,0,"valid"));
