@@ -18,6 +18,27 @@ public class ProviderStateRegressions {
  static boolean proof(JSONObject row){
   return RakApiVehicle.directEvidence(row)&&RakCommandObservation.confirmed("guard_on",iso(now-10000),row.optString("last_changed",RakApiVehicle.observed(row)),RakApiVehicle.proofMeasured(row),RakApiVehicle.sourcePacket(row),now-5000,"guard","on");
  }
+ static boolean directReadout(DirectCloudModel.Vehicle vehicle,String provider,long after)throws Exception{
+  try{return (boolean)DirectCloudModel.class.getDeclaredMethod("observedPandoraRunningAfter",DirectCloudModel.Vehicle.class,String.class,long.class,long.class).invoke(null,vehicle,provider,after,now);}
+  catch(NoSuchMethodException absent){return false;}
+ }
+ static DirectCloudModel.Vehicle observedVehicle(JSONObject fields){return new DirectCloudModel.Vehicle("41","test",fields,java.util.Collections.emptySet());}
+ static void directObservation()throws Exception{
+  long boundary=now-20_000,stamp=now-2000;
+  JSONObject rpm=obj("rpm",1100,"provider_field_at",obj("engine_rpm",stamp));
+  check(directReadout(observedVehicle(rpm),"pandora",boundary),"measured Pandora RPM only display");
+  check(directReadout(observedVehicle(obj("engine_running",true,"provider_field_at",obj("bit_state_1",stamp))),"pandora",boundary),"measured Pandora engine flag display");
+  check(!directReadout(observedVehicle(rpm),"starline",boundary)&&!directReadout(observedVehicle(rpm),"zont",boundary),"other provider evidence unchanged");
+  check(!directReadout(observedVehicle(rpm),"pandora",0),"without admitted boundary no readout");
+  check(!directReadout(observedVehicle(obj("rpm",1100,"provider_state_at",stamp)),"pandora",boundary),"aggregate timestamp not field evidence");
+  check(!directReadout(observedVehicle(obj("rpm",1100,"provider_field_at",obj("engine_rpm",boundary))),"pandora",boundary),"equal boundary is ambiguous");
+  check(!directReadout(observedVehicle(obj("rpm",1100,"provider_field_at",obj("engine_rpm",now+1))),"pandora",boundary),"future timestamp rejected");
+  check(!directReadout(observedVehicle(obj("rpm",1100,"provider_field_at",obj("engine_rpm",stamp),"provider_future_on_receipt",obj("engine_rpm",true))),"pandora",boundary),"future-on-arrival cannot later become evidence");
+  check(!directReadout(observedVehicle(obj("rpm",1100,"engine_running",false,"provider_field_at",obj("engine_rpm",stamp,"bit_state_1",stamp))),"pandora",boundary),"equal negative conflict rejected");
+  check(!directReadout(observedVehicle(obj("rpm",1100,"engine_running",false,"provider_field_at",obj("engine_rpm",stamp,"bit_state_1",stamp+1))),"pandora",boundary),"newer negative rejected");
+  check(!directReadout(observedVehicle(obj("rpm",1100,"engine_running",false,"provider_field_at",obj("engine_rpm",stamp))),"pandora",boundary),"unorderable negative rejected");
+  check(directReadout(observedVehicle(obj("rpm",1100,"engine_running",false,"provider_field_at",obj("engine_rpm",stamp,"bit_state_1",stamp-1000))),"pandora",boundary),"known older negative does not veto newer positive");
+ }
  public static void main(String[] args)throws Exception{
   var pandora=new PandoraStreamState(obj("id",41,"type","alarm"));pandora.seed(obj("state_utc",sec,"online",true,"bit_state_1",1),obj("online",sec));
   var w=new WidgetFieldView("A","");var seed=pandora.vehicle();publish(w,seed,"pandora");
@@ -90,6 +111,7 @@ public class ProviderStateRegressions {
    check("on".equals(RakApiVehicle.presentation(f,row).getString("display_state")),"server last known aggregate "+f);
    row.remove("ha_observed_at");check("unknown".equals(RakApiVehicle.presentation(f,row).getString("display_state")),"undated last known aggregate "+f);
   }
+  directObservation();
   System.out.println("Provider-state assertions passed: "+count);
  }
 }
