@@ -145,8 +145,12 @@ final class CloudScreen {
       &&"autolaunch_on".equals(expired.key)&&expired.session==gen&&selected.equals(expired.device)
       &&expired.sameHaBinding!=null&&expired.sameHaBinding.getAsBoolean()&&haObserveAllowed(expired)
       &&RakApiVehicle.observedRunningAfter(rakAutostartFields,expired.sentWall,System.currentTimeMillis());
+  boolean pandoraReadout=!a.demo()&&OnlineSettings.direct(p)&&"pandora".equals(OnlineSettings.source(p))&&!blocked&&ready
+      &&"autolaunch_on".equals(expired.key)&&expired.session==gen&&selected.equals(expired.device)
+      &&external!=null&&external.current()&&external.latest!=null&&expired.device.equals(external.latest.id)
+      &&DirectCloudModel.observedPandoraRunningAfter(external.latest,"pandora",expired.pandoraDispatch,System.currentTimeMillis());
   String detail=expired.pandoraNeutralReported&&external!=null&&external.current()&&expired.session==gen&&selected.equals(expired.device)?PandoraNeutralNotice.WAIT_DETAIL:"Проверьте автомобиль перед повторной командой.";
-  clearAction();if(active&&a.resumed&&!a.gate.locked){if(runningReadout)a.banner("Двигатель работает","По показаниям HA · сеанс автозапуска не подтверждён.",true);else a.banner("Выполнение не подтверждено",detail,false);}
+  clearAction();if(active&&a.resumed&&!a.gate.locked){if(runningReadout||pandoraReadout)a.banner("Двигатель работает","По показаниям "+(runningReadout?"HA":"Pandora")+" · сеанс автозапуска не подтверждён.",true);else a.banner("Выполнение не подтверждено",detail,false);}
  }
  boolean starlineDirect(){return !a.demo()&&"starline".equals(OnlineSettings.source(p));}
  String engineEvidence(){if(!a.demo()&&!OnlineSettings.direct(p))return haEngineField();if(independentTecel())return tecelEngineField(false);return OnlineSettings.external(p)&&states.containsKey(tecelId("binary_sensor",selected,"remote_start"))?"remote_start":OnlineSettings.external(p)&&fieldFresh("engine_running")?"engine_running":"rpm";}
