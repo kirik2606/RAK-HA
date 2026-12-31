@@ -138,7 +138,16 @@ final class CloudScreen {
  }
  final Runnable actionTimeout=this::onActionTimeout;
  void onActionTimeout(){expireAction(SystemClock.elapsedRealtime());}
- void expireAction(long now){if(pendingAction==null)return;long remaining=pendingAction.deadline-now;if(remaining>0){ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,remaining);return;}if(rakCommand!=null)rakCommand.close();String detail=pendingAction.pandoraNeutralReported&&external!=null&&external.current()&&pendingAction.session==gen&&selected.equals(pendingAction.device)?PandoraNeutralNotice.WAIT_DETAIL:"Проверьте автомобиль перед повторной командой.";clearAction();if(active&&a.resumed&&!a.gate.locked)a.banner("Выполнение не подтверждено",detail,false);}
+ void expireAction(long now){if(pendingAction==null)return;long remaining=pendingAction.deadline-now;if(remaining>0){ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,remaining);return;}if(rakCommand!=null)rakCommand.close();PendingAction expired=pendingAction;
+  // Only presentation after the original timeout: never complete a command early,
+  // infer a remote session, or change the allowed actions.
+  boolean runningReadout=!a.demo()&&!OnlineSettings.direct(p)&&!blocked&&ready&&expired.haCommand&&expired.accepted
+      &&"autolaunch_on".equals(expired.key)&&expired.session==gen&&selected.equals(expired.device)
+      &&expired.sameHaBinding!=null&&expired.sameHaBinding.getAsBoolean()&&haObserveAllowed(expired)
+      &&RakApiVehicle.observedRunningAfter(rakAutostartFields,expired.sentWall,System.currentTimeMillis());
+  String detail=expired.pandoraNeutralReported&&external!=null&&external.current()&&expired.session==gen&&selected.equals(expired.device)?PandoraNeutralNotice.WAIT_DETAIL:"Проверьте автомобиль перед повторной командой.";
+  clearAction();if(active&&a.resumed&&!a.gate.locked){if(runningReadout)a.banner("Двигатель работает","По показаниям HA · сеанс автозапуска не подтверждён.",true);else a.banner("Выполнение не подтверждено",detail,false);}
+ }
  boolean starlineDirect(){return !a.demo()&&"starline".equals(OnlineSettings.source(p));}
  String engineEvidence(){if(!a.demo()&&!OnlineSettings.direct(p))return haEngineField();if(independentTecel())return tecelEngineField(false);return OnlineSettings.external(p)&&states.containsKey(tecelId("binary_sensor",selected,"remote_start"))?"remote_start":OnlineSettings.external(p)&&fieldFresh("engine_running")?"engine_running":"rpm";}
  String haEngineField(){
