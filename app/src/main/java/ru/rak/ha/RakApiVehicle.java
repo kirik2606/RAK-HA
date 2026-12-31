@@ -269,7 +269,16 @@ final class RakApiVehicle {
             if(row==null||!directEvidence(row)||row.optBoolean("last_known",false))continue;
             long receipt=VehicleSafety.observedMillis(observed(row));
             if(row.optBoolean("measurement_conflict",false)){
-                if(receipt<=0||receipt>=positiveReceipt)return false;
+                // A source conflict is not ordered by the HA receipt. Only a strictly
+                // newer validated field packet of positive RPM resolves conflict, as
+                // for the existing dashboard engine readout.
+                JSONObject rpm=fields.optJSONObject("rpm");
+                if(!displayPhysicalRow(rpm)||physicalValue("rpm",rpm)!=1||displayPhysicalClock(rpm,now)<=since)return false;
+                try{
+                    java.time.Instant origin=java.time.Instant.parse(row.optString("measurement_conflict_at",""));
+                    if(receipt<=0||origin.toEpochMilli()<=0||origin.isAfter(java.time.Instant.ofEpochMilli(receipt))||
+                            !java.time.Instant.parse(sourcePacket(rpm)).isAfter(origin))return false;
+                }catch(RuntimeException invalid){return false;}
                 continue;
             }
             if(!displayPhysicalRow(row)||physicalValue(key,row)!=0)continue;
